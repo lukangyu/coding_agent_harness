@@ -1,0 +1,572 @@
+# Coding Agent Harness SPEC
+
+Status: draft for user review
+
+Date: 2026-07-10
+
+## 1. Problem Statement
+
+This project builds a self-coded **Coding Agent Harness** for the AI4SE final project.
+
+The harness turns a single-step LLM decision capability into a reliable software-engineering agent by owning the runtime loop and mechanisms around the model:
+
+```text
+Agent = LLM + Harness
+```
+
+The delivered project must implement its own deterministic harness kernel. It must not delegate the agent loop, tool dispatch, memory, governance, hook, or skill behavior to LangChain AgentExecutor, AutoGen, CrewAI, LlamaIndex agent runners, coding-agent SDK runners, or host-agent features.
+
+## 2. Target Users
+
+Primary users:
+
+- students and evaluators who need to inspect a deterministic coding-agent harness
+- developers who want a small local coding agent runtime with mock-LLM tests
+- researchers who want replayable traces for agent-loop behavior
+
+Secondary users:
+
+- future maintainers who need clear module boundaries
+- plugin/tool authors who need stable tool contracts
+- security reviewers who need deterministic guardrail behavior
+
+## 3. INVEST User Stories
+
+1. As a course evaluator, I want to run one command that executes deterministic mock-LLM tests, so that I can verify the harness without network access.
+2. As a developer, I want the agent to read files, search the workspace, apply patches, and run commands through one tool abstraction, so that tool governance and tracing are consistent.
+3. As a security reviewer, I want dangerous commands and writes to be intercepted by deterministic policy code, so that safety does not depend on prompt instructions.
+4. As a user, I want goal mode to start only when I explicitly request it, so that ordinary runs do not unexpectedly continue after a normal stop.
+5. As a maintainer, I want each run to record events and telemetry, so that failures can be replayed and diagnosed.
+6. As a developer, I want context construction to be append-only and cache-friendly, so that repeated turns can preserve a stable model-input prefix.
+7. As a tester, I want to inject mock model decisions and command failures, so that feedback behavior can be verified deterministically.
+8. As a user, I want approvals to pause risky work and resume in the same thread, so that human-in-the-loop control is explicit and auditable.
+
+## 4. Functional Specification By Module
+
+The architecture is:
+
+```text
+Session-managed, Thread-based, Event-sourced ReAct Coding Agent Runtime
+```
+
+Core hierarchy:
+
+```text
+Session -> Thread -> Run -> Turn -> Event
+```
+
+### ingress/
+
+Normalizes external input into typed requests:
+
+- `UserMessageSubmitted`
+- `RunRequested`
+- `GoalSubmitted`
+- `ApprovalSubmitted`
+- `CancelRequested`
+
+Ingress calls session/thread targeting ports. It does not store session or thread state.
+
+### config/
+
+Loads deterministic settings and project rules:
+
+- `.coding-agent/settings.toml`
+- `.coding-agent/project-rules.md`
+- built-in defaults
+- explicit overrides
+
+Each run uses an immutable `ConfigSnapshot`.
+
+### session/ and thread/
+
+`Session` is the user-facing container. `Thread` is the agent work trajectory.
+
+Required behavior:
+
+- create, resume, archive sessions and threads
+- track active thread
+- represent worker threads for subagent-style work
+- preserve approval resume in the same thread with a new `run_id`
+
+### runtime/
+
+Owns the ReAct loop:
+
+```text
+assemble context -> call model -> parse decision -> resolve tool -> govern -> execute -> observe -> continue or finish
+```
+
+MVP runtime is a sequential `TurnCoordinator`, not a distributed actor system.
+
+### events/
+
+Provides `EventEnvelope`, JSONL event storage, and replay stream support.
+
+Replay must never execute tools or side effects.
+
+### agent/
+
+Defines `AgentProfile` and built-in profiles:
+
+- Coding
+- Plan
+- Review
+- Research
+
+Profiles configure context, prompts, decision contracts, tool visibility preferences, and policy presets. Profiles do not create separate runtimes.
+
+### prompts/
+
+Stores versioned context templates, including:
+
+- system prompts
+- profile prompts
+- decision contracts
+- compression prompts
+- subagent prompts
+- goal prompts
+
+Prompt templates are repository artifacts with version and hash metadata.
+
+### context/
+
+Builds model input from an append-only `ContextLedger`.
+
+Required behavior:
+
+- append `ContextBlock`
+- project deterministic `ContextWindow`
+- include visible tool schemas only through `ContextWindow.tool_schemas`
+- append `SummaryCheckpoint` instead of rewriting history
+- emit cache diagnostics
+
+### model/
+
+Defines provider-neutral model interfaces:
+
+- `ModelProvider`
+- `MockModelProvider`
+- `ModelRequest`
+- `ModelResponse`
+- usage and cache metrics
+
+Real providers are deferred until after the deterministic MVP.
+
+### decision/
+
+Parses and validates provider-neutral responses into exactly one MVP `ToolCall`.
+
+Decision owns:
+
+- schema validation
+- bounded repair
+- normalization
+- invalid decision observations
+
+Unknown well-formed tools are resolved by `ToolRegistry`, not by provider-specific logic.
+
+### capabilities/
+
+Owns the unified tool abstraction:
+
+```text
+Tool = agent-callable capability
+ToolCall = one runtime invocation
+ToolKind = workspace | edit | execution | control | thread | memory | artifact | goal
+```
+
+`ToolRegistry` stores all tools. `VisibleToolMenu` is a per-turn projection.
+
+### governance/
+
+Owns deterministic safety and permission mechanisms:
+
+- visibility policy
+- execution policy
+- risk classification
+- approval required / denied / approved
+- hook chain interface
+- hidden-tool protection
+
+Execution receives only `ApprovedToolCall`.
+
+### execution/
+
+Dispatches approved tool calls to handlers with sandbox scope and timeouts.
+
+Required handlers:
+
+- read file
+- write file
+- run command
+- apply patch
+- workspace search
+
+### tool_result/
+
+Transforms raw tool output into model-safe observations:
+
+- redact
+- classify
+- truncate
+- summarize
+- reference large output through artifacts
+
+### workspace/
+
+Provides file-tree, search, git status, diff summary, and workspace diagnostics behind tools.
+
+### edit/
+
+Owns patch validation, patch application, conflict detection, checkpoints, and rollback interface.
+
+### artifact/
+
+Stores durable large outputs through a file-backed artifact store.
+
+### memory/
+
+Implements MVP memory:
+
+- scratchpad
+- session summary
+- memory search interface
+
+Long-term vector memory is deferred.
+
+### goal/
+
+Implements explicit opt-in goal mode:
+
+- `GoalSpec`
+- `GoalGovernor`
+- progress checks
+- continuation feedback when the run stops before success
+
+Ordinary runs do not invoke goal supervision.
+
+### eval/
+
+Provides deterministic replay invariants and golden trace tests.
+
+### telemetry/
+
+Records trace ids, spans, latency, tokens, cache fields, and unknown metrics explicitly.
+
+## 5. Non-Functional Requirements
+
+- Deterministic tests must run without network access.
+- Core mechanisms must remain testable with a mock or stub model.
+- Runtime must preserve module boundaries and avoid hidden global config.
+- Event logs must be JSONL and replayable.
+- Tool output must be bounded before entering model context.
+- Context projection must be deterministic for identical inputs.
+- File paths must stay within configured workspace boundaries unless explicitly allowed.
+- MVP should be understandable as a course project, not an overbuilt distributed system.
+
+## 6. Security Design
+
+### Threat Model
+
+Threats:
+
+- prompt-injected tool calls
+- dangerous shell commands
+- destructive filesystem writes
+- writes outside workspace
+- secret exposure in logs, events, observations, or telemetry
+- accidental network or publish operations
+- stale approval reuse
+- raw provider payloads containing sensitive data
+
+### Guardrails
+
+Governance must intercept risky behavior before execution:
+
+- deny hidden or unavailable tools
+- deny unknown or unresolved tools
+- require approval for high-risk shell commands
+- deny writes outside workspace
+- deny credential-file reads unless explicitly allowed
+- deny destructive commands by deterministic pattern and risk rules
+- record policy decisions as events
+
+### Credential Design
+
+MVP deterministic tests use `MockModelProvider` and require no credentials.
+
+Future real provider support must include:
+
+- credential setup command or documented environment variable
+- status check that never prints secret values
+- clear/update flow
+- `.env` fallback only with explicit plaintext-risk documentation
+- redaction from logs, events, telemetry, raw artifacts, and observations
+
+## 7. Observability
+
+The harness records:
+
+- thread event stream
+- run and turn lifecycle events
+- model request/response references
+- decision validation results
+- tool resolution and policy decisions
+- raw result artifact references
+- model-safe observations
+- telemetry spans, latency, token usage, and cache metrics
+
+Replay uses events and artifacts. Replay does not execute tools.
+
+## 8. System Architecture
+
+Top-level flow:
+
+```text
+ingress
+  -> config snapshot
+  -> session/thread target
+  -> runtime run
+  -> context projection
+  -> model provider
+  -> decision parser
+  -> tool registry resolution
+  -> governance
+  -> execution
+  -> tool_result observation
+  -> context/event/telemetry update
+```
+
+The runtime has one ReAct loop. Coding, Plan, Review, Research, and goal behavior are expressed by profile, context, tools, prompts, decision contract, and policy configuration.
+
+## 9. Data Model
+
+Core persistent or replay-relevant records:
+
+- `SessionRecord`
+- `ThreadRecord`
+- `RunRecord`
+- `TurnReference`
+- `EventEnvelope`
+- `ContextBlock`
+- `ContextWindowProjection`
+- `SummaryCheckpoint`
+- `AgentProfile`
+- `PromptTemplate`
+- `Tool`
+- `ToolCall`
+- `PolicyDecision`
+- `ApprovalRequest`
+- `ApprovedToolCall`
+- `RawToolResult`
+- `Observation`
+- `ArtifactRef`
+- `MemoryRecord`
+- `GoalSpec`
+- `TelemetrySpan`
+- `ConfigSnapshot`
+
+Contracts are defined in:
+
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-core-contracts-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-event-payload-contracts-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-tool-policy-contracts-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-model-decision-contracts-design.md`
+
+## 10. Credential And Distribution Design
+
+### Credentials
+
+The MVP ships with mock-provider tests first. Real providers are interface-compatible but not required for grading the core deterministic mechanisms.
+
+When real providers are added, secrets must be outside committed files.
+
+### Distribution
+
+The project will support at least one distribution path:
+
+- Python package install for local CLI usage
+- Dockerfile or container image for reproducible execution
+
+The final README must document installation, running tests, credential setup, known limits, and security boundaries.
+
+## 11. Technology Choices And Rationale
+
+Recommended MVP stack:
+
+- Python 3.11+
+- `pytest` for tests
+- standard-library `dataclasses` or small typed models for contracts
+- `tomllib` for `.coding-agent/settings.toml`
+- JSONL files for events, memory, telemetry, and golden traces
+- file-backed artifacts under `.coding-agent/artifacts/`
+- `subprocess` with explicit timeout for command execution
+- unified diff patch application with deterministic validation
+
+Rationale:
+
+- Python keeps the harness inspectable for the course.
+- Mock-model tests are straightforward.
+- JSONL and file-backed stores make replay and debugging easy.
+- Avoiding heavy frameworks proves the harness mechanisms are self-coded.
+
+## 12. Domain And Mechanism Design
+
+### Coding-Domain Tools
+
+MVP tools:
+
+- `read_file`
+- `write_file`
+- `search_workspace`
+- `git_status`
+- `git_diff`
+- `apply_patch`
+- `run_command`
+- `ask_user`
+- `finish`
+- `write_memory`
+- `search_memory`
+- `spawn_worker_thread`
+- `send_worker_message`
+- `close_worker_thread`
+- `get_worker_messages`
+
+There is no separate `read_file_range`; `read_file` accepts optional ranges.
+
+There is no separate `run_tests`; test, lint, typecheck, and build feedback use `run_command(..., purpose="test|lint|typecheck|build")`.
+
+### Objective Feedback Signals
+
+Feedback signals are deterministic observations:
+
+- command exit code
+- stdout/stderr classification
+- patch validation result
+- policy denial
+- approval requirement
+- invalid decision observation
+- test/build/lint/typecheck command classification
+- goal progress check when goal mode is active
+
+These signals are appended to context through `Observation` records, not raw output dumps.
+
+### Dangerous Actions
+
+Dangerous actions include:
+
+- destructive shell commands
+- writes outside workspace
+- deleting important paths
+- touching credentials or secret files
+- publishing externally
+- network operations when not allowed
+- database deletion or migration-like operations
+- hidden or fabricated tool calls
+
+Governance handles them with deterministic code before execution.
+
+### Memory Needs
+
+MVP memory:
+
+- scratchpad notes
+- session summary
+- project rules loaded by config
+- memory search interface
+
+Memory is projected into context on demand. The harness does not load all memory into every context window.
+
+### Chosen Deep Mechanism Dimension
+
+The main deep mechanism dimension is **governance**.
+
+Governance is the best primary contribution because:
+
+- dangerous action handling is required by the assignment
+- it is deterministic and mock-LLM-testable
+- it proves the harness has real code mechanisms beyond prompts
+- it connects naturally to approval, visibility, events, telemetry, replay, and feedback
+
+The feedback loop is also implemented because it is required by the assignment, but governance is the main depth focus.
+
+### Mechanisms Implemented In Code
+
+The MVP must implement these mechanisms as code:
+
+- ReAct loop
+- context projection
+- model abstraction and mock provider
+- decision parsing and validation
+- tool dispatch
+- governance guardrails
+- approval pause/resume
+- raw-result processing into observations
+- memory read/write
+- finish/stop behavior
+- event recording
+- replay invariants
+
+Prompt instructions alone do not count.
+
+## 13. Acceptance Criteria
+
+The project is acceptable when:
+
+- `make test` runs deterministic tests without network access
+- the ReAct loop runs with `MockModelProvider`
+- decision parsing produces one normalized `ToolCall` per MVP turn
+- `ToolRegistry` resolves all tool calls
+- governance intercepts a dangerous action before execution
+- an injected failure becomes an observation and changes the next mock-model action
+- memory write/search behavior is tested
+- context projection is deterministic and includes tool schemas only through `ContextWindow`
+- events are written to JSONL
+- replay reads events without executing tools
+- goal mode is opt-in only
+- configuration loads deterministic defaults and snapshots
+- CI includes a `.gitlab-ci.yml` job named `unit-test`
+- README documents installation, tests, credentials, limits, and security boundaries
+
+Required deterministic demos:
+
+1. Governance guardrail intercepts a dangerous action.
+2. Injected failure enters the feedback loop and changes the next action.
+3. A governance-depth behavior, such as hidden-tool denial or approval-required pause/resume, is verified.
+
+## 14. Risks And Open Questions
+
+Risks:
+
+- implementing too many future-facing modules before the loop works
+- letting event sourcing become a heavy distributed architecture
+- allowing config to become hidden global state
+- mixing profile/mode with separate runtimes
+- storing raw secret-bearing output in events or observations
+- overbuilding memory with vector/RAG before MVP
+
+Open questions for implementation planning:
+
+- exact Python package layout
+- whether to use only dataclasses or add Pydantic
+- exact CLI command names
+- exact approval denial behavior: resume with observation or only record an event
+- strictness level for unknown config keys
+- exact first milestone scope
+
+## 15. Supporting Design Records
+
+Primary design records:
+
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-documentation-readiness-review.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-consistency-review.md`
+
+Detailed module records live under:
+
+```text
+docs/superpowers/specs/
+```
+
+The top-level `SPEC.md` is the implementation contract. The detailed docs are supporting references.
