@@ -63,6 +63,8 @@ Tool results are redacted before entering model-visible context. Large redacted 
 
 Malformed model decisions become failed `decision` observations and `InvalidDecisionReceived` events, allowing the next turn to recover within the normal turn budget.
 
+The decision parser performs one bounded local repair: top-level `{tool_name, args}` payloads are wrapped into the canonical decision shape and recorded with `DecisionRepaired`.
+
 Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
 
 ## Known Limits

@@ -98,6 +98,23 @@ def test_runtime_turns_invalid_decision_into_observation_and_recovers(tmp_path):
     assert any(block.block_type == "observation" and "invalid decision" in block.content for block in runtime.ledger.list())
 
 
+def test_runtime_records_repaired_decision_event(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"tool_name": "finish", "args": {"message": "repaired"}},
+        ],
+    )
+
+    result = runtime.run_user_message("repair flat decision")
+
+    assert result.status == "finished"
+    assert result.final_message == "repaired"
+    repaired_event = next(event for event in result.events if event.event_type == "DecisionRepaired")
+    assert repaired_event.payload["repair_reason"] == "wrapped_top_level_tool_call"
+    assert repaired_event.payload["response_id"] == "mock-response-0001"
+
+
 def test_runtime_invalid_decisions_respect_turn_budget(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,

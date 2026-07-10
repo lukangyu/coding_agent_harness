@@ -643,7 +643,7 @@ class ReActRuntime:
             self._event("ModelResponseReceived", {"response_id": response.response_id})
             self._model_span(request_id, response.usage, response.cache)
             try:
-                tool_call = self.parser.parse(response.content)
+                parse_result = self.parser.parse_result(response.content)
             except InvalidDecision as exc:
                 observation = Observation(
                     tool_name="decision",
@@ -655,6 +655,15 @@ class ReActRuntime:
                 self.ledger.append(source="decision", block_type="observation", content=observation.content, metadata=observation.metadata)
                 self._event("InvalidDecisionReceived", {"response_id": response.response_id, "reason": str(exc)})
                 continue
+            tool_call = parse_result.tool_call
+            if parse_result.repaired:
+                self._event(
+                    "DecisionRepaired",
+                    {
+                        "response_id": response.response_id,
+                        "repair_reason": parse_result.repair_reason,
+                    },
+                )
             self._event("ToolCallProposed", {"tool_name": tool_call.tool_name})
             tool_result = self.tool_execution.run(tool_call)
 

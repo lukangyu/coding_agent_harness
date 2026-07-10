@@ -119,6 +119,9 @@
 - Added design draft for `CancelRequested` as an external ingress control request rather than a tool.
 - Implemented runtime cancellation with `CancelRequested`/`RunCancelled` events, `cancelled` state projection, rejection for mismatched thread ids, and CLI `cancel`.
 - Verification after cancel request work: `make test` passed with 142 tests.
+- Added design draft for deterministic bounded decision repair in the existing `decision/` module.
+- Implemented `DecisionParser.parse_result()` with repair metadata and runtime `DecisionRepaired` events for top-level `{tool_name, args}` payloads.
+- Verification after bounded decision repair work: `make test` passed with 144 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

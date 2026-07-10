@@ -184,6 +184,7 @@ Decision owns:
 
 Unknown well-formed tools are resolved by `ToolRegistry`, not by provider-specific logic.
 Tool argument validation supports the MVP schema subset needed before governance: required fields, string, array, integer, boolean, object, and number property types, plus shallow enum constraints.
+MVP bounded repair is deterministic and local: a top-level `{tool_name, args}` payload is wrapped into canonical `{decision: ...}` shape and recorded with `DecisionRepaired`.
 Malformed model decisions are converted by runtime into failed `decision` observations, `InvalidDecisionReceived` events, and context feedback instead of uncaught exceptions.
 
 ### tools/

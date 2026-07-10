@@ -19,6 +19,17 @@ def test_decision_parser_requires_one_tool_call():
     assert call.args == {"path": "README.md"}
 
 
+def test_decision_parser_repairs_top_level_tool_call():
+    parser = DecisionParser()
+
+    result = parser.parse_result({"tool_name": "finish", "args": {"message": "done"}})
+
+    assert result.tool_call.tool_name == "finish"
+    assert result.tool_call.args == {"message": "done"}
+    assert result.repaired is True
+    assert result.repair_reason == "wrapped_top_level_tool_call"
+
+
 def test_decision_parser_rejects_missing_tool():
     parser = DecisionParser()
     with pytest.raises(InvalidDecision):
