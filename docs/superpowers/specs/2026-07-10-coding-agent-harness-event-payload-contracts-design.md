@@ -1072,6 +1072,19 @@ summary_hash
 source
 ```
 
+### ThreadSummaryUpdated
+
+Recommended payload:
+
+```text
+summary_id
+thread_id
+previous_summary_id
+covered_event_range
+summary_hash
+source
+```
+
 ## Goal Payloads
 
 ### GoalEvaluationRequested
@@ -1153,6 +1166,17 @@ status
 checked_invariant_count
 failed_invariant_count
 duration_ms
+```
+
+### EvalInvariantChecked
+
+Recommended payload:
+
+```text
+replay_id
+invariant_id
+status
+checked_event_count
 ```
 
 ### EvalInvariantFailed

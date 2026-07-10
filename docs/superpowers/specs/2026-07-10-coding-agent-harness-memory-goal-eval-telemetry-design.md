@@ -558,18 +558,16 @@ Tests should cover:
 - cache metrics can be unknown
 - latency fields are recorded for model and tool phases
 
-## Open Questions For Adjacent Modules
+## Open Questions For Implementation Planning
 
-These details require later module discussions:
+These details require later implementation planning:
 
-- exact memory storage location
-- exact summary generation strategy
-- whether memory writes require approval by default
-- exact goal start API
-- exact goal success criteria format
-- exact golden trace file format
-- telemetry export format
-- whether telemetry records are stored in event metadata or a sidecar file
+- exact summary generation fixture format
+- exact memory approval defaults by scope
+- exact goal spec file or event storage form
+- exact golden trace assertion syntax
+- exact telemetry id prefix
+- exact blocked threshold configurability
 
 ## Acceptance Criteria
 
