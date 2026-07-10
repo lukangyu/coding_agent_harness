@@ -101,6 +101,49 @@ def test_tool_result_command_not_found_overrides_purpose_failure():
     assert observation.content.startswith("classification: command_not_found\nexit_code: 127\npurpose: test\n\n")
 
 
+def test_tool_result_summarizes_successful_patch_edit():
+    result = RawToolResult(
+        tool_name="apply_patch",
+        ok=True,
+        stdout="patched app.py",
+        metadata={"changed_paths": ["app.py"], "checkpoint_id": "checkpoint-0001"},
+    )
+
+    observation = ToolResultProcessor().process(result)
+
+    assert observation.metadata["edit_summary"] == "changed 1 file"
+    assert observation.metadata["changed_paths"] == ["app.py"]
+    assert observation.metadata["checkpoint_id"] == "checkpoint-0001"
+    assert observation.content.startswith(
+        "edit_summary: changed 1 file\nchanged_paths:\n- app.py\ncheckpoint_id: checkpoint-0001\n\npatched app.py"
+    )
+
+
+def test_tool_result_summarizes_failed_patch_without_changes():
+    result = RawToolResult(
+        tool_name="apply_patch",
+        ok=False,
+        stderr="patch conflict: old text not found in app.py",
+        metadata={"changed_paths": []},
+    )
+
+    observation = ToolResultProcessor().process(result)
+
+    assert observation.ok is False
+    assert observation.metadata["edit_summary"] == "no files changed"
+    assert observation.metadata["changed_paths"] == []
+    assert observation.content.startswith("edit_summary: no files changed\n\npatch conflict")
+
+
+def test_write_file_result_includes_changed_paths(tmp_path):
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.write_file({"path": "notes.txt", "content": "hello"})
+
+    assert result.ok is True
+    assert result.metadata["changed_paths"] == ["notes.txt"]
+
+
 def test_dispatcher_uses_handler_ref_instead_of_tool_name(tmp_path):
     (tmp_path / "README.md").write_text("hello", encoding="utf-8")
     tool = Tool(

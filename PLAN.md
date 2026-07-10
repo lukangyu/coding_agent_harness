@@ -1353,7 +1353,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Inject `ConfigSnapshot` settings into runtime construction for max turns and visible tool policy.
 - [x] Add `update_plan` as a control tool backed by append-only plan observations.
 - [x] Classify `run_command` observations in `tool_result/` for test/lint/typecheck/build feedback.
-- [ ] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
+- [x] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
 
 Current verification command:
 

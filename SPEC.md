@@ -230,6 +230,7 @@ Transforms raw tool output into model-safe observations:
 - reference large output through artifacts
 
 `run_command` observations include deterministic classification metadata and a compact header for command, test, lint, typecheck, and build feedback.
+Edit observations for `write_file`, `apply_patch`, and `rollback_to_checkpoint` include compact changed/restored path summaries and checkpoint metadata when available.
 
 ### workspace/
 
@@ -239,6 +240,7 @@ Provides file-tree, search, git status, diff summary, and workspace diagnostics 
 ### edit/
 
 Owns patch validation, patch application, conflict detection, checkpoints, and rollback interface.
+Edit execution returns structured changed/restored path metadata so `tool_result/` can produce compact model-facing edit observations.
 
 ### artifact/
 

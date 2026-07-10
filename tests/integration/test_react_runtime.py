@@ -318,3 +318,27 @@ def test_runtime_classifies_failed_test_command_observation(tmp_path):
     assert observation.metadata["classification"] == "test_failed"
     assert observation.content.startswith("classification: test_failed")
     assert any(block.source == "tool_result" and "classification: test_failed" in block.content for block in runtime.ledger.list())
+
+
+def test_runtime_apply_patch_observation_includes_edit_summary(tmp_path):
+    (tmp_path / "app.py").write_text("print('old')\n", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "apply_patch",
+                    "args": {"path": "app.py", "old": "old", "new": "new"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "patched"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("patch app")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "apply_patch")
+    assert observation.metadata["edit_summary"] == "changed 1 file"
+    assert observation.metadata["changed_paths"] == ["app.py"]
+    assert observation.metadata["checkpoint_id"].startswith("checkpoint-")
+    assert observation.content.startswith("edit_summary: changed 1 file")

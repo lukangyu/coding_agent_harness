@@ -35,6 +35,8 @@ class ToolResultProcessor:
                 }
             )
             return observation
+        if result.tool_name in {"write_file", "apply_patch", "rollback_to_checkpoint"}:
+            return self._process_edit_result(result, content)
         return self.process_stdout(result.tool_name, content, ok=result.ok)
 
     def process_stdout(self, tool_name: str, stdout: str, ok: bool = True) -> Observation:
@@ -74,3 +76,42 @@ class ToolResultProcessor:
         if result.ok:
             return "command_succeeded"
         return "command_failed"
+
+    def _process_edit_result(self, result: RawToolResult, content: str) -> Observation:
+        changed_paths = list(result.metadata.get("changed_paths", []))
+        restored_paths = list(result.metadata.get("restored_paths", []))
+        checkpoint_id = result.metadata.get("checkpoint_id")
+        if restored_paths:
+            edit_summary = self._count_summary("restored", len(restored_paths))
+            path_label = "restored_paths"
+            paths = restored_paths
+        elif changed_paths:
+            edit_summary = self._count_summary("changed", len(changed_paths))
+            path_label = "changed_paths"
+            paths = changed_paths
+        else:
+            edit_summary = "no files changed"
+            path_label = ""
+            paths = []
+
+        header = [f"edit_summary: {edit_summary}"]
+        if paths:
+            header.append(f"{path_label}:")
+            header.extend(f"- {path}" for path in paths)
+        if checkpoint_id is not None:
+            header.append(f"checkpoint_id: {checkpoint_id}")
+        header.extend(["", ""])
+
+        observation = self.process_stdout(result.tool_name, "\n".join(header) + content, ok=result.ok)
+        observation.metadata.update({"edit_summary": edit_summary})
+        if "changed_paths" in result.metadata:
+            observation.metadata["changed_paths"] = changed_paths
+        if "restored_paths" in result.metadata:
+            observation.metadata["restored_paths"] = restored_paths
+        if checkpoint_id is not None:
+            observation.metadata["checkpoint_id"] = checkpoint_id
+        return observation
+
+    def _count_summary(self, verb: str, count: int) -> str:
+        noun = "file" if count == 1 else "files"
+        return f"{verb} {count} {noun}"

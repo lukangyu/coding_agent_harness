@@ -57,6 +57,8 @@
 - Implemented deterministic `run_command` result classification for test, lint, typecheck, build, command-not-found, permission, timeout, and generic command outcomes.
 - Verification after command result classification work: `make test` passed with 89 tests.
 - Added design draft for compact edit observations in `tool_result/`, using existing edit metadata instead of a new module.
+- Implemented compact edit observations for `write_file`, `apply_patch`, and `rollback_to_checkpoint` with changed/restored paths and checkpoint metadata.
+- Verification after edit observation work: `make test` passed with 93 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

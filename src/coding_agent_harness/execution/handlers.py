@@ -90,7 +90,8 @@ class WorkspaceHandlers:
         path = self._workspace_path(str(args["path"]))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(str(args.get("content", "")), encoding="utf-8")
-        return RawToolResult(tool_name="write_file", ok=True, stdout=f"wrote {path.relative_to(self.workspace_root)}")
+        relative_path = str(path.relative_to(self.workspace_root))
+        return RawToolResult(tool_name="write_file", ok=True, stdout=f"wrote {relative_path}", metadata={"changed_paths": [relative_path]})
 
     def rg_search(self, args: dict[str, Any]) -> RawToolResult:
         query = str(args["query"])
