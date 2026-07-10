@@ -430,6 +430,7 @@ Suggested block types:
 
 ```text
 system_context
+project_rules
 profile_context
 developer_context
 user_message

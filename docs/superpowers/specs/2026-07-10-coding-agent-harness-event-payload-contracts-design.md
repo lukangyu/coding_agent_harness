@@ -367,6 +367,29 @@ Do not duplicate full tool schemas in the event if they are already represented 
 
 ## Context Payloads
 
+### PromptTemplateLoaded
+
+Recommended payload:
+
+```text
+template_id
+version
+kind
+path
+template_hash
+```
+
+### PromptTemplateHashed
+
+Recommended payload:
+
+```text
+template_id
+version
+template_hash
+content_size
+```
+
 ### ContextBlockAppended
 
 Recommended payload:
