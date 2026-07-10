@@ -613,6 +613,11 @@ class ReActRuntime:
             try:
                 response = self.model.complete(model_request.to_dict())
             except ModelError as exc:
+                self._model_span(
+                    request_id,
+                    "unknown",
+                    {"error": {"code": exc.code, "provider_id": exc.provider_id}},
+                )
                 metadata = {
                     "request_id": request_id,
                     "code": exc.code,
@@ -741,7 +746,7 @@ class ReActRuntime:
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
 
-    def _model_span(self, request_id: str, usage: dict[str, Any], cache: dict[str, Any]) -> None:
+    def _model_span(self, request_id: str, usage: dict[str, Any] | str, cache: dict[str, Any] | str) -> None:
         self.telemetry.append(
             TelemetrySpan(
                 trace_id=f"trace-{request_id}",

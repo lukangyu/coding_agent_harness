@@ -301,7 +301,7 @@ The CLI exposes these checks through `replay --check`, returning JSON and exit c
 ### telemetry/
 
 Records trace ids, spans, latency, tokens, cache fields, and unknown metrics explicitly.
-Runtime records `model.complete` spans with provider-neutral usage and cache metrics from `ModelResponse`, and tool-chain spans for resolution, governance, execution, and result processing.
+Runtime records `model.complete` spans with provider-neutral usage and cache metrics from `ModelResponse`, safe error metadata for `ModelError`, and tool-chain spans for resolution, governance, execution, and result processing.
 
 ## 5. Non-Functional Requirements
 

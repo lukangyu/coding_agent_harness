@@ -387,6 +387,10 @@ def test_runtime_turns_model_error_into_failed_observation(tmp_path):
     assert any(block.source == "model" and block.block_type == "observation" for block in runtime.ledger.list())
     state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
     assert state["status"] == "model_error"
+    spans = [json.loads(line) for line in (tmp_path / ".coding-agent" / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()]
+    model_span = next(span for span in spans if span["name"] == "model.complete")
+    assert model_span["tokens"] == "unknown"
+    assert model_span["cache"] == {"error": {"code": "rate_limited", "provider_id": "mock"}}
 
 
 def test_runtime_records_budget_exceeded_event(tmp_path):
