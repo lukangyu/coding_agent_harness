@@ -36,11 +36,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_model_request_prepared_payload(events))
     failures.extend(_check_model_event_payload(events))
     failures.extend(_check_decision_event_payload(events))
+    failures.extend(_check_ingress_event_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=8,
+        checked_invariant_count=9,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -242,6 +243,49 @@ def _check_decision_event_payload(events: list[EventEnvelope]) -> list[ReplayInv
                     invariant_id="decision_event_payload",
                     event_sequence=event.sequence,
                     message=f"invalid decision event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _check_ingress_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    checked_event_types = {
+        "UserMessageSubmitted",
+        "UserInputRequired",
+        "UserInputSubmitted",
+        "UserInputRejected",
+        "ApprovalSubmitted",
+        "ApprovalRequired",
+        "ApprovalDenied",
+        "ApprovalRejected",
+        "CancelRequested",
+        "CancelRejected",
+        "RunCancelled",
+        "GoalSubmitted",
+    }
+    forbidden_fields = {
+        "content",
+        "question",
+        "answer",
+        "message",
+        "objective",
+        "success_criteria",
+        "prompt",
+        "messages",
+        "raw_input",
+        "raw_request",
+        "args",
+    }
+    for event in events:
+        if event.event_type not in checked_event_types:
+            continue
+        if not forbidden_fields.isdisjoint(event.payload):
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="ingress_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid ingress/control event payload at sequence {event.sequence}",
                 )
             )
     return failures

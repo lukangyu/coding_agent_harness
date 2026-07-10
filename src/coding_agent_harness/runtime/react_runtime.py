@@ -217,7 +217,7 @@ class ToolExecutionCoordinator:
                 {
                     "question_id": user_input.question_id,
                     "tool_call_id": user_input.tool_call_id,
-                    "question": question,
+                    "question_preview": question[:80],
                 },
             )
             return ToolExecutionResult(status="input_required", user_input=user_input)
@@ -600,8 +600,8 @@ class ReActRuntime:
                 "GoalSubmitted",
                 {
                     "goal_id": goal_spec.goal_id,
-                    "objective": goal_spec.objective,
-                    "success_criteria": goal_spec.success_criteria,
+                    "objective_preview": goal_spec.objective[:80],
+                    "success_criteria_count": len(goal_spec.success_criteria),
                 },
             )
 

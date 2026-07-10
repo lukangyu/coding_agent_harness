@@ -273,6 +273,11 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
         "GoalEvaluationRequested",
         "GoalSatisfied",
     ]
+    goal_submitted = next(event for event in result.events if event.event_type == "GoalSubmitted")
+    assert goal_submitted.payload["objective_preview"] == "make tests pass"
+    assert goal_submitted.payload["success_criteria_count"] == 1
+    assert "objective" not in goal_submitted.payload
+    assert "success_criteria" not in goal_submitted.payload
     goal_feedback_blocks = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
     assert len(goal_feedback_blocks) == 1
     assert "tests pass" in goal_feedback_blocks[0].content
@@ -580,6 +585,9 @@ def test_runtime_ask_user_pauses_and_resumes_with_answer_context(tmp_path):
     assert blocked.question_id == "question-0001"
     event_types = [event.event_type for event in blocked.events]
     assert "UserInputRequired" in event_types
+    input_required = next(event for event in blocked.events if event.event_type == "UserInputRequired")
+    assert input_required.payload["question_preview"] == "Which test command?"
+    assert "question" not in input_required.payload
 
     submission = UserInputSubmitted.normalize(
         {

@@ -1351,6 +1351,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add replay invariant checks for slim tool lifecycle event payloads.
 - [x] Add replay invariant checks for slim model response/error event payloads.
 - [x] Add replay invariant checks for slim decision event payloads.
+- [x] Add replay invariant checks for slim ingress/control event payloads and convert ask-user/goal events to preview-only payloads.
 - [x] Add replay invariant checks for model request/response ordering.
 - [x] Correlate model responses and errors to prepared model requests by request id during replay.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.

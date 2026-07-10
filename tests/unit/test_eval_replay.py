@@ -33,7 +33,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 8
+    assert report.checked_invariant_count == 9
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -352,6 +352,65 @@ def test_replay_invariants_fail_for_decision_repaired_missing_reason(tmp_path):
     assert report.failed_invariant_count == 1
     assert report.failures[0].invariant_id == "decision_event_payload"
     assert report.failures[0].event_sequence == event.sequence
+
+
+def test_replay_invariants_pass_for_preview_only_ingress_events(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(event_type="UserMessageSubmitted", thread_id="th-1", payload={"content_preview": "hello"})
+    store.append(
+        event_type="UserInputRequired",
+        thread_id="th-1",
+        payload={"question_id": "question-0001", "tool_call_id": "tc-1", "question_preview": "Which test?"},
+    )
+    store.append(
+        event_type="UserInputSubmitted",
+        thread_id="th-1",
+        payload={"request_id": "req-answer", "question_id": "question-0001", "answer_preview": "pytest"},
+    )
+    store.append(
+        event_type="CancelRequested",
+        thread_id="th-1",
+        payload={"request_id": "req-cancel", "reason_preview": "user stopped"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.failed_invariant_count == 0
+
+
+def test_replay_invariants_fail_for_user_input_required_with_raw_question(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="UserInputRequired",
+        thread_id="th-1",
+        payload={"question_id": "question-0001", "tool_call_id": "tc-1", "question": "Which secret-bearing command?"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "ingress_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "secret-bearing" not in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_goal_submitted_with_raw_objective(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="GoalSubmitted",
+        thread_id="th-1",
+        payload={"goal_id": "goal-1", "objective": "ship the secret feature", "success_criteria": ["done"]},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "ingress_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "secret feature" not in report.failures[0].message
 
 
 def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):

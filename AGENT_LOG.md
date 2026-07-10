@@ -167,6 +167,9 @@
 - Added design draft for slim decision event payload replay invariants.
 - Implemented `decision_event_payload` checks rejecting raw decisions, tool calls, arguments, prompts, model content, stdout, and stderr in decision lifecycle events.
 - Verification after decision event payload invariant work: `make test` passed with 165 tests.
+- Added design draft for slim ingress/control event payload replay invariants.
+- Implemented `ingress_event_payload` checks and converted `UserInputRequired`/`GoalSubmitted` runtime events to preview/count payloads.
+- Verification after ingress/control event payload invariant work: `make test` passed with 168 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
