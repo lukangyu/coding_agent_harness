@@ -249,6 +249,7 @@ Edit execution returns structured changed/restored path metadata so `tool_result
 
 Stores durable large outputs through a file-backed artifact store.
 `read_artifact` and `list_artifacts` expose stored artifacts through the unified tool chain so large truncated outputs can be inspected later without bypassing governance.
+Artifact ids are validated as safe file-backed ids before storage access; invalid and unknown artifacts become failed tool observations.
 
 ### memory/
 

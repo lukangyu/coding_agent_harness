@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from coding_agent_harness.core.contracts import ArtifactRef
 
 
 class FileArtifactStore:
+    _ARTIFACT_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
+
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
     def write_text(self, artifact_id: str, kind: str, content: str, metadata: dict[str, object] | None = None) -> ArtifactRef:
-        artifact_dir = self.root / artifact_id
+        artifact_dir = self._artifact_dir(artifact_id)
         artifact_dir.mkdir(parents=True, exist_ok=True)
         path = artifact_dir / "content"
         path.write_text(content, encoding="utf-8")
@@ -40,7 +43,7 @@ class FileArtifactStore:
         return artifact_ref
 
     def read_text(self, artifact_id: str, start: int | None = None, end: int | None = None) -> str:
-        content_path = self.root / artifact_id / "content"
+        content_path = self._artifact_dir(artifact_id) / "content"
         if not content_path.exists():
             raise KeyError(f"unknown artifact: {artifact_id}")
         return content_path.read_text(encoding="utf-8")[start:end]
@@ -64,4 +67,13 @@ class FileArtifactStore:
         return refs
 
     def exists(self, artifact_id: str) -> bool:
-        return (self.root / artifact_id / "content").exists()
+        return (self._artifact_dir(artifact_id) / "content").exists()
+
+    def _artifact_dir(self, artifact_id: str) -> Path:
+        if self._ARTIFACT_ID_PATTERN.fullmatch(artifact_id) is None:
+            raise ValueError(f"invalid artifact id: {artifact_id}")
+        candidate = (self.root / artifact_id).resolve()
+        root = self.root.resolve()
+        if candidate != root and root not in candidate.parents:
+            raise ValueError(f"invalid artifact id: {artifact_id}")
+        return candidate

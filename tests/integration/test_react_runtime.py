@@ -79,6 +79,22 @@ def test_runtime_reads_large_tool_output_artifact(tmp_path):
     assert artifact_observation.content == "x" * 10
 
 
+def test_runtime_unknown_artifact_becomes_failed_observation(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "read_artifact", "args": {"artifact_id": "missing"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "reported"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read missing artifact")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "read_artifact")
+    assert observation.ok is False
+    assert observation.content == "unknown artifact: missing"
+
+
 def test_runtime_executes_worker_thread_tool(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,

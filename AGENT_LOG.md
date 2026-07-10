@@ -72,6 +72,8 @@
 - Implemented file-backed artifact read/list storage APIs and unified `read_artifact`/`list_artifacts` tools.
 - Verification after artifact tool work: `make test` passed with 105 tests.
 - Added design draft for artifact boundary hardening and structured list metadata.
+- Hardened artifact ids against path traversal and added structured `list_artifacts` metadata for ids and kinds.
+- Verification after artifact boundary work: `make test` passed with 108 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

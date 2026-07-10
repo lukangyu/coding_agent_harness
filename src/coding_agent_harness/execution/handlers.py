@@ -76,6 +76,8 @@ class ArtifactHandlers:
                 start=args.get("start"),
                 end=args.get("end"),
             )
+        except ValueError as exc:
+            return RawToolResult(tool_name="read_artifact", ok=False, stderr=str(exc))
         except KeyError:
             return RawToolResult(tool_name="read_artifact", ok=False, stderr=f"unknown artifact: {artifact_id}")
         return RawToolResult(tool_name="read_artifact", ok=True, stdout=content, metadata={"artifact_id": artifact_id})
@@ -88,7 +90,11 @@ class ArtifactHandlers:
             tool_name="list_artifacts",
             ok=True,
             stdout="\n".join(lines),
-            metadata={"artifact_count": len(refs)},
+            metadata={
+                "artifact_count": len(refs),
+                "artifact_ids": [ref.artifact_id for ref in refs],
+                "artifact_kinds": [ref.kind for ref in refs],
+            },
         )
 
 

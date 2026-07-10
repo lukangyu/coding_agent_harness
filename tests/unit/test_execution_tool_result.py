@@ -69,6 +69,13 @@ def test_file_artifact_store_reads_and_lists_artifacts(tmp_path):
     assert refs[0].metadata["tool_name"] == "run_command"
 
 
+def test_file_artifact_store_rejects_path_escape(tmp_path):
+    artifact_store = FileArtifactStore(tmp_path / "artifacts")
+
+    with pytest.raises(ValueError, match="invalid artifact id"):
+        artifact_store.read_text("../secret")
+
+
 def test_tool_result_classifies_failed_test_command():
     result = RawToolResult(
         tool_name="run_command",
@@ -313,6 +320,42 @@ def test_dispatcher_executes_artifact_tools(tmp_path):
     assert execute("read_artifact", {"artifact_id": "artifact-1", "start": 2, "end": 6}) == "2345"
     listed = execute("list_artifacts", {"kind": "tool_output"})
     assert "artifact-1 tool_output" in listed
+
+
+def test_dispatcher_artifact_tools_report_errors_and_metadata(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    artifact_store = FileArtifactStore(workspace / ".coding-agent" / "artifacts")
+    artifact_store.write_text(artifact_id="artifact-1", kind="tool_output", content="hello")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace), artifact_store=artifact_store)
+
+    def execute(tool_name: str, args: dict):
+        tool_call = ToolCall(tool_call_id=f"tc-{tool_name}", tool_name=tool_name, args=args)
+        return dispatcher.execute(
+            ApprovedToolCall(
+                tool_call=tool_call,
+                tool=registry.get(tool_name),
+                policy_decision=PolicyDecision(
+                    decision_id=f"pd-{tool_name}",
+                    tool_call_id=tool_call.tool_call_id,
+                    decision="approved",
+                    reason="test",
+                ),
+            )
+        )
+
+    invalid = execute("read_artifact", {"artifact_id": "../secret"})
+    assert invalid.ok is False
+    assert "invalid artifact id" in invalid.stderr
+    missing = execute("read_artifact", {"artifact_id": "missing"})
+    assert missing.ok is False
+    assert "unknown artifact" in missing.stderr
+    listed = execute("list_artifacts", {})
+    assert listed.metadata["artifact_ids"] == ["artifact-1"]
+    assert listed.metadata["artifact_kinds"] == ["tool_output"]
 
 
 def test_dispatcher_executes_update_plan_tool(tmp_path):
