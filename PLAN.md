@@ -1356,6 +1356,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
 - [x] Convert `run_command` timeouts into classified `RawToolResult` observations.
 - [x] Extend tool argument validation for array, integer, boolean, object, and number schema types.
+- [ ] Add shallow enum validation for tool argument schemas, starting with `run_command.purpose`.
 
 Current verification command:
 

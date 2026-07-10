@@ -65,6 +65,7 @@
 - Added design draft for basic tool argument type validation in the existing runtime tool-chain validator.
 - Implemented MVP tool argument type validation for array, integer, boolean, object, and number schema types before governance.
 - Verification after tool argument type validation work: `make test` passed with 99 tests.
+- Added design draft for shallow tool argument enum validation in the existing runtime validator.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
