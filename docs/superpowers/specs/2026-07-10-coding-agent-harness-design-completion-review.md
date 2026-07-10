@@ -86,8 +86,8 @@ These areas have enough design detail:
 These are not missing design concepts. They are designed but not fully implemented yet:
 
 1. `VisibleToolMenu` projection by profile, goal state, thread state, and settings.
-2. Tool input schema validation before governance.
-3. `ToolResolutionFailed` and `ToolValidationFailed` observations/events.
+2. Tool input schema validation before governance. Implemented for the MVP JSON-Schema subset.
+3. `ToolResolutionFailed` and `ToolValidationFailed` observations/events. Implemented in the runtime-coordinated responsibility chain.
 4. Approval state, single-call approval correlation, and approval resume.
 5. Deterministic `HookChain` with fail-closed high-risk errors.
 6. Handler dispatch by `handler_ref`, not hard-coded tool names.
@@ -108,11 +108,10 @@ Continue implementation in this order:
 2. Make the runtime tool execution responsibility chain explicit and tested.
 3. Replace hard-coded dispatcher branches with `handler_ref` dispatch.
 4. Add `VisibleToolMenu` projection and profile-aware tool exposure.
-5. Add tool argument validation and model-safe validation failure observations.
-6. Add workspace/edit tools behind existing tool abstraction.
-7. Add approval state and HookChain.
-8. Add artifact-backed large result handling and telemetry spans.
-9. Add worker-thread tool handlers and goal finish evaluation.
+5. Add workspace/edit tools behind existing tool abstraction.
+6. Add approval state and HookChain.
+7. Add artifact-backed large result handling and telemetry spans.
+8. Add worker-thread tool handlers and goal finish evaluation.
 
 ## Acceptance Criteria
 

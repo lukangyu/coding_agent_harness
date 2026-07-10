@@ -11,6 +11,8 @@
 - Corrected the formal module boundary from `capabilities/` to `tools/`.
 - Added an explicit runtime-coordinated tool execution responsibility chain.
 - Verification after responsibility-chain work: `make test` passed with 34 tests.
+- Added handler-ref dispatch, profile-based visible tool menu projection, tool argument validation, and model-safe tool resolution/validation failure observations.
+- Verification after tool-chain validation work: `make test` passed with 38 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

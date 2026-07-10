@@ -33,13 +33,49 @@ class ToolRegistry:
 
 def built_in_tools() -> list[Tool]:
     return [
-        _tool("read_file", ToolKind.WORKSPACE, "Read a workspace file", "workspace.read_file", risk_level="read"),
-        _tool("write_file", ToolKind.EDIT, "Write a workspace file", "workspace.write_file", workspace_write=True),
+        _tool(
+            "read_file",
+            ToolKind.WORKSPACE,
+            "Read a workspace file",
+            "workspace.read_file",
+            risk_level="read",
+            input_schema={
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "write_file",
+            ToolKind.EDIT,
+            "Write a workspace file",
+            "workspace.write_file",
+            workspace_write=True,
+            input_schema={
+                "type": "object",
+                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                "required": ["path", "content"],
+                "additionalProperties": True,
+            },
+        ),
         _tool("search_workspace", ToolKind.WORKSPACE, "Search workspace text", "workspace.search"),
         _tool("git_status", ToolKind.WORKSPACE, "Inspect git status", "workspace.git_status"),
         _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff", "workspace.git_diff"),
         _tool("apply_patch", ToolKind.EDIT, "Apply a patch", "edit.apply_patch", workspace_write=True),
-        _tool("run_command", ToolKind.EXECUTION, "Run a local command", "execution.run_command", shell_access=True),
+        _tool(
+            "run_command",
+            ToolKind.EXECUTION,
+            "Run a local command",
+            "execution.run_command",
+            shell_access=True,
+            input_schema={
+                "type": "object",
+                "properties": {"cmd": {"type": "string"}, "purpose": {"type": "string"}},
+                "required": ["cmd"],
+                "additionalProperties": True,
+            },
+        ),
         _tool("ask_user", ToolKind.CONTROL, "Ask the user for input", "control.ask_user"),
         _tool("finish", ToolKind.CONTROL, "Finish the run", "control.finish", can_end_run=True),
         _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
@@ -64,12 +100,13 @@ def _tool(
     can_spawn_work: bool = False,
     can_change_memory: bool = False,
     can_end_run: bool = False,
+    input_schema: dict | None = None,
 ) -> Tool:
     return Tool(
         name=name,
         kind=kind,
         description=description,
-        input_schema={"type": "object", "properties": {}, "additionalProperties": True},
+        input_schema=input_schema or {"type": "object", "properties": {}, "additionalProperties": True},
         risk=ToolRisk(
             risk_level=risk_level,
             side_effect=workspace_write or shell_access or can_spawn_work or can_change_memory or can_end_run,

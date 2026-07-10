@@ -50,8 +50,20 @@ class ToolExecutionCoordinator:
         self.thread_id = thread_id
 
     def run(self, tool_call: ToolCall) -> ToolExecutionResult:
-        resolved = self.registry.resolve(tool_call)
+        try:
+            resolved = self.registry.resolve(tool_call)
+        except KeyError:
+            message = f"unknown tool: {tool_call.tool_name}"
+            observation = Observation(tool_name=tool_call.tool_name, content=message, ok=False)
+            self._event("ToolResolutionFailed", {"tool_name": tool_call.tool_name, "reason": message})
+            return ToolExecutionResult(status="resolution_failed", observation=observation)
         self._event("ToolCallResolved", {"tool_name": tool_call.tool_name})
+
+        validation_error = self._validate_args(tool_call.args, resolved.tool.input_schema)
+        if validation_error is not None:
+            observation = Observation(tool_name=tool_call.tool_name, content=validation_error, ok=False)
+            self._event("ToolValidationFailed", {"tool_name": tool_call.tool_name, "reason": validation_error})
+            return ToolExecutionResult(status="validation_failed", observation=observation)
 
         decision = self.policy.evaluate(resolved)
         self._event("PolicyEvaluated", {"tool_name": tool_call.tool_name, "decision": decision.decision})
@@ -77,6 +89,19 @@ class ToolExecutionCoordinator:
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.event_store.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _validate_args(self, args: dict[str, Any], input_schema: dict[str, Any]) -> str | None:
+        for field_name in input_schema.get("required", []):
+            if field_name not in args:
+                return f"missing required tool argument: {field_name}"
+        properties = input_schema.get("properties", {})
+        for field_name, schema in properties.items():
+            if field_name not in args:
+                continue
+            expected_type = schema.get("type")
+            if expected_type == "string" and not isinstance(args[field_name], str):
+                return f"tool argument {field_name} must be string"
+        return None
 
 
 class ReActRuntime:

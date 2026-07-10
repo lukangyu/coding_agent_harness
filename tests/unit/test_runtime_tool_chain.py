@@ -65,3 +65,50 @@ def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):
         "PolicyEvaluated",
         "ApprovalRequired",
     ]
+
+
+def test_tool_execution_coordinator_short_circuits_invalid_args_before_policy(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-3", tool_name="read_file", args={}))
+
+    assert result.status == "validation_failed"
+    assert result.observation is not None
+    assert result.observation.ok is False
+    assert "path" in result.observation.content
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "ToolValidationFailed",
+    ]
+
+
+def test_tool_execution_coordinator_turns_unknown_tool_into_observation(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-4", tool_name="invented_tool", args={}))
+
+    assert result.status == "resolution_failed"
+    assert result.observation is not None
+    assert result.observation.ok is False
+    assert "invented_tool" in result.observation.content
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == ["ToolResolutionFailed"]
