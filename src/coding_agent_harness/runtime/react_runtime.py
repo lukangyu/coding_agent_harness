@@ -19,6 +19,7 @@ from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
+from coding_agent_harness.model.provider import ModelProvider
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -309,7 +310,7 @@ class ReActRuntime:
         self,
         *,
         workspace_root: str | Path,
-        model: MockModelProvider,
+        model: ModelProvider,
         registry: ToolRegistry,
         visible_tool_names: set[str],
         max_turns: int = 10,
@@ -349,6 +350,13 @@ class ReActRuntime:
         )
 
     @classmethod
+    def default_registry(cls) -> ToolRegistry:
+        registry = ToolRegistry()
+        for tool in built_in_tools():
+            registry.register(tool)
+        return registry
+
+    @classmethod
     def for_test(
         cls,
         *,
@@ -358,9 +366,7 @@ class ReActRuntime:
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
-        registry = ToolRegistry()
-        for tool in built_in_tools():
-            registry.register(tool)
+        registry = cls.default_registry()
         return cls(
             workspace_root=workspace_root,
             model=MockModelProvider(model_script),

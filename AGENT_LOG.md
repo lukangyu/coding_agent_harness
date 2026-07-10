@@ -40,6 +40,8 @@
 - Verification after unified-diff patch work: `make test` passed with 66 tests.
 - Added `ask_user` runtime pause/resume through `UserInputSubmitted`, file-backed pending questions, context ledger answer blocks, CLI `answer`, and preserved goal supervision across input pauses.
 - Verification after ask-user resume work: `make test` passed with 70 tests.
+- Added provider-neutral `ModelRequest`, usage/cache metrics contracts, `ModelError`, `ModelProviderRegistry`, and runtime dependency on the `ModelProvider` port.
+- Verification after model provider contract work: `make test` passed with 73 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

@@ -151,9 +151,12 @@ Defines provider-neutral model interfaces:
 - `MockModelProvider`
 - `ModelRequest`
 - `ModelResponse`
+- `ModelProviderRegistry`
+- provider-neutral `ModelError`
+- configured provider routing
 - usage and cache metrics
 
-Real providers are deferred until after the deterministic MVP.
+Real providers are deferred until after the deterministic MVP. Runtime depends only on the `ModelProvider` port; OpenAI/Anthropic adapters must be addable without changing runtime orchestration.
 
 ### decision/
 

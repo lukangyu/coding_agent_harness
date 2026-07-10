@@ -2,6 +2,8 @@ import pytest
 
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
 from coding_agent_harness.model.mock_provider import MockModelProvider
+from coding_agent_harness.model.provider import ModelError, ModelProviderRegistry, ModelRequest, ModelResponse
+from coding_agent_harness.runtime.react_runtime import ReActRuntime
 
 
 def test_mock_provider_returns_scripted_response():
@@ -21,3 +23,55 @@ def test_decision_parser_rejects_missing_tool():
     parser = DecisionParser()
     with pytest.raises(InvalidDecision):
         parser.parse({"decision": {"args": {}}})
+
+
+def test_model_request_serializes_provider_neutral_payload():
+    request = ModelRequest(
+        request_id="req-1",
+        provider_id="mock",
+        model_id="mock-script",
+        messages=[{"role": "user", "content": "hello"}],
+        tool_schemas=[{"name": "finish"}],
+        metadata={"thread_id": "thread-1"},
+    )
+
+    payload = request.to_dict()
+
+    assert payload["provider_id"] == "mock"
+    assert payload["model_id"] == "mock-script"
+    assert payload["messages"][0]["content"] == "hello"
+    assert payload["tool_schemas"][0]["name"] == "finish"
+
+
+def test_model_provider_registry_selects_provider_and_rejects_unknown():
+    provider = MockModelProvider([{"decision": {"tool_name": "finish", "args": {"message": "done"}}}])
+    registry = ModelProviderRegistry()
+    registry.register("mock", provider)
+
+    assert registry.get("mock") is provider
+    with pytest.raises(ModelError) as exc:
+        registry.get("missing")
+    assert exc.value.code == "provider_not_found"
+    assert exc.value.provider_id == "missing"
+
+
+def test_runtime_accepts_provider_protocol_not_only_mock_provider(tmp_path):
+    class StaticProvider:
+        def complete(self, request):
+            return ModelResponse(
+                response_id="static-response",
+                request_id=request.get("request_id"),
+                content={"decision": {"tool_name": "finish", "args": {"message": "protocol ok"}}},
+            )
+
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=StaticProvider(),
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+    )
+
+    result = runtime.run_user_message("hello")
+
+    assert result.status == "finished"
+    assert result.final_message == "protocol ok"

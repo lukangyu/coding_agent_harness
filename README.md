@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 make test
 ```
 
-The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, tool dispatch, governance, approval resume, worker threads, goal supervision, event replay, artifact handling, and telemetry.
+The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance, approval resume, worker threads, goal supervision, event replay, artifact handling, and telemetry.
 
 ## CLI
 
@@ -50,6 +50,7 @@ Large tool results are truncated before entering model-visible context. Full out
 ## Known Limits
 
 - Real OpenAI/Anthropic providers are deferred.
+- Runtime already depends on the provider-neutral `ModelProvider` port; real adapters can be added behind that interface.
 - Docker sandboxing is not implemented.
 - Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
