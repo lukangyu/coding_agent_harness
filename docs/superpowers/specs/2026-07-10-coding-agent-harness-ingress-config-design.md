@@ -11,6 +11,7 @@ Related documents:
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-runtime-design.md`
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-context-prompts-agent-design.md`
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-governance-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-ingress-config-contracts-design.md`
 
 ## Purpose
 
@@ -259,8 +260,8 @@ The MVP config loader should support:
 
 ```text
 built-in defaults
-repository settings file
-repository project rules file
+.coding-agent/settings.toml
+.coding-agent/project-rules.md
 environment variables for non-secret toggles
 explicit CLI/API overrides
 ```
@@ -273,13 +274,14 @@ Recommended precedence from lowest to highest:
 
 ```text
 built-in defaults
-project config
-project rules
+.coding-agent/settings.toml
 environment overrides
 explicit run/request overrides
 ```
 
 Precedence should be deterministic and recorded in diagnostics.
+
+Project rules are loaded and hashed by `config/`, but they are not a settings override layer.
 
 ## Project Rules
 
@@ -460,13 +462,10 @@ Tests should cover:
 - project rules hash changes when rules change
 - invalid config produces validation failure
 
-## Open Questions For Adjacent Modules
+## Open Questions For Implementation Planning
 
 These details require later module discussions:
 
-- exact config file name
-- exact project rules file name
-- exact config file format
 - whether environment variables are allowed in course demo
 - exact attachment representation
 - exact user id model for local MVP
