@@ -63,6 +63,7 @@ Normalizes external input into typed requests:
 - `RunRequested`
 - `GoalSubmitted`
 - `ApprovalSubmitted`
+- `UserInputSubmitted`
 - `CancelRequested`
 
 Ingress calls session/thread targeting ports. It does not store session or thread state.
@@ -88,6 +89,7 @@ Required behavior:
 - track active thread
 - represent worker threads for subagent-style work
 - preserve approval resume in the same thread with a new `run_id`
+- preserve user-input resume in the same thread with a new `run_id`
 
 ### runtime/
 
@@ -436,6 +438,8 @@ MVP tools:
 - `run_command`
 - `ask_user`
 - `finish`
+
+`ask_user` is a control tool, not a goal-mode special case. Any visible profile may use it when the current ReAct turn needs user clarification. The runtime turns the tool call into an `input_required` pause with a `question_id`; `UserInputSubmitted` resumes the same thread with a new run id and appends the answer to context before continuing.
 - `write_memory`
 - `search_memory`
 - `spawn_worker_thread`

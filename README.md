@@ -26,9 +26,10 @@ python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
+python -m coding_agent_harness.cli answer --workspace . --question-id question-0001 --answer "Use pytest" --model-script next.json
 ```
 
-`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call.
+`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer.
 
 ## Credentials
 
@@ -41,6 +42,8 @@ Future real provider support must keep credentials outside committed files, avoi
 Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. Workspace handlers reject path traversal outside the workspace.
 
 Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
+
+Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 

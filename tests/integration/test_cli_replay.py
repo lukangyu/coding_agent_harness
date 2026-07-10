@@ -195,3 +195,65 @@ def test_approve_command_rejects_unknown_approval_without_traceback(tmp_path):
     assert "Traceback" not in result.stderr
     events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
     assert "ApprovalRejected" in events
+
+
+def test_answer_command_resumes_pending_ask_user(tmp_path):
+    ask_script = tmp_path / "ask.json"
+    ask_script.write_text(
+        json.dumps([{"decision": {"tool_call_id": "tc-ask", "tool_name": "ask_user", "args": {"question": "Which command?"}}}]),
+        encoding="utf-8",
+    )
+    blocked = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "need clarification",
+            "--model-script",
+            str(ask_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert blocked.returncode == 0
+    blocked_payload = json.loads(blocked.stdout)
+    assert blocked_payload["status"] == "input_required"
+    assert blocked_payload["question_id"] == "question-0001"
+
+    finish_script = tmp_path / "finish.json"
+    finish_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "Use pytest"}}}]),
+        encoding="utf-8",
+    )
+    resumed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "answer",
+            "--workspace",
+            str(tmp_path),
+            "--question-id",
+            "question-0001",
+            "--answer",
+            "Use pytest",
+            "--model-script",
+            str(finish_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert resumed.returncode == 0
+    payload = json.loads(resumed.stdout)
+    assert payload["status"] == "finished"
+    assert payload["final_message"] == "Use pytest"
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "UserInputSubmitted" in events
+    assert "ThreadResumed" in events

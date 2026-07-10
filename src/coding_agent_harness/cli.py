@@ -8,8 +8,8 @@ from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.eval.replay import replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
-from coding_agent_harness.ingress.requests import ApprovalSubmitted
-from coding_agent_harness.runtime.react_runtime import ReActRuntime
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
+from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 
 
 def main() -> int:
@@ -42,6 +42,13 @@ def main() -> int:
     approve.add_argument("--thread-id")
     approve.add_argument("--message")
 
+    answer = subparsers.add_parser("answer")
+    answer.add_argument("--workspace", required=True)
+    answer.add_argument("--question-id", required=True)
+    answer.add_argument("--answer", required=True)
+    answer.add_argument("--model-script", required=True)
+    answer.add_argument("--thread-id")
+
     args = parser.parse_args()
     if args.command == "config-check":
         snapshot = ConfigLoader().load(Path(args.workspace))
@@ -54,13 +61,13 @@ def main() -> int:
     if args.command == "run":
         runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
         result = runtime.run_user_message(args.message)
-        _print_run_result(result.status, result.final_message, result.approval_id)
+        _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     if args.command == "goal":
         runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
         goal_spec = GoalSpec(goal_id=args.goal_id, objective=args.objective, success_criteria=list(args.criteria))
         result = runtime.run_goal_message(args.message, goal_spec=goal_spec)
-        _print_run_result(result.status, result.final_message, result.approval_id)
+        _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     if args.command == "approve":
         workspace = Path(args.workspace)
@@ -68,6 +75,7 @@ def main() -> int:
             workspace_root=workspace,
             model_script=[],
             approval_store=_approval_store(workspace),
+            user_input_store=_user_input_store(workspace),
         )
         submission = ApprovalSubmitted.normalize(
             {
@@ -79,7 +87,21 @@ def main() -> int:
             }
         )
         result = runtime.submit_approval(submission)
-        _print_run_result(result.status, result.final_message, result.approval_id)
+        _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
+        return 0
+    if args.command == "answer":
+        workspace = Path(args.workspace)
+        runtime = _runtime_from_script(workspace, Path(args.model_script))
+        submission = UserInputSubmitted.normalize(
+            {
+                "request_id": "cli-user-input",
+                "question_id": args.question_id,
+                "answer": args.answer,
+                "thread_id": args.thread_id,
+            }
+        )
+        result = runtime.submit_user_input(submission)
+        _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     return 2
 
@@ -88,17 +110,33 @@ def _runtime_from_script(workspace: Path, model_script_path: Path) -> ReActRunti
     script = json.loads(model_script_path.read_text(encoding="utf-8"))
     if not isinstance(script, list):
         raise ValueError("model script must be a JSON array")
-    return ReActRuntime.for_test(workspace_root=workspace, model_script=script, approval_store=_approval_store(workspace))
+    return ReActRuntime.for_test(
+        workspace_root=workspace,
+        model_script=script,
+        approval_store=_approval_store(workspace),
+        user_input_store=_user_input_store(workspace),
+    )
 
 
 def _approval_store(workspace: Path) -> ApprovalStore:
     return ApprovalStore(workspace / ".coding-agent" / "approvals.jsonl")
 
 
-def _print_run_result(status: str, final_message: str | None, approval_id: str | None = None) -> None:
+def _user_input_store(workspace: Path) -> UserInputStore:
+    return UserInputStore(workspace / ".coding-agent" / "user-inputs.jsonl")
+
+
+def _print_run_result(
+    status: str,
+    final_message: str | None,
+    approval_id: str | None = None,
+    question_id: str | None = None,
+) -> None:
     payload = {"status": status, "final_message": final_message}
     if approval_id is not None:
         payload["approval_id"] = approval_id
+    if question_id is not None:
+        payload["question_id"] = question_id
     print(json.dumps(payload, sort_keys=True))
 
 

@@ -38,6 +38,8 @@
 - Verification after CLI end-to-end work: `make test` passed with 64 tests.
 - Extended `apply_patch` to support deterministic unified diff hunks while preserving legacy old/new patches, checkpoint metadata, and atomic conflict behavior.
 - Verification after unified-diff patch work: `make test` passed with 66 tests.
+- Added `ask_user` runtime pause/resume through `UserInputSubmitted`, file-backed pending questions, context ledger answer blocks, CLI `answer`, and preserved goal supervision across input pauses.
+- Verification after ask-user resume work: `make test` passed with 70 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

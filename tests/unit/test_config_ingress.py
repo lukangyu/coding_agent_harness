@@ -1,7 +1,7 @@
 import pytest
 
 from coding_agent_harness.config.loader import ConfigLoader
-from coding_agent_harness.ingress.requests import ApprovalSubmitted, IngressValidationError, RunRequested, UserMessageSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, IngressValidationError, RunRequested, UserInputSubmitted, UserMessageSubmitted
 
 
 def test_config_defaults_are_deterministic(tmp_path):
@@ -46,3 +46,20 @@ def test_approval_submission_requires_valid_decision():
     assert approval.thread_id == "thread-1"
     with pytest.raises(IngressValidationError):
         ApprovalSubmitted.normalize({"request_id": "req-bad", "approval_id": "approval-0001", "decision": "maybe"})
+
+
+def test_user_input_submission_requires_question_and_answer():
+    submission = UserInputSubmitted.normalize(
+        {
+            "request_id": "req-input",
+            "question_id": "question-0001",
+            "answer": "Use pytest",
+            "thread_id": "thread-1",
+        }
+    )
+
+    assert submission.question_id == "question-0001"
+    assert submission.answer == "Use pytest"
+    assert submission.thread_id == "thread-1"
+    with pytest.raises(IngressValidationError):
+        UserInputSubmitted.normalize({"request_id": "req-bad", "question_id": "question-0001", "answer": "   "})

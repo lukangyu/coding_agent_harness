@@ -94,6 +94,33 @@ class ApprovalSubmitted:
         )
 
 
+@dataclass(frozen=True)
+class UserInputSubmitted:
+    request_id: str
+    question_id: str
+    answer: str
+    session_id: str | None = None
+    thread_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def normalize(cls, data: dict[str, Any]) -> "UserInputSubmitted":
+        answer = str(data.get("answer", "")).strip()
+        if not answer:
+            raise IngressValidationError("user input answer must be non-empty")
+        thread_id = data.get("thread_id")
+        if thread_id is not None and str(thread_id).strip() == "":
+            raise IngressValidationError("thread_id must be non-empty when provided")
+        return cls(
+            request_id=_required(data, "request_id"),
+            question_id=_required(data, "question_id"),
+            answer=answer,
+            session_id=data.get("session_id"),
+            thread_id=thread_id,
+            metadata=dict(data.get("metadata", {})),
+        )
+
+
 def _required(data: dict[str, Any], field_name: str) -> str:
     value = data.get(field_name)
     if value is None or str(value).strip() == "":

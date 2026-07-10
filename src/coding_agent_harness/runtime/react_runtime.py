@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
-from coding_agent_harness.ingress.requests import ApprovalSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
@@ -28,6 +29,7 @@ class RunResult:
     status: str
     final_message: str | None = None
     approval_id: str | None = None
+    question_id: str | None = None
     observations: list[Observation] = field(default_factory=list)
     events: list[EventEnvelope] = field(default_factory=list)
 
@@ -38,6 +40,97 @@ class ToolExecutionResult:
     observation: Observation | None = None
     final_message: str | None = None
     approval: ApprovalRecord | None = None
+    user_input: "UserInputRecord | None" = None
+
+
+@dataclass(frozen=True)
+class UserInputRecord:
+    question_id: str
+    tool_call_id: str
+    question: str
+    status: str = "pending"
+    answer: str | None = None
+    tool_call: ToolCall | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class UserInputStore:
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = Path(path) if path is not None else None
+        self._counter = 0
+        self._records: dict[str, UserInputRecord] = {}
+        if self.path is not None and self.path.exists():
+            self._load()
+
+    def request_input(self, *, tool_call: ToolCall, question: str) -> UserInputRecord:
+        self._counter += 1
+        record = UserInputRecord(
+            question_id=f"question-{self._counter:04d}",
+            tool_call_id=tool_call.tool_call_id,
+            question=question,
+            tool_call=tool_call,
+        )
+        self._records[record.question_id] = record
+        self._persist(record)
+        return record
+
+    def answer(self, question_id: str, answer: str) -> UserInputRecord:
+        record = self.get(question_id)
+        updated = replace(record, status="answered", answer=answer)
+        self._records[question_id] = updated
+        self._persist(updated)
+        return updated
+
+    def update_metadata(self, question_id: str, metadata: dict[str, Any]) -> UserInputRecord:
+        record = self.get(question_id)
+        updated = replace(record, metadata={**record.metadata, **metadata})
+        self._records[question_id] = updated
+        self._persist(updated)
+        return updated
+
+    def get(self, question_id: str) -> UserInputRecord:
+        return self._records[question_id]
+
+    def _load(self) -> None:
+        assert self.path is not None
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            record = self._record_from_dict(json.loads(line))
+            self._records[record.question_id] = record
+            try:
+                self._counter = max(self._counter, int(record.question_id.rsplit("-", 1)[1]))
+            except (IndexError, ValueError):
+                continue
+
+    def _persist(self, record: UserInputRecord) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as handle:
+            payload = {
+                "question_id": record.question_id,
+                "tool_call_id": record.tool_call_id,
+                "question": record.question,
+                "status": record.status,
+                "answer": record.answer,
+                "metadata": record.metadata,
+                "tool_call": record.tool_call.to_dict() if record.tool_call is not None else None,
+            }
+            handle.write(json.dumps(payload, sort_keys=True) + "\n")
+
+    def _record_from_dict(self, payload: dict[str, Any]) -> UserInputRecord:
+        tool_call_payload = payload.get("tool_call")
+        tool_call = ToolCall(**tool_call_payload) if isinstance(tool_call_payload, dict) else None
+        return UserInputRecord(
+            question_id=str(payload["question_id"]),
+            tool_call_id=str(payload["tool_call_id"]),
+            question=str(payload.get("question", "")),
+            status=str(payload.get("status", "pending")),
+            answer=payload.get("answer"),
+            tool_call=tool_call,
+            metadata=dict(payload.get("metadata", {})),
+        )
 
 
 class ToolExecutionCoordinator:
@@ -51,6 +144,7 @@ class ToolExecutionCoordinator:
         event_store: JsonlEventStore,
         thread_id: str,
         approval_store: ApprovalStore | None = None,
+        user_input_store: UserInputStore | None = None,
         telemetry_store: JsonlTelemetryStore | None = None,
     ) -> None:
         self.registry = registry
@@ -60,6 +154,7 @@ class ToolExecutionCoordinator:
         self.event_store = event_store
         self.thread_id = thread_id
         self.approval_store = approval_store or ApprovalStore()
+        self.user_input_store = user_input_store or UserInputStore()
         self.telemetry_store = telemetry_store
 
     def run(self, tool_call: ToolCall) -> ToolExecutionResult:
@@ -105,6 +200,23 @@ class ToolExecutionCoordinator:
                 },
             )
             return ToolExecutionResult(status="approval_required", approval=approval)
+
+        if tool_call.tool_name == "ask_user":
+            question = str(tool_call.args.get("question", "")).strip()
+            if not question:
+                observation = Observation(tool_name=tool_call.tool_name, content="ask_user requires a non-empty question", ok=False)
+                self._event("ToolValidationFailed", {"tool_name": tool_call.tool_name, "reason": observation.content})
+                return ToolExecutionResult(status="validation_failed", observation=observation)
+            user_input = self.user_input_store.request_input(tool_call=tool_call, question=question)
+            self._event(
+                "UserInputRequired",
+                {
+                    "question_id": user_input.question_id,
+                    "tool_call_id": user_input.tool_call_id,
+                    "question": question,
+                },
+            )
+            return ToolExecutionResult(status="input_required", user_input=user_input)
 
         approved = ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision)
         return self._execute_approved(approved)
@@ -202,6 +314,7 @@ class ReActRuntime:
         visible_tool_names: set[str],
         max_turns: int = 10,
         approval_store: ApprovalStore | None = None,
+        user_input_store: UserInputStore | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
@@ -232,6 +345,7 @@ class ReActRuntime:
             telemetry_store=self.telemetry,
             thread_id=self.thread_id,
             approval_store=approval_store,
+            user_input_store=user_input_store,
         )
 
     @classmethod
@@ -242,6 +356,7 @@ class ReActRuntime:
         model_script: list[dict[str, Any]],
         visible_tool_names: set[str] | None = None,
         approval_store: ApprovalStore | None = None,
+        user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
         registry = ToolRegistry()
         for tool in built_in_tools():
@@ -252,6 +367,7 @@ class ReActRuntime:
             registry=registry,
             visible_tool_names=visible_tool_names or {tool.name for tool in registry.list_all()},
             approval_store=approval_store,
+            user_input_store=user_input_store,
         )
 
     def run_user_message(self, content: str) -> RunResult:
@@ -329,6 +445,63 @@ class ReActRuntime:
         status = "finished" if tool_result.status == "finished" else "resumed"
         return RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay()))
 
+    def submit_user_input(self, submission: UserInputSubmitted) -> RunResult:
+        if submission.thread_id is not None and submission.thread_id != self.thread_id:
+            self._event(
+                "UserInputRejected",
+                {
+                    "question_id": submission.question_id,
+                    "reason": "input thread does not match active runtime thread",
+                },
+            )
+            return RunResult(status="blocked", events=list(self.events.replay()))
+
+        self._event(
+            "UserInputSubmitted",
+            {
+                "request_id": submission.request_id,
+                "question_id": submission.question_id,
+                "answer_preview": submission.answer[:80],
+            },
+        )
+        try:
+            record = self.tool_execution.user_input_store.answer(submission.question_id, submission.answer)
+        except KeyError:
+            self._event(
+                "UserInputRejected",
+                {
+                    "question_id": submission.question_id,
+                    "reason": "unknown question id",
+                },
+            )
+            return RunResult(status="blocked", events=list(self.events.replay()))
+
+        self.ledger.append(
+            source="user",
+            block_type="user_input",
+            content=submission.answer,
+            metadata={"question_id": record.question_id, "question": record.question},
+        )
+        run_id = self.ids.new_id("run")
+        self._event(
+            "ThreadResumed",
+            {
+                "resume_reason": "user_input_submitted",
+                "question_id": submission.question_id,
+                "resume_run_id": run_id,
+            },
+        )
+        self._event(
+            "RunStarted",
+            {
+                "run_id": run_id,
+                "resume_reason": "user_input_submitted",
+                "question_id": submission.question_id,
+            },
+        )
+        goal_spec = self._goal_spec_from_pending_input(record)
+        return self._run_loop(goal_spec=goal_spec, observations=[])
+
     def _run_message(self, content: str, *, goal_spec: GoalSpec | None) -> RunResult:
         observations: list[Observation] = []
         final_message: str | None = None
@@ -351,12 +524,43 @@ class ReActRuntime:
                 },
             )
 
+        return self._run_loop(goal_spec=goal_spec, observations=observations, final_message=final_message)
+
+    def _run_loop(
+        self,
+        *,
+        goal_spec: GoalSpec | None,
+        observations: list[Observation],
+        final_message: str | None = None,
+    ) -> RunResult:
+        status = "failed"
         for turn_index in range(1, self.max_turns + 1):
             response = self.model.complete({"request_id": f"model-request-{turn_index:04d}"})
             self._event("ModelResponseReceived", {"response_id": response.response_id})
             tool_call = self.parser.parse(response.content)
             self._event("ToolCallProposed", {"tool_name": tool_call.tool_name})
             tool_result = self.tool_execution.run(tool_call)
+
+            if tool_result.status == "input_required":
+                question_id = tool_result.user_input.question_id if tool_result.user_input is not None else None
+                if question_id is not None and goal_spec is not None:
+                    self.tool_execution.user_input_store.update_metadata(
+                        question_id,
+                        {
+                            "goal_spec": {
+                                "goal_id": goal_spec.goal_id,
+                                "objective": goal_spec.objective,
+                                "success_criteria": goal_spec.success_criteria,
+                            }
+                        },
+                    )
+                return RunResult(
+                    status="input_required",
+                    final_message=final_message,
+                    question_id=question_id,
+                    observations=observations,
+                    events=list(self.events.replay()),
+                )
 
             if tool_result.status in {"denied", "approval_required"}:
                 status = "blocked"
@@ -399,3 +603,13 @@ class ReActRuntime:
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _goal_spec_from_pending_input(self, record: UserInputRecord) -> GoalSpec | None:
+        payload = record.metadata.get("goal_spec")
+        if not isinstance(payload, dict):
+            return None
+        return GoalSpec(
+            goal_id=str(payload["goal_id"]),
+            objective=str(payload["objective"]),
+            success_criteria=[str(item) for item in payload.get("success_criteria", [])],
+        )

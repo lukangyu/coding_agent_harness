@@ -2,7 +2,7 @@ from coding_agent_harness.runtime.react_runtime import ReActRuntime
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
-from coding_agent_harness.ingress.requests import ApprovalSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -163,3 +163,67 @@ def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
     assert approval_granted.payload["tool_call_id"] == "tc-approval-ingress"
     assert approval_granted.payload["resume_run_id"].startswith("runtime-run-")
     assert all(event.thread_id == runtime.thread_id for event in result.events)
+
+
+def test_runtime_ask_user_pauses_and_resumes_with_answer_context(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_call_id": "tc-question", "tool_name": "ask_user", "args": {"question": "Which test command?"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "Use pytest"}}},
+        ],
+    )
+
+    blocked = runtime.run_user_message("choose a test command")
+
+    assert blocked.status == "input_required"
+    assert blocked.question_id == "question-0001"
+    event_types = [event.event_type for event in blocked.events]
+    assert "UserInputRequired" in event_types
+
+    submission = UserInputSubmitted.normalize(
+        {
+            "request_id": "req-answer",
+            "question_id": blocked.question_id,
+            "thread_id": runtime.thread_id,
+            "answer": "Use pytest",
+        }
+    )
+    resumed = runtime.submit_user_input(submission)
+
+    assert resumed.status == "finished"
+    assert resumed.final_message == "Use pytest"
+    assert any(block.block_type == "user_input" and block.content == "Use pytest" for block in runtime.ledger.list())
+    resumed_event_types = [event.event_type for event in resumed.events]
+    assert "UserInputSubmitted" in resumed_event_types
+    assert "ThreadResumed" in resumed_event_types
+
+
+def test_goal_mode_ask_user_resume_preserves_goal_supervision(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_call_id": "tc-goal-question", "tool_name": "ask_user", "args": {"question": "Which success text?"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+        ],
+    )
+    goal = GoalSpec(goal_id="goal-ask", objective="finish when tests pass", success_criteria=["tests pass"])
+
+    blocked = runtime.run_goal_message("ask then finish", goal_spec=goal)
+    resumed = runtime.submit_user_input(
+        UserInputSubmitted.normalize(
+            {
+                "request_id": "req-goal-answer",
+                "question_id": blocked.question_id,
+                "thread_id": runtime.thread_id,
+                "answer": "tests pass",
+            }
+        )
+    )
+
+    assert resumed.status == "finished"
+    assert resumed.final_message == "tests pass"
+    event_types = [event.event_type for event in resumed.events]
+    assert "GoalNotSatisfied" in event_types
+    assert "GoalSatisfied" in event_types
