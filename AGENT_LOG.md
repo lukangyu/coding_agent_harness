@@ -173,6 +173,9 @@
 - Added design draft for declarative skill manifests as profile-driven projections into existing tool names.
 - Implemented `SkillManifest`, `SkillRegistry`, built-in skill manifests, and profile skill projections without adding a second capability system.
 - Verification after skill manifest projection work: `make test` passed with 172 tests.
+- Added design draft for `ModelProviderFactory` as the settings-to-provider host wiring boundary.
+- Implemented deterministic mock provider construction and fail-closed errors for unconfigured real provider adapters without echoing secret-like settings.
+- Verification after model provider factory work: `make test` passed with 176 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

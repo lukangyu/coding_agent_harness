@@ -75,13 +75,14 @@ Malformed model decisions become failed `decision` observations and `InvalidDeci
 
 The decision parser performs one bounded local repair: top-level `{tool_name, args}` payloads are wrapped into the canonical decision shape and recorded with `DecisionRepaired`.
 
+`ModelProviderFactory` creates the deterministic mock provider from normalized settings and fails closed for real providers whose adapters are not configured.
 Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
 Model calls write `model.complete` telemetry spans with safe request/provider/model identity metadata. Failed model calls include safe error metadata without the raw provider message.
 
 ## Known Limits
 
-- Real OpenAI/Anthropic providers are deferred.
-- Runtime already depends on the provider-neutral `ModelProvider` port; real adapters can be added behind that interface.
+- Real OpenAI/Anthropic API adapters are deferred.
+- Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for future adapters.
 - Docker sandboxing is not implemented.
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.

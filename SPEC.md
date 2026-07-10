@@ -185,11 +185,12 @@ Defines provider-neutral model interfaces:
 - `ModelRequest`
 - `ModelResponse`
 - `ModelProviderRegistry`
+- `ModelProviderFactory`
 - provider-neutral `ModelError`
 - configured provider routing
 - usage and cache metrics
 
-Real providers are deferred until after the deterministic MVP. Runtime depends only on the `ModelProvider` port; OpenAI/Anthropic adapters must be addable without changing runtime orchestration.
+Real providers are deferred until after the deterministic MVP. Runtime depends only on the `ModelProvider` port; OpenAI/Anthropic adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The MVP factory creates `MockModelProvider` for `provider="mock"` and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented.
 
 Provider failures that raise `ModelError` are converted by runtime into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. The raw provider error message is not copied into event payloads; replay uses stable error code and provider id fields.
 

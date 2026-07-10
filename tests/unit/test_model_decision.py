@@ -1,6 +1,7 @@
 import pytest
 
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
+from coding_agent_harness.model.factory import ModelProviderFactory, create_model_provider
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProviderRegistry, ModelRequest, ModelResponse
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
@@ -64,6 +65,43 @@ def test_model_provider_registry_selects_provider_and_rejects_unknown():
         registry.get("missing")
     assert exc.value.code == "provider_not_found"
     assert exc.value.provider_id == "missing"
+
+
+def test_model_provider_factory_creates_mock_provider_from_settings():
+    provider = create_model_provider(
+        {"provider": "mock", "model": "scripted"},
+        model_script=[{"decision": {"tool_name": "finish", "args": {"message": "done"}}}],
+    )
+
+    response = provider.complete({"request_id": "req-factory"})
+
+    assert response.request_id == "req-factory"
+    assert response.content["decision"]["tool_name"] == "finish"
+
+
+def test_model_provider_factory_creates_empty_deterministic_mock_when_script_omitted():
+    provider = ModelProviderFactory().create({"provider": "mock", "model": "scripted"})
+
+    with pytest.raises(IndexError, match="mock model script exhausted"):
+        provider.complete({"request_id": "req-empty"})
+
+
+def test_model_provider_factory_fails_closed_for_unconfigured_real_provider():
+    with pytest.raises(ModelError) as exc:
+        create_model_provider({"provider": "openai", "model": "gpt-5"})
+
+    assert exc.value.code == "provider_adapter_not_configured"
+    assert exc.value.provider_id == "openai"
+
+
+def test_model_provider_factory_does_not_echo_secret_like_settings():
+    settings = {"provider": "anthropic", "model": "claude", "api_key": "sk-secret-value"}
+
+    with pytest.raises(ModelError) as exc:
+        create_model_provider(settings)
+
+    assert "sk-secret-value" not in str(exc.value)
+    assert "api_key" not in str(exc.value)
 
 
 def test_runtime_accepts_provider_protocol_not_only_mock_provider(tmp_path):

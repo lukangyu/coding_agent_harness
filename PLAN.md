@@ -38,6 +38,7 @@ src/coding_agent_harness/
   skills/manifest.py
   model/provider.py
   model/mock_provider.py
+  model/factory.py
   decision/parser.py
   runtime/react_runtime.py
   memory/store.py
@@ -1393,6 +1394,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Harden artifact tool boundaries for invalid ids, missing artifacts, and structured list metadata.
 - [x] Add `merge_worker_result` to summarize worker messages back into the parent thread.
 - [x] Add declarative skill manifests that let profiles project skill ids into existing tool names without creating a second capability system.
+- [x] Add `ModelProviderFactory` as the explicit host wiring boundary from normalized settings to deterministic mock provider or fail-closed unconfigured real providers.
 
 Current verification command:
 
