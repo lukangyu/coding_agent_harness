@@ -55,7 +55,7 @@ The design considered a DDD-style structure, but this looked too heavy for a cou
 The accepted structure uses clear module boundaries without a full DDD layering framework:
 
 ```text
-ingress/config/session/thread/runtime/events/agent/prompts/context/model/decision/capabilities/governance/execution/tool_result/artifact/workspace/edit/memory/goal/eval/telemetry
+ingress/config/session/thread/runtime/events/agent/prompts/context/model/decision/tools/governance/execution/tool_result/artifact/workspace/edit/memory/goal/eval/telemetry
 ```
 
 This keeps software-engineering patterns visible without turning the MVP into an enterprise architecture exercise.

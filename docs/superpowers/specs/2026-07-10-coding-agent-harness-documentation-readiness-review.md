@@ -59,7 +59,7 @@ The docs are also sufficient for module responsibility boundaries:
 - `prompts/` owns versioned templates
 - `model/` owns provider adaptation
 - `decision/` owns parsing and validation
-- `capabilities/` owns the tool registry
+- `tools/` owns the tool registry
 - `governance/` owns visibility, execution permission, approval, and hooks
 - `execution/`, `workspace/`, `edit/`, and `artifact/` implement tool handlers behind the unified tool layer
 - `tool_result/` turns raw results into observations

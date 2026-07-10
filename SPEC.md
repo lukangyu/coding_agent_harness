@@ -166,7 +166,7 @@ Decision owns:
 
 Unknown well-formed tools are resolved by `ToolRegistry`, not by provider-specific logic.
 
-### capabilities/
+### tools/
 
 Owns the unified tool abstraction:
 
@@ -177,6 +177,14 @@ ToolKind = workspace | edit | execution | control | thread | memory | artifact |
 ```
 
 `ToolRegistry` stores all tools. `VisibleToolMenu` is a per-turn projection.
+
+Tool execution follows a responsibility chain coordinated by `runtime/`:
+
+```text
+decision -> tools -> governance -> execution -> tool_result -> context/events/telemetry
+```
+
+The chain must not introduce a second tool subsystem. `tools/` owns registry/schema resolution; governance owns visibility, policy, approval, and hooks; execution receives only `ApprovedToolCall`.
 
 ### governance/
 

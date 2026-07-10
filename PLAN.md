@@ -4,7 +4,7 @@
 
 **Goal:** Build a self-coded, deterministic Coding Agent Harness MVP that satisfies `SPEC.md` and the AI4SE project requirements.
 
-**Architecture:** Implement one sequential ReAct runtime around provider-neutral contracts, a mock model, unified tools, deterministic governance, event logging, context projection, and replayable feedback. Keep modules small and dependency direction explicit: ingress/config/session/thread feed runtime; runtime orchestrates context/model/decision/tools/governance/execution/tool_result/events/telemetry.
+**Architecture:** Implement one sequential ReAct runtime around provider-neutral contracts, a mock model, unified tools, deterministic governance, event logging, context projection, and replayable feedback. Keep modules small and dependency direction explicit: ingress/config/session/thread feed runtime; runtime orchestrates context/model/decision/tools/governance/execution/tool_result/events/telemetry through the tool execution responsibility chain.
 
 **Tech Stack:** Python 3.11+, pytest, standard-library dataclasses/enums/json/pathlib/subprocess/tomllib, JSONL file stores, Makefile, GitLab CI.
 
@@ -25,7 +25,7 @@ src/coding_agent_harness/
   ingress/requests.py
   session/store.py
   thread/store.py
-  capabilities/registry.py
+  tools/registry.py
   governance/policy.py
   execution/dispatcher.py
   execution/handlers.py
@@ -508,7 +508,7 @@ Parallel: after Task 2, can run independently from Tasks 3 and 4.
 
 **Files:**
 
-- Create: `src/coding_agent_harness/capabilities/registry.py`
+- Create: `src/coding_agent_harness/tools/registry.py`
 - Create: `src/coding_agent_harness/agent/profile.py`
 - Create: `tests/unit/test_tool_registry.py`
 
@@ -524,7 +524,7 @@ Parallel: after Task 2, can run independently from Tasks 3 and 4.
 # tests/unit/test_tool_registry.py
 import pytest
 
-from coding_agent_harness.capabilities.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.core.contracts import ToolCall
 
 
@@ -573,7 +573,7 @@ Expected: PASS.
 - [x] **Step 5: Commit**
 
 ```bash
-git add src/coding_agent_harness/capabilities/registry.py src/coding_agent_harness/agent/profile.py tests/unit/test_tool_registry.py
+git add src/coding_agent_harness/tools/registry.py src/coding_agent_harness/agent/profile.py tests/unit/test_tool_registry.py
 git commit -m "feat: add tool registry and built-in tools"
 ```
 
@@ -600,7 +600,7 @@ Parallel: after Task 2, can run independently from storage tasks.
 
 ```python
 # tests/unit/test_governance_policy.py
-from coding_agent_harness.capabilities.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy
 

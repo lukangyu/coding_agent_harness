@@ -564,6 +564,39 @@ PolicyDecision alone
 
 Execution may still fail closed on sandbox violations.
 
+## Responsibility Chain Contract
+
+The tool and policy boundary participates in the shared tool execution responsibility chain:
+
+```text
+ToolCall
+ -> ToolRegistry.resolve
+ -> VisibilityPolicy.compute_visible_menu
+ -> ExecutionPolicy.evaluate
+ -> HookChain.run
+ -> PolicyDecision
+ -> ApprovedToolCall | ApprovalRequest | denial observation
+```
+
+Ownership rules:
+
+- `tools/` owns resolution and schema metadata.
+- `governance/` owns visibility, policy, approvals, and hooks.
+- `execution/` owns side effects after approval.
+- `tool_result/` owns model-safe observations.
+- `runtime/` coordinates the chain and lifecycle transitions.
+
+Short-circuit rules:
+
+- unknown well-formed tool names fail at `ToolRegistry.resolve`
+- hidden registered tools fail in governance
+- invalid arguments fail before side effects
+- approval-required calls pause the thread and do not execute
+- denied calls become model-safe observations and events
+- hook errors fail closed for high-risk calls
+
+This contract deliberately avoids a separate top-level execution-chain module. A helper may exist inside `runtime/`, but the responsibility ownership remains distributed as above.
+
 ## MVP Requirements
 
 The MVP must implement contracts for:
@@ -581,6 +614,7 @@ The MVP must implement contracts for:
 - `HookChain`
 - `HookContext`
 - `HookResult`
+- responsibility-chain short-circuit outcomes
 
 The MVP may defer:
 

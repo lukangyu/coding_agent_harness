@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from coding_agent_harness.capabilities.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision
 from coding_agent_harness.decision.parser import DecisionParser

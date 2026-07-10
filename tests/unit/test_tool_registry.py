@@ -1,6 +1,6 @@
 import pytest
 
-from coding_agent_harness.capabilities.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.core.contracts import ToolCall
 
 

@@ -128,6 +128,50 @@ ModelResponse
 
 This lifecycle applies to `finish`, `ask_user`, `write_memory`, and `spawn_worker_thread` as much as it applies to `read_file` or `run_command`.
 
+## Tool Execution Responsibility Chain
+
+The unified lifecycle is a responsibility chain coordinated by `runtime/`.
+
+It is not a new top-level module and it must not create a second tool system.
+
+Each responsibility has one owning module:
+
+```text
+decision/      -> parse provider-neutral response into ToolCall
+tools/         -> resolve ToolCall against ToolRegistry and tool schema
+governance/    -> compute visibility, policy decision, approval, and hooks
+execution/     -> execute only ApprovedToolCall through handler_ref
+tool_result/   -> turn RawToolResult into Observation
+artifact/      -> store large or durable outputs referenced by Observation
+context/       -> append model-safe Observation as ContextBlock
+events/        -> record every lifecycle fact for replay
+telemetry/     -> record trace/span/latency/token/cache diagnostics
+```
+
+The chain has explicit short-circuit points:
+
+```text
+unknown tool          -> ToolResolutionFailed observation/event
+invalid args          -> ToolValidationFailed observation/event
+hidden tool           -> ToolCallDenied observation/event
+policy denied         -> ToolCallDenied observation/event
+approval required     -> ApprovalRequired event and thread pause
+hook denied           -> ToolCallDenied observation/event
+sandbox violation     -> RawToolResult(ok=false) then Observation
+handler failure       -> RawToolResult(ok=false) then Observation
+result too large      -> ArtifactRef + truncated Observation
+```
+
+Only one object may cross into `execution/`:
+
+```text
+ApprovedToolCall
+```
+
+`ToolCall`, `ResolvedToolCall`, and `PolicyDecision` alone are insufficient.
+
+For implementation, the chain may be represented as a coordinator class or function inside `runtime/`, but the individual responsibilities stay in the owning modules above.
+
 ## MVP Built-In Tools
 
 ### workspace
@@ -437,22 +481,22 @@ At minimum, tests should cover:
 - worker-thread tools are hidden unless enabled
 - dangerous tools or arguments require approval or denial through governance
 
-## Open Questions For Adjacent Modules
+## Implementation Backlog
 
-These details require later module discussions:
+These details are already bounded by adjacent contracts and should be implemented incrementally:
 
-- exact `Tool` Python data model
-- exact `ToolCall` Python data model
-- input schema representation
-- output schema representation
-- approval state machine
-- path permission model
-- dangerous command specification
-- hook ordering
-- tool-result pipeline order
-- artifact reference format
-- worker-thread message model
-- goal evaluation payload
+- `VisibleToolMenu` projection by profile and goal state
+- tool input schema validation before governance
+- `ToolResolutionFailed` and `ToolValidationFailed` model-safe observations
+- single-call approval state and approval resume
+- deterministic `HookChain` with fail-closed high-risk errors
+- handler dispatch by `handler_ref` rather than hard-coded tool names
+- workspace/edit services behind tool handlers
+- rollback/checkpoint semantics for edit tools
+- artifact-backed large tool results
+- worker-thread tool handlers and message contracts
+- goal-mode finish evaluation
+- telemetry spans for every chain stage
 
 ## Acceptance Criteria
 
@@ -464,3 +508,4 @@ This tool design is accepted when:
 - all model-visible actions are represented as tools
 - hidden tools are still denied if fabricated by the model
 - workspace/edit/execution are accepted as implementation domains behind tools
+- the responsibility chain is coordinated through existing modules rather than a new top-level tool execution subsystem
