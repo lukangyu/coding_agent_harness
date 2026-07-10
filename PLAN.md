@@ -1354,6 +1354,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `update_plan` as a control tool backed by append-only plan observations.
 - [x] Classify `run_command` observations in `tool_result/` for test/lint/typecheck/build feedback.
 - [x] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
+- [ ] Convert `run_command` timeouts into classified `RawToolResult` observations.
 
 Current verification command:
 
