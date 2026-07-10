@@ -1369,6 +1369,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.
 - [x] Add `CancelRequested` as an external ingress control request with runtime cancellation events, state projection, and CLI `cancel`.
 - [x] Add provider-neutral model request/error/registry contracts so runtime depends on `ModelProvider`, not `MockModelProvider`.
+- [x] Inject configured model provider/model identity into runtime requests while keeping real provider adapters deferred.
 - [x] Connect `write_memory` and `search_memory` to the unified tool execution chain through the existing file-backed `MemoryStore`.
 - [x] Add a lightweight runtime state projection derived from events/results for CLI resume visibility.
 - [x] Extend runtime state projection for terminal `budget_exceeded` and `model_error` statuses.

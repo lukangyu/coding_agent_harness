@@ -79,7 +79,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
-Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, and model provider metadata; config must not be read as hidden global state inside the run loop.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, and model provider metadata; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model provider and model ids into runtime construction so provider-neutral `ModelRequest` records reflect the active model identity.
 
 ### session/ and thread/
 
@@ -109,7 +109,7 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
-Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model identity, context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
 
 When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
 

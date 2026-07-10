@@ -1,5 +1,6 @@
 import pytest
 
+from coding_agent_harness.cli import _runtime_from_script
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.ingress.requests import (
     ApprovalSubmitted,
@@ -44,6 +45,25 @@ def test_settings_toml_configures_runtime_and_visible_tools(tmp_path):
     assert snapshot.normalized_settings["tools"]["visible"] == ["finish"]
     assert snapshot.normalized_settings["model"]["provider"] == "mock"
     assert snapshot.normalized_settings["model"]["model"] == "scripted"
+
+
+def test_cli_runtime_uses_configured_model_identity(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "mock"\nmodel = "scripted-from-config"\n',
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text(
+        '[{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]',
+        encoding="utf-8",
+    )
+
+    runtime = _runtime_from_script(tmp_path, script_path)
+
+    assert runtime.model_provider_id == "mock"
+    assert runtime.model_id == "scripted-from-config"
 
 
 def test_run_request_requires_explicit_goal_flag():

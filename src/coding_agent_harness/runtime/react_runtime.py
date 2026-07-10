@@ -346,11 +346,15 @@ class ReActRuntime:
         registry: ToolRegistry,
         visible_tool_names: set[str],
         max_turns: int = 10,
+        model_provider_id: str = "runtime",
+        model_id: str = "runtime-default",
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
+        self.model_provider_id = model_provider_id
+        self.model_id = model_id
         self.registry = registry
         self.visible_tool_names = visible_tool_names
         self.max_turns = max_turns
@@ -401,6 +405,8 @@ class ReActRuntime:
         model_script: list[dict[str, Any]],
         visible_tool_names: set[str] | None = None,
         max_turns: int = 10,
+        model_provider_id: str = "runtime",
+        model_id: str = "runtime-default",
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
@@ -411,6 +417,8 @@ class ReActRuntime:
             registry=registry,
             visible_tool_names=visible_tool_names or {tool.name for tool in registry.list_all()},
             max_turns=max_turns,
+            model_provider_id=model_provider_id,
+            model_id=model_id,
             approval_store=approval_store,
             user_input_store=user_input_store,
         )
@@ -789,8 +797,8 @@ class ReActRuntime:
         ]
         return ModelRequest(
             request_id=request_id,
-            provider_id="runtime",
-            model_id="runtime-default",
+            provider_id=self.model_provider_id,
+            model_id=self.model_id,
             messages=messages,
             tool_schemas=context_window.tool_schemas,
             metadata={

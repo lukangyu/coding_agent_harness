@@ -145,6 +145,8 @@ def _runtime_from_script(workspace: Path, model_script_path: Path) -> ReActRunti
         model_script=script,
         visible_tool_names=_visible_tool_names(snapshot),
         max_turns=_max_turns(snapshot),
+        model_provider_id=_model_provider_id(snapshot),
+        model_id=_model_id(snapshot),
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),
     )
@@ -162,6 +164,16 @@ def _visible_tool_names(snapshot: ConfigSnapshot) -> set[str] | None:
 def _max_turns(snapshot: ConfigSnapshot) -> int:
     value = snapshot.normalized_settings.get("runtime", {}).get("max_turns", 10)
     return int(value)
+
+
+def _model_provider_id(snapshot: ConfigSnapshot) -> str:
+    value = snapshot.normalized_settings.get("model", {}).get("provider", "mock")
+    return str(value)
+
+
+def _model_id(snapshot: ConfigSnapshot) -> str:
+    value = snapshot.normalized_settings.get("model", {}).get("model", "scripted")
+    return str(value)
 
 
 def _approval_store(workspace: Path) -> ApprovalStore:

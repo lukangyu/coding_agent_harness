@@ -34,6 +34,7 @@ python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped t
 `run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer. `cancel` records a user/system cancellation event for the active thread.
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
+The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity.
 
 ## Credentials
 

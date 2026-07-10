@@ -86,3 +86,34 @@ def test_runtime_accepts_provider_protocol_not_only_mock_provider(tmp_path):
 
     assert result.status == "finished"
     assert result.final_message == "protocol ok"
+
+
+def test_runtime_uses_configured_model_identity_in_requests(tmp_path):
+    class RecordingProvider:
+        def __init__(self):
+            self.requests = []
+
+        def complete(self, request):
+            self.requests.append(request)
+            return ModelResponse(
+                response_id="configured-model-response",
+                request_id=request.get("request_id"),
+                content={"decision": {"tool_name": "finish", "args": {"message": "configured"}}},
+            )
+
+    provider = RecordingProvider()
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted-from-settings",
+    )
+
+    result = runtime.run_user_message("hello")
+
+    assert result.status == "finished"
+    request = provider.requests[0]
+    assert request["provider_id"] == "mock"
+    assert request["model_id"] == "scripted-from-settings"

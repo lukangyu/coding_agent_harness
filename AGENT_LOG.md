@@ -149,6 +149,9 @@
 - Added design draft for safe context block metadata in model request messages.
 - Implemented runtime projection of block identity, content hashes, and allowlisted block metadata into provider-neutral model request messages without expanding replay event payloads.
 - Verification after model request block metadata work: `make test` passed with 154 tests.
+- Added design draft for configured model identity in provider-neutral model requests.
+- Implemented explicit runtime model provider/model ids and CLI injection from `ConfigSnapshot` model settings.
+- Verification after configured model identity work: `make test` passed with 156 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
