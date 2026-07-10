@@ -54,6 +54,8 @@ Clarification calls can pause for user input. A `UserInputSubmitted` input resum
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
 The projection records terminal states including `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
+Before each model call, runtime projects the append-only context ledger into model request messages and includes only the visible tool schemas in the provider-neutral request.
+
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.

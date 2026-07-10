@@ -109,6 +109,8 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics.
+
 ### events/
 
 Provides `EventEnvelope`, JSONL event storage, and replay stream support.
@@ -153,6 +155,8 @@ Required behavior:
 - emit cache diagnostics
 
 Projection uses the latest visible summary checkpoint as a compact prefix and omits covered earlier visible blocks from the model window while preserving them in the append-only ledger.
+
+Runtime uses this projection as the source of model request messages and tool schemas.
 
 ### model/
 

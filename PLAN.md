@@ -1350,6 +1350,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add deterministic replay invariant reports for tool lifecycle order and budget event payloads.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
+- [x] Connect runtime model calls to `ContextWindowProjection` and provider-neutral `ModelRequest` with visible tool schemas.
 - [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Add deterministic bounded decision repair for top-level `{tool_name, args}` payloads with `DecisionRepaired` events.
 - [x] Convert malformed model decisions into failed observations and replayable events instead of runtime crashes.

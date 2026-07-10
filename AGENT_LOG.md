@@ -125,6 +125,9 @@
 - Added design draft for terminal runtime state projection.
 - Implemented projection of `RunBudgetExceeded` and `ModelErrorReceived` to `budget_exceeded` and `model_error` state snapshots.
 - Verification after terminal state projection work: `make test` passed with 146 tests.
+- Added design draft for runtime model requests built from `ContextWindowProjection`.
+- Implemented provider-neutral `ModelRequest` construction with context messages, visible tool schemas, cache prefix hash, token estimate, and projection diagnostics.
+- Verification after runtime model request context work: `make test` passed with 147 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

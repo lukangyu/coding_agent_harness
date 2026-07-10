@@ -328,6 +328,41 @@ def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
     assert model_span["cache"] == {"cached_input_tokens": 6, "cache_hit": True}
 
 
+def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
+    class RecordingProvider:
+        def __init__(self):
+            self.requests = []
+
+        def complete(self, request):
+            self.requests.append(request)
+            return ModelResponse(
+                response_id="context-response",
+                request_id=request["request_id"],
+                content={"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+            )
+
+    provider = RecordingProvider()
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish", "read_file"},
+    )
+
+    result = runtime.run_user_message("read README")
+
+    assert result.status == "finished"
+    request = provider.requests[0]
+    assert request["messages"][0]["role"] == "context"
+    assert request["messages"][0]["content"] == "read README"
+    assert request["messages"][0]["metadata"]["source"] == "user"
+    assert request["messages"][0]["metadata"]["block_type"] == "message"
+    assert {schema["name"] for schema in request["tool_schemas"]} == {"finish", "read_file"}
+    assert "cache_prefix_hash" in request["metadata"]
+    assert request["metadata"]["thread_id"] == runtime.thread_id
+    assert request["metadata"]["context_window"]["selected_blocks"] == 1
+
+
 def test_runtime_turns_model_error_into_failed_observation(tmp_path):
     class FailingProvider:
         def complete(self, request):

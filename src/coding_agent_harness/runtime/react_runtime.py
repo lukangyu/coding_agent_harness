@@ -8,6 +8,7 @@ from typing import Any
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
+from coding_agent_harness.context.projection import ContextWindowProjection
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
@@ -19,7 +20,7 @@ from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
-from coding_agent_harness.model.provider import ModelError, ModelProvider
+from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
@@ -608,8 +609,9 @@ class ReActRuntime:
         status = "failed"
         for turn_index in range(1, self.max_turns + 1):
             request_id = f"model-request-{turn_index:04d}"
+            model_request = self._build_model_request(request_id)
             try:
-                response = self.model.complete({"request_id": request_id})
+                response = self.model.complete(model_request.to_dict())
             except ModelError as exc:
                 metadata = {
                     "request_id": request_id,
@@ -750,6 +752,40 @@ class ReActRuntime:
                 cache=cache,
             )
         )
+
+    def _build_model_request(self, request_id: str) -> ModelRequest:
+        tool_schemas = self._visible_tool_schemas()
+        context_window = ContextWindowProjection(max_tokens=4000).project(self.ledger.list(), tool_schemas=tool_schemas)
+        messages = [
+            {
+                "role": "context",
+                "content": block.content,
+                "metadata": {
+                    "block_id": block.block_id,
+                    "source": block.source,
+                    "block_type": block.block_type,
+                    "sequence": block.sequence,
+                },
+            }
+            for block in context_window.blocks
+        ]
+        return ModelRequest(
+            request_id=request_id,
+            provider_id="runtime",
+            model_id="runtime-default",
+            messages=messages,
+            tool_schemas=context_window.tool_schemas,
+            metadata={
+                "thread_id": self.thread_id,
+                "cache_prefix_hash": context_window.cache_prefix_hash,
+                "estimated_tokens": context_window.estimated_tokens,
+                "context_window": context_window.diagnostics,
+            },
+        )
+
+    def _visible_tool_schemas(self) -> list[dict[str, Any]]:
+        visible_tools = [tool for tool in self.registry.list_all() if tool.name in self.visible_tool_names]
+        return [tool.to_schema_view() for tool in sorted(visible_tools, key=lambda tool: tool.name)]
 
     def _finish_result(self, result: RunResult) -> RunResult:
         snapshot = self.state_store.project(thread_id=self.thread_id, events=self.events.replay(thread_id=self.thread_id))
