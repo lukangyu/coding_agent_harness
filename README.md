@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, approval resume, workspace/edit/thread tools, feedback observations, memory, opt-in goal supervision, event replay, artifact-backed tool results, and telemetry sidecar spans.
+The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread tools, feedback observations, memory, opt-in goal supervision, event replay, artifact-backed tool results, and telemetry sidecar spans.
 
 ## Install
 
@@ -23,7 +23,12 @@ The tests use `MockModelProvider` and do not require network access or real mode
 ```bash
 python -m coding_agent_harness.cli config-check --workspace .
 python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl
+python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
+python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
+python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
 ```
+
+`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call.
 
 ## Credentials
 
@@ -35,7 +40,7 @@ Future real provider support must keep credentials outside committed files, avoi
 
 Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. Workspace handlers reject path traversal outside the workspace.
 
-Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call.
+Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 

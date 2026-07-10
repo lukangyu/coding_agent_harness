@@ -1203,7 +1203,8 @@ Parallel: no.
 
 **Implementation notes:**
 
-- CLI should expose `run`, `replay`, and `config-check` MVP commands.
+- CLI should expose `run`, `goal`, `approve`, `replay`, and `config-check` MVP commands.
+- CLI approval resume uses the same governance `ApprovalStore`, persisted under `.coding-agent/approvals.jsonl`.
 - `AGENT_LOG.md` starts during implementation and is updated after each task.
 - README documents installation, running, credential setup, known limits, and security boundaries.
 - Dockerfile is the distribution asset.
@@ -1258,7 +1259,7 @@ Expected: FAIL because CLI/replay modules are missing.
 
 - [x] **Step 3: Implement CLI, replay, telemetry, docs**
 
-Implement argparse CLI, replay reader, telemetry JSONL store, README, process log, reflection scaffold, and Dockerfile.
+Implement argparse CLI, replay reader, telemetry JSONL store, file-backed approval resume, README, process log, reflection scaffold, and Dockerfile.
 
 - [x] **Step 4: Run verification**
 

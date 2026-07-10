@@ -1,4 +1,5 @@
 from coding_agent_harness.governance.approval import ApprovalStore
+from coding_agent_harness.core.contracts import ToolCall
 
 
 def test_approval_store_creates_single_call_request():
@@ -34,3 +35,23 @@ def test_approval_denial_records_status():
 
     assert denied.status == "denied"
     assert denied.decision_reason == "user declined"
+
+
+def test_file_backed_approval_store_persists_tool_call_for_resume(tmp_path):
+    path = tmp_path / "approvals.jsonl"
+    store = ApprovalStore(path)
+    request = store.request_approval(
+        tool_call_id="tc-1",
+        tool_name="run_command",
+        reason="needs approval",
+        tool_call=ToolCall(tool_call_id="tc-1", tool_name="run_command", args={"cmd": "printf ok"}),
+    )
+    store.grant(request.approval_id)
+
+    reloaded = ApprovalStore(path)
+    record = reloaded.get(request.approval_id)
+
+    assert record.status == "approved"
+    assert record.tool_call is not None
+    assert record.tool_call.tool_name == "run_command"
+    assert record.tool_call.args == {"cmd": "printf ok"}

@@ -27,6 +27,7 @@ from coding_agent_harness.tool_result.processor import ToolResultProcessor
 class RunResult:
     status: str
     final_message: str | None = None
+    approval_id: str | None = None
     observations: list[Observation] = field(default_factory=list)
     events: list[EventEnvelope] = field(default_factory=list)
 
@@ -200,6 +201,7 @@ class ReActRuntime:
         registry: ToolRegistry,
         visible_tool_names: set[str],
         max_turns: int = 10,
+        approval_store: ApprovalStore | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
@@ -229,6 +231,7 @@ class ReActRuntime:
             event_store=self.events,
             telemetry_store=self.telemetry,
             thread_id=self.thread_id,
+            approval_store=approval_store,
         )
 
     @classmethod
@@ -238,6 +241,7 @@ class ReActRuntime:
         workspace_root: str | Path,
         model_script: list[dict[str, Any]],
         visible_tool_names: set[str] | None = None,
+        approval_store: ApprovalStore | None = None,
     ) -> "ReActRuntime":
         registry = ToolRegistry()
         for tool in built_in_tools():
@@ -247,6 +251,7 @@ class ReActRuntime:
             model=MockModelProvider(model_script),
             registry=registry,
             visible_tool_names=visible_tool_names or {tool.name for tool in registry.list_all()},
+            approval_store=approval_store,
         )
 
     def run_user_message(self, content: str) -> RunResult:
@@ -275,6 +280,18 @@ class ReActRuntime:
                 "message_preview": (submission.message or "")[:80],
             },
         )
+        try:
+            self.tool_execution.approval_store.get(submission.approval_id)
+        except KeyError:
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "reason": "unknown approval id",
+                },
+            )
+            return RunResult(status="blocked", events=list(self.events.replay()))
+
         if submission.decision != "approved":
             self.tool_execution.approval_store.deny(submission.approval_id, reason=submission.message or submission.decision)
             self._event(
@@ -343,7 +360,14 @@ class ReActRuntime:
 
             if tool_result.status in {"denied", "approval_required"}:
                 status = "blocked"
-                break
+                approval_id = tool_result.approval.approval_id if tool_result.approval is not None else None
+                return RunResult(
+                    status=status,
+                    final_message=final_message,
+                    approval_id=approval_id,
+                    observations=observations,
+                    events=list(self.events.replay()),
+                )
 
             if tool_result.status == "finished":
                 if goal_spec is not None:

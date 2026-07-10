@@ -6,6 +6,10 @@ from pathlib import Path
 
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.eval.replay import replay_events
+from coding_agent_harness.goal.governor import GoalSpec
+from coding_agent_harness.governance.approval import ApprovalStore
+from coding_agent_harness.ingress.requests import ApprovalSubmitted
+from coding_agent_harness.runtime.react_runtime import ReActRuntime
 
 
 def main() -> int:
@@ -18,6 +22,26 @@ def main() -> int:
     replay = subparsers.add_parser("replay")
     replay.add_argument("--events", required=True)
 
+    run = subparsers.add_parser("run")
+    run.add_argument("--workspace", required=True)
+    run.add_argument("--message", required=True)
+    run.add_argument("--model-script", required=True)
+
+    goal = subparsers.add_parser("goal")
+    goal.add_argument("--workspace", required=True)
+    goal.add_argument("--message", required=True)
+    goal.add_argument("--objective", required=True)
+    goal.add_argument("--criteria", action="append", default=[])
+    goal.add_argument("--goal-id", default="goal-cli-0001")
+    goal.add_argument("--model-script", required=True)
+
+    approve = subparsers.add_parser("approve")
+    approve.add_argument("--workspace", required=True)
+    approve.add_argument("--approval-id", required=True)
+    approve.add_argument("--decision", choices=["approved", "denied", "cancelled"], required=True)
+    approve.add_argument("--thread-id")
+    approve.add_argument("--message")
+
     args = parser.parse_args()
     if args.command == "config-check":
         snapshot = ConfigLoader().load(Path(args.workspace))
@@ -27,7 +51,55 @@ def main() -> int:
         for event in replay_events(Path(args.events)):
             print(f"{event.sequence}: {event.event_type}")
         return 0
+    if args.command == "run":
+        runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
+        result = runtime.run_user_message(args.message)
+        _print_run_result(result.status, result.final_message, result.approval_id)
+        return 0
+    if args.command == "goal":
+        runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
+        goal_spec = GoalSpec(goal_id=args.goal_id, objective=args.objective, success_criteria=list(args.criteria))
+        result = runtime.run_goal_message(args.message, goal_spec=goal_spec)
+        _print_run_result(result.status, result.final_message, result.approval_id)
+        return 0
+    if args.command == "approve":
+        workspace = Path(args.workspace)
+        runtime = ReActRuntime.for_test(
+            workspace_root=workspace,
+            model_script=[],
+            approval_store=_approval_store(workspace),
+        )
+        submission = ApprovalSubmitted.normalize(
+            {
+                "request_id": "cli-approval",
+                "approval_id": args.approval_id,
+                "decision": args.decision,
+                "thread_id": args.thread_id,
+                "message": args.message,
+            }
+        )
+        result = runtime.submit_approval(submission)
+        _print_run_result(result.status, result.final_message, result.approval_id)
+        return 0
     return 2
+
+
+def _runtime_from_script(workspace: Path, model_script_path: Path) -> ReActRuntime:
+    script = json.loads(model_script_path.read_text(encoding="utf-8"))
+    if not isinstance(script, list):
+        raise ValueError("model script must be a JSON array")
+    return ReActRuntime.for_test(workspace_root=workspace, model_script=script, approval_store=_approval_store(workspace))
+
+
+def _approval_store(workspace: Path) -> ApprovalStore:
+    return ApprovalStore(workspace / ".coding-agent" / "approvals.jsonl")
+
+
+def _print_run_result(status: str, final_message: str | None, approval_id: str | None = None) -> None:
+    payload = {"status": status, "final_message": final_message}
+    if approval_id is not None:
+        payload["approval_id"] = approval_id
+    print(json.dumps(payload, sort_keys=True))
 
 
 if __name__ == "__main__":

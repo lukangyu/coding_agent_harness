@@ -558,8 +558,8 @@ Resolved implementation decisions:
 
 - package layout follows `src/coding_agent_harness/`
 - shared contracts use Python dataclasses rather than Pydantic
-- CLI commands are `config-check` and `replay`
-- approval denial records an event and leaves the run blocked
+- CLI commands are `config-check`, `replay`, `run`, `goal`, and `approve`
+- file-backed approval records preserve blocked `ToolCall` snapshots so CLI approval can resume across processes
 - the deterministic MVP scope is implemented and verified by `make test`
 
 Deferred decisions:

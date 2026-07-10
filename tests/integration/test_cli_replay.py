@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import json
 
 
 def test_cli_config_check(tmp_path):
@@ -30,3 +31,167 @@ def test_replay_command_reads_events_without_execution(tmp_path):
 
     assert result.returncode == 0
     assert "ToolExecutionStarted" in result.stdout
+
+
+def test_run_command_executes_mock_react_turn(tmp_path):
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "done from cli"}}}]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "finished"
+    assert payload["final_message"] == "done from cli"
+    assert (tmp_path / ".coding-agent" / "events.jsonl").exists()
+
+
+def test_goal_command_requires_explicit_goal_mode_and_criteria(tmp_path):
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
+                {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "goal",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "keep working",
+            "--objective",
+            "make tests pass",
+            "--criteria",
+            "tests pass",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "finished"
+    assert payload["final_message"] == "tests pass"
+
+
+def test_approve_command_records_approval_submission(tmp_path):
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {
+                    "decision": {
+                        "tool_call_id": "tc-cli-approval",
+                        "tool_name": "run_command",
+                        "args": {"cmd": "printf approved > approved.txt # rm -rf /"},
+                    }
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    blocked = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "run a command",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert blocked.returncode == 0
+    blocked_payload = json.loads(blocked.stdout)
+    assert blocked_payload["status"] == "blocked"
+    assert blocked_payload["approval_id"] == "approval-0001"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "approve",
+            "--workspace",
+            str(tmp_path),
+            "--approval-id",
+            "approval-0001",
+            "--decision",
+            "approved",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "resumed"
+    assert (tmp_path / "approved.txt").read_text(encoding="utf-8") == "approved"
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "ApprovalSubmitted" in events
+    assert "ApprovalGranted" in events
+
+
+def test_approve_command_rejects_unknown_approval_without_traceback(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "approve",
+            "--workspace",
+            str(tmp_path),
+            "--approval-id",
+            "approval-missing",
+            "--decision",
+            "approved",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "blocked"
+    assert "Traceback" not in result.stderr
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "ApprovalRejected" in events
