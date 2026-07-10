@@ -142,6 +142,18 @@ def built_in_tools() -> list[Tool]:
             },
         ),
         _tool("ask_user", ToolKind.CONTROL, "Ask the user for input", "control.ask_user"),
+        _tool(
+            "update_plan",
+            ToolKind.CONTROL,
+            "Update the current task plan",
+            "control.update_plan",
+            input_schema={
+                "type": "object",
+                "properties": {"items": {"type": "array"}},
+                "required": ["items"],
+                "additionalProperties": True,
+            },
+        ),
         _tool("finish", ToolKind.CONTROL, "Finish the run", "control.finish", can_end_run=True),
         _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
         _tool("search_memory", ToolKind.MEMORY, "Search memory", "memory.search"),

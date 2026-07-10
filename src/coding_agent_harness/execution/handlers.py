@@ -23,6 +23,46 @@ class RawToolResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+class ControlHandlers:
+    VALID_PLAN_STATUSES = {"pending", "in_progress", "completed", "blocked"}
+
+    def update_plan(self, args: dict[str, Any]) -> RawToolResult:
+        items = args.get("items")
+        if not isinstance(items, list) or not items:
+            return RawToolResult(tool_name="update_plan", ok=False, stderr="update_plan requires a non-empty items list")
+
+        normalized_items = []
+        in_progress_count = 0
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                return RawToolResult(tool_name="update_plan", ok=False, stderr=f"plan item {index} must be an object")
+            step = str(item.get("step", "")).strip()
+            status = str(item.get("status", "")).strip()
+            if not step:
+                return RawToolResult(tool_name="update_plan", ok=False, stderr=f"plan item {index} requires a non-empty step")
+            if status not in self.VALID_PLAN_STATUSES:
+                return RawToolResult(tool_name="update_plan", ok=False, stderr=f"plan item {index} has invalid status: {status}")
+            if status == "in_progress":
+                in_progress_count += 1
+            normalized_items.append({"step": step, "status": status})
+
+        if in_progress_count > 1:
+            return RawToolResult(tool_name="update_plan", ok=False, stderr="update_plan allows at most one in_progress item")
+
+        current_step = next((item["step"] for item in normalized_items if item["status"] == "in_progress"), None)
+        lines = [f"[{item['status']}] {item['step']}" for item in normalized_items]
+        return RawToolResult(
+            tool_name="update_plan",
+            ok=True,
+            stdout="\n".join(lines),
+            metadata={
+                "items": normalized_items,
+                "item_count": len(normalized_items),
+                "current_step": current_step,
+            },
+        )
+
+
 class WorkspaceHandlers:
     def __init__(self, workspace_root: str | Path, timeout_seconds: int = 30) -> None:
         self.workspace_root = Path(workspace_root).resolve()

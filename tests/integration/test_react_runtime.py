@@ -272,3 +272,31 @@ def test_runtime_executes_workspace_summary_tool(tmp_path):
     summary = next(obs for obs in result.observations if obs.tool_name == "workspace_summary")
     assert "files: 2" in summary.content
     assert "src/main.py" in summary.content
+
+
+def test_runtime_executes_update_plan_tool_and_appends_plan_observation(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "update_plan",
+                    "args": {
+                        "items": [
+                            {"step": "Inspect current architecture", "status": "completed"},
+                            {"step": "Add tests", "status": "in_progress"},
+                            {"step": "Implement control tool", "status": "pending"},
+                        ]
+                    },
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "planned"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("plan the work")
+
+    assert result.status == "finished"
+    observation = next(obs for obs in result.observations if obs.tool_name == "update_plan")
+    assert "[in_progress] Add tests" in observation.content
+    assert any(block.source == "tool_result" and block.block_type == "observation" and "Implement control tool" in block.content for block in runtime.ledger.list())

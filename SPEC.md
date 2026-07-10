@@ -447,9 +447,11 @@ MVP tools:
 - `apply_patch`
 - `run_command`
 - `ask_user`
+- `update_plan`
 - `finish`
 
 `ask_user` is a control tool, not a goal-mode special case. Any visible profile may use it when the current ReAct turn needs user clarification. The runtime turns the tool call into an `input_required` pause with a `question_id`; `UserInputSubmitted` resumes the same thread with a new run id and appends the answer to context before continuing.
+`update_plan` is a control tool for maintaining a compact task plan through the unified tool chain. It appends plan observations to context instead of creating a second planning runtime or mutable hidden plan store.
 - `write_memory`
 - `search_memory`
 - `spawn_worker_thread`

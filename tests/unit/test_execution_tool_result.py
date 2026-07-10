@@ -148,6 +148,77 @@ def test_dispatcher_executes_workspace_summary_tool(tmp_path):
     assert result.metadata["sample_paths"] == ["README.md", "src/main.py"]
 
 
+def test_dispatcher_executes_update_plan_tool(tmp_path):
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(tmp_path))
+    tool_call = ToolCall(
+        tool_call_id="tc-update-plan",
+        tool_name="update_plan",
+        args={
+            "items": [
+                {"step": "Inspect design", "status": "completed"},
+                {"step": "Write failing tests", "status": "in_progress"},
+                {"step": "Implement tool", "status": "pending"},
+            ]
+        },
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("update_plan"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-update-plan",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert result.tool_name == "update_plan"
+    assert "[completed] Inspect design" in result.stdout
+    assert "[in_progress] Write failing tests" in result.stdout
+    assert result.metadata["item_count"] == 3
+    assert result.metadata["current_step"] == "Write failing tests"
+
+
+def test_dispatcher_rejects_update_plan_with_multiple_in_progress_items(tmp_path):
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(tmp_path))
+    tool_call = ToolCall(
+        tool_call_id="tc-update-plan-invalid",
+        tool_name="update_plan",
+        args={
+            "items": [
+                {"step": "First", "status": "in_progress"},
+                {"step": "Second", "status": "in_progress"},
+            ]
+        },
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("update_plan"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-update-plan-invalid",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is False
+    assert "at most one in_progress item" in result.stderr
+
+
 def test_dispatcher_applies_patch_with_checkpoint_metadata(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()

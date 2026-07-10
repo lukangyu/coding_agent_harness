@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from coding_agent_harness.core.contracts import ApprovedToolCall
-from coding_agent_harness.execution.handlers import MemoryHandlers, RawToolResult, ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.execution.handlers import ControlHandlers, MemoryHandlers, RawToolResult, ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.memory.store import MemoryStore
 
 
@@ -17,6 +17,7 @@ class ExecutionDispatcher:
         self.handlers = handlers
         self.thread_handlers = thread_handlers
         self.memory_handlers = memory_handlers
+        self.control_handlers = ControlHandlers()
         if self.memory_handlers is None and memory_store is not None:
             self.memory_handlers = MemoryHandlers(store=memory_store, default_scope_id=default_memory_scope_id)
 
@@ -55,6 +56,8 @@ class ExecutionDispatcher:
             return self._memory_handlers().search_memory(args)
         if handler_ref == "execution.run_command":
             return self.handlers.run_command(args)
+        if handler_ref == "control.update_plan":
+            return self.control_handlers.update_plan(args)
         if handler_ref == "control.finish":
             return RawToolResult(tool_name="finish", ok=True, stdout=str(args.get("message", "")))
         raise KeyError(f"no handler for ref: {handler_ref}")
