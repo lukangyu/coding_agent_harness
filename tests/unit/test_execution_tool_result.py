@@ -238,6 +238,66 @@ def test_dispatcher_reports_patch_conflict_without_changing_file(tmp_path):
     assert result.metadata["changed_paths"] == []
 
 
+def test_dispatcher_applies_unified_diff_patch_with_checkpoint_metadata(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = workspace / "app.py"
+    target.write_text("def greet():\n    return 'old'\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+    patch = """--- a/app.py
++++ b/app.py
+@@ -1,2 +1,3 @@
+ def greet():
+-    return 'old'
++    message = 'new'
++    return message
+"""
+    tool_call = ToolCall(tool_call_id="tc-unified", tool_name="apply_patch", args={"patch": patch})
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("apply_patch"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-unified",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert target.read_text(encoding="utf-8") == "def greet():\n    message = 'new'\n    return message\n"
+    assert result.metadata["changed_paths"] == ["app.py"]
+    assert result.metadata["checkpoint_id"].startswith("checkpoint-")
+
+
+def test_unified_diff_patch_conflict_is_atomic(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = workspace / "app.py"
+    target.write_text("def greet():\n    return 'actual'\n", encoding="utf-8")
+    handlers = WorkspaceHandlers(workspace)
+    patch = """--- a/app.py
++++ b/app.py
+@@ -1,2 +1,2 @@
+ def greet():
+-    return 'old'
++    return 'new'
+"""
+
+    result = handlers.apply_patch({"patch": patch})
+
+    assert result.ok is False
+    assert "patch conflict" in result.stderr
+    assert target.read_text(encoding="utf-8") == "def greet():\n    return 'actual'\n"
+    assert result.metadata["changed_paths"] == []
+
+
 def test_dispatcher_manages_worker_thread_tools(tmp_path):
     ids = DeterministicIdProvider(prefix="test")
     thread_store = ThreadStore(ids)

@@ -36,6 +36,8 @@
 - Completed final deliverable audit updates for SPEC patch scope, Docker run instructions, and SPEC_PROCESS cold-start validation result.
 - Added CLI `run`, `goal`, and `approve` commands backed by deterministic mock scripts and file-backed approval records.
 - Verification after CLI end-to-end work: `make test` passed with 64 tests.
+- Extended `apply_patch` to support deterministic unified diff hunks while preserving legacy old/new patches, checkpoint metadata, and atomic conflict behavior.
+- Verification after unified-diff patch work: `make test` passed with 66 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

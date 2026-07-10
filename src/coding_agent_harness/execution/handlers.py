@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -85,6 +86,15 @@ class WorkspaceHandlers:
         return self._git_summary(["git", "diff", "--stat"], "git_diff_summary", "no diff")
 
     def apply_patch(self, args: dict[str, Any]) -> RawToolResult:
+        if "patch" in args:
+            return self._apply_unified_diff(str(args["patch"]))
+        if not {"path", "old", "new"}.issubset(args):
+            return RawToolResult(
+                tool_name="apply_patch",
+                ok=False,
+                stderr="apply_patch requires either patch or path/old/new arguments",
+                metadata={"changed_paths": []},
+            )
         path = self._workspace_path(str(args["path"]))
         old = str(args["old"])
         new = str(args["new"])
@@ -106,6 +116,113 @@ class WorkspaceHandlers:
             stdout=f"patched {relative_path}",
             metadata={"changed_paths": [relative_path], "checkpoint_id": checkpoint_id},
         )
+
+    def _apply_unified_diff(self, patch: str) -> RawToolResult:
+        try:
+            file_patches = self._parse_unified_diff(patch)
+            updated_files: dict[str, str] = {}
+            for file_patch in file_patches:
+                path = self._workspace_path(file_patch["path"])
+                original = path.read_text(encoding="utf-8") if path.exists() else ""
+                updated_files[file_patch["path"]] = self._apply_hunks(
+                    original,
+                    file_patch["hunks"],
+                    file_patch["path"],
+                )
+        except ValueError as exc:
+            return RawToolResult(
+                tool_name="apply_patch",
+                ok=False,
+                stderr=f"patch conflict: {exc}",
+                metadata={"changed_paths": []},
+            )
+
+        changed_paths = list(updated_files)
+        checkpoint_id = self._create_checkpoint("apply_patch", changed_paths)
+        for relative_path, content in updated_files.items():
+            path = self._workspace_path(relative_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return RawToolResult(
+            tool_name="apply_patch",
+            ok=True,
+            stdout=f"patched {', '.join(changed_paths)}",
+            metadata={"changed_paths": changed_paths, "checkpoint_id": checkpoint_id},
+        )
+
+    def _parse_unified_diff(self, patch: str) -> list[dict[str, Any]]:
+        lines = patch.splitlines()
+        file_patches: list[dict[str, Any]] = []
+        index = 0
+        while index < len(lines):
+            if not lines[index].startswith("--- "):
+                index += 1
+                continue
+            old_header = lines[index]
+            index += 1
+            if index >= len(lines) or not lines[index].startswith("+++ "):
+                raise ValueError("missing +++ file header")
+            new_header = lines[index]
+            index += 1
+            path = self._normalize_diff_path(new_header[4:].strip())
+            if path == "/dev/null":
+                raise ValueError("delete patches are not supported")
+            hunks = []
+            while index < len(lines) and not lines[index].startswith("--- "):
+                if not lines[index].startswith("@@ "):
+                    raise ValueError(f"expected hunk header for {path}")
+                header = lines[index]
+                match = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", header)
+                if match is None:
+                    raise ValueError(f"invalid hunk header for {path}")
+                old_start = int(match.group(1))
+                index += 1
+                hunk_lines = []
+                while index < len(lines) and not lines[index].startswith("@@ ") and not lines[index].startswith("--- "):
+                    line = lines[index]
+                    if line.startswith("\\ No newline"):
+                        index += 1
+                        continue
+                    if not line or line[0] not in {" ", "-", "+"}:
+                        raise ValueError(f"invalid hunk line for {path}")
+                    hunk_lines.append((line[0], line[1:] + "\n"))
+                    index += 1
+                hunks.append({"old_start": old_start, "lines": hunk_lines})
+            if old_header.startswith("--- /dev/null") and not hunks:
+                raise ValueError(f"empty create patch for {path}")
+            file_patches.append({"path": path, "hunks": hunks})
+        if not file_patches:
+            raise ValueError("no file patches found")
+        return file_patches
+
+    def _apply_hunks(self, original: str, hunks: list[dict[str, Any]], relative_path: str) -> str:
+        original_lines = original.splitlines(keepends=True)
+        updated: list[str] = []
+        cursor = 0
+        for hunk in hunks:
+            hunk_start = max(int(hunk["old_start"]) - 1, 0)
+            if hunk_start < cursor:
+                raise ValueError(f"overlapping hunk in {relative_path}")
+            updated.extend(original_lines[cursor:hunk_start])
+            cursor = hunk_start
+            for op, content in hunk["lines"]:
+                if op == "+":
+                    updated.append(content)
+                    continue
+                if cursor >= len(original_lines) or original_lines[cursor] != content:
+                    expected = content.rstrip("\n")
+                    raise ValueError(f"hunk does not match {relative_path}: {expected}")
+                if op == " ":
+                    updated.append(original_lines[cursor])
+                cursor += 1
+        updated.extend(original_lines[cursor:])
+        return "".join(updated)
+
+    def _normalize_diff_path(self, raw_path: str) -> str:
+        path = raw_path.split("\t", 1)[0].split(" ", 1)[0]
+        if path.startswith("a/") or path.startswith("b/"):
+            path = path[2:]
+        return path
 
     def rollback_to_checkpoint(self, args: dict[str, Any]) -> RawToolResult:
         checkpoint_id = str(args["checkpoint_id"])

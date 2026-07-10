@@ -51,7 +51,7 @@ Large tool results are truncated before entering model-visible context. Full out
 - Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
-- Patch support uses an MVP old/new text replacement format; richer unified-diff handling is deferred.
+- Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 
 ## Distribution
 

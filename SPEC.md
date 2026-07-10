@@ -410,7 +410,9 @@ Recommended MVP stack:
 - JSONL files for events, memory, telemetry, and golden traces
 - file-backed artifacts under `.coding-agent/artifacts/`
 - `subprocess` with explicit timeout for command execution
-- MVP old/new text replacement patch application with deterministic conflict detection; richer unified-diff support is deferred
+- `apply_patch` accepts both the legacy `{path, old, new}` replacement form and a `{patch}` unified-diff form.
+- Unified diff support is intentionally local and deterministic: file headers (`---`/`+++`), normal hunks, additions, deletions, and context lines are supported; binary patches, rename metadata, mode changes, and fuzzy matching are deferred.
+- Patch application is preflighted before writing. Any hunk conflict rejects the whole patch and leaves files unchanged.
 
 Rationale:
 
@@ -564,7 +566,7 @@ Resolved implementation decisions:
 
 Deferred decisions:
 
-- richer unified-diff patch parser
+- richer unified-diff patch metadata support for binary patches, renames, mode changes, and fuzzy matching
 - real provider credential setup flow
 - Docker sandboxing
 - vector/RAG long-term memory

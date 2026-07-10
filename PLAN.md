@@ -1340,6 +1340,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Added `ApprovalSubmitted` ingress normalization and same-thread/new-run approval resume.
 - [x] Added workspace service tools: `list_files`, `rg_search`, `git_status`, and `git_diff_summary`.
 - [x] Added edit tools: `apply_patch`, file-backed checkpoints, `rollback_to_checkpoint`, and conflict reporting.
+- [x] Extend `apply_patch` to accept deterministic unified-diff input in the same tool contract, with atomic preflight, checkpoint metadata, and conflict reporting.
 - [x] Added artifact-backed large tool-result storage.
 - [x] Added worker-thread tools for spawn, message send/read, and close.
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
