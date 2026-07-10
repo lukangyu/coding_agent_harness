@@ -88,6 +88,17 @@ def built_in_tools() -> list[Tool]:
         _tool("git_diff_summary", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
         _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
         _tool(
+            "workspace_summary",
+            ToolKind.WORKSPACE,
+            "Summarize workspace files and git state",
+            "workspace.summary",
+            input_schema={
+                "type": "object",
+                "properties": {"path": {"type": "string"}, "max_files": {"type": "integer"}},
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
             "apply_patch",
             ToolKind.EDIT,
             "Apply a patch",

@@ -35,6 +35,8 @@ class ExecutionDispatcher:
             return self.handlers.git_status(args)
         if handler_ref == "workspace.git_diff_summary":
             return self.handlers.git_diff_summary(args)
+        if handler_ref == "workspace.summary":
+            return self.handlers.workspace_summary(args)
         if handler_ref == "edit.apply_patch":
             return self.handlers.apply_patch(args)
         if handler_ref == "edit.rollback_to_checkpoint":

@@ -115,6 +115,39 @@ def test_dispatcher_executes_workspace_service_tools(tmp_path):
     assert "not a git repository" in execute("git_diff_summary", {})
 
 
+def test_dispatcher_executes_workspace_summary_tool(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "README.md").write_text("hello\n", encoding="utf-8")
+    (workspace / "src").mkdir()
+    (workspace / "src" / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+    tool_call = ToolCall(tool_call_id="tc-workspace-summary", tool_name="workspace_summary", args={"max_files": 5})
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("workspace_summary"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-workspace-summary",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert "files: 2" in result.stdout
+    assert "README.md" in result.stdout
+    assert "src/main.py" in result.stdout
+    assert result.metadata["file_count"] == 2
+    assert result.metadata["sample_paths"] == ["README.md", "src/main.py"]
+
+
 def test_dispatcher_applies_patch_with_checkpoint_metadata(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()

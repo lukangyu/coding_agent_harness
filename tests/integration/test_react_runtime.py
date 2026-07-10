@@ -252,3 +252,23 @@ def test_runtime_executes_memory_tools_through_unified_chain(tmp_path):
     memory_log = tmp_path / ".coding-agent" / "memory.jsonl"
     assert memory_log.exists()
     assert "Use pytest for tests" in memory_log.read_text(encoding="utf-8")
+
+
+def test_runtime_executes_workspace_summary_tool(tmp_path):
+    (tmp_path / "README.md").write_text("hello\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("print('hello')\n", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "workspace_summary", "args": {"max_files": 10}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "summarized"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("summarize workspace")
+
+    assert result.status == "finished"
+    summary = next(obs for obs in result.observations if obs.tool_name == "workspace_summary")
+    assert "files: 2" in summary.content
+    assert "src/main.py" in summary.content

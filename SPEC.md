@@ -232,6 +232,7 @@ Transforms raw tool output into model-safe observations:
 ### workspace/
 
 Provides file-tree, search, git status, diff summary, and workspace diagnostics behind tools.
+`workspace_summary` returns a compact model-facing summary: file counts, representative paths, git status, and git diff stat. It is an observation tool, not a replacement for deterministic context projection.
 
 ### edit/
 
@@ -440,6 +441,7 @@ MVP tools:
 - `read_file`
 - `write_file`
 - `search_workspace`
+- `workspace_summary`
 - `git_status`
 - `git_diff`
 - `apply_patch`

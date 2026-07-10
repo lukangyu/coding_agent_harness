@@ -86,6 +86,37 @@ class WorkspaceHandlers:
     def git_diff_summary(self, args: dict[str, Any]) -> RawToolResult:
         return self._git_summary(["git", "diff", "--stat"], "git_diff_summary", "no diff")
 
+    def workspace_summary(self, args: dict[str, Any]) -> RawToolResult:
+        root = self._workspace_path(str(args.get("path", ".")))
+        max_files = int(args.get("max_files", 50))
+        files = []
+        for path in sorted(root.rglob("*")):
+            relative = path.relative_to(self.workspace_root)
+            if ".git" in relative.parts or ".coding-agent" in relative.parts or not path.is_file():
+                continue
+            files.append(str(relative))
+        sample_paths = files[:max_files]
+        git_status = self.git_status({}).stdout.strip()
+        git_diff = self.git_diff_summary({}).stdout.strip()
+        lines = [
+            f"files: {len(files)}",
+            "sample_paths:",
+            *(f"- {path}" for path in sample_paths),
+            f"git_status: {git_status}",
+            f"git_diff: {git_diff}",
+        ]
+        return RawToolResult(
+            tool_name="workspace_summary",
+            ok=True,
+            stdout="\n".join(lines),
+            metadata={
+                "file_count": len(files),
+                "sample_paths": sample_paths,
+                "git_status": git_status,
+                "git_diff": git_diff,
+            },
+        )
+
     def apply_patch(self, args: dict[str, Any]) -> RawToolResult:
         if "patch" in args:
             return self._apply_unified_diff(str(args["patch"]))
