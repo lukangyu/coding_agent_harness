@@ -245,6 +245,8 @@ Implements MVP memory:
 - scratchpad
 - session summary
 - memory search interface
+- unified `write_memory` and `search_memory` tool execution
+- file-backed JSONL records scoped by explicit `scope_id`, defaulting to the active thread when omitted
 
 Long-term vector memory is deferred.
 
@@ -492,6 +494,7 @@ MVP memory:
 - session summary
 - project rules loaded by config
 - memory search interface
+- memory tool observations that summarize write/search results instead of loading all memory eagerly
 
 Memory is projected into context on demand. The harness does not load all memory into every context window.
 

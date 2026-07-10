@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread tools, feedback observations, memory, opt-in goal supervision, event replay, artifact-backed tool results, and telemetry sidecar spans.
+The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread/memory tools, feedback observations, memory, opt-in goal supervision, event replay, artifact-backed tool results, and telemetry sidecar spans.
 
 ## Install
 
@@ -52,7 +52,7 @@ Large tool results are truncated before entering model-visible context. Full out
 - Real OpenAI/Anthropic providers are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port; real adapters can be added behind that interface.
 - Docker sandboxing is not implemented.
-- Vector/RAG memory is deferred.
+- File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.

@@ -20,6 +20,7 @@ from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelProvider
+from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -332,6 +333,8 @@ class ReActRuntime:
         self.dispatcher = ExecutionDispatcher(
             WorkspaceHandlers(self.workspace_root),
             thread_handlers=ThreadHandlers(thread_store=self.thread_store, ids=self.ids, current_thread_id=self.thread_id),
+            memory_store=MemoryStore(self.workspace_root / ".coding-agent" / "memory.jsonl"),
+            default_memory_scope_id=self.thread_id,
         )
         self.processor = ToolResultProcessor(artifact_store=FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts"))
         self.ledger = ContextLedger(thread_id=self.thread_id)

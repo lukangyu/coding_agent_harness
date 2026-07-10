@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
 
 
@@ -396,4 +397,43 @@ class ThreadHandlers:
             ok=True,
             stdout=f"closed {worker_thread_id}",
             metadata={"worker_thread_id": worker_thread_id, "status": updated.status},
+        )
+
+
+class MemoryHandlers:
+    def __init__(self, *, store: MemoryStore, default_scope_id: str) -> None:
+        self.store = store
+        self.default_scope_id = default_scope_id
+
+    def write_memory(self, args: dict[str, Any]) -> RawToolResult:
+        content = str(args.get("content", "")).strip()
+        if not content:
+            return RawToolResult(tool_name="write_memory", ok=False, stderr="memory content must be non-empty")
+        record = self.store.write(
+            scope_id=str(args.get("scope_id", self.default_scope_id)),
+            kind=str(args.get("kind", "scratchpad")),
+            content=content,
+        )
+        return RawToolResult(
+            tool_name="write_memory",
+            ok=True,
+            stdout=f"wrote memory: {record.kind}",
+            metadata={"scope_id": record.scope_id, "kind": record.kind},
+        )
+
+    def search_memory(self, args: dict[str, Any]) -> RawToolResult:
+        query = str(args.get("query", "")).strip()
+        if not query:
+            return RawToolResult(tool_name="search_memory", ok=False, stderr="memory query must be non-empty")
+        records = self.store.search(scope_id=str(args.get("scope_id", self.default_scope_id)), query=query)
+        return RawToolResult(
+            tool_name="search_memory",
+            ok=True,
+            stdout="\n".join(record.content for record in records) or "no memory matches",
+            metadata={
+                "matches": [
+                    {"scope_id": record.scope_id, "kind": record.kind, "content": record.content}
+                    for record in records
+                ]
+            },
         )

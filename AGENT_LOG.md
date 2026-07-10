@@ -42,6 +42,8 @@
 - Verification after ask-user resume work: `make test` passed with 70 tests.
 - Added provider-neutral `ModelRequest`, usage/cache metrics contracts, `ModelError`, `ModelProviderRegistry`, and runtime dependency on the `ModelProvider` port.
 - Verification after model provider contract work: `make test` passed with 73 tests.
+- Connected `write_memory` and `search_memory` to the unified tool execution chain through file-backed scratchpad memory.
+- Verification after memory tool-chain work: `make test` passed with 75 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

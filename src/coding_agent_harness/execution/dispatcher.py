@@ -1,13 +1,24 @@
 from __future__ import annotations
 
 from coding_agent_harness.core.contracts import ApprovedToolCall
-from coding_agent_harness.execution.handlers import RawToolResult, ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.execution.handlers import MemoryHandlers, RawToolResult, ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.memory.store import MemoryStore
 
 
 class ExecutionDispatcher:
-    def __init__(self, handlers: WorkspaceHandlers, thread_handlers: ThreadHandlers | None = None) -> None:
+    def __init__(
+        self,
+        handlers: WorkspaceHandlers,
+        thread_handlers: ThreadHandlers | None = None,
+        memory_handlers: MemoryHandlers | None = None,
+        memory_store: MemoryStore | None = None,
+        default_memory_scope_id: str = "default",
+    ) -> None:
         self.handlers = handlers
         self.thread_handlers = thread_handlers
+        self.memory_handlers = memory_handlers
+        if self.memory_handlers is None and memory_store is not None:
+            self.memory_handlers = MemoryHandlers(store=memory_store, default_scope_id=default_memory_scope_id)
 
     def execute(self, approved: ApprovedToolCall) -> RawToolResult:
         handler_ref = approved.tool.handler_ref
@@ -36,6 +47,10 @@ class ExecutionDispatcher:
             return self._thread_handlers().get_worker_messages(args)
         if handler_ref == "thread.close_worker":
             return self._thread_handlers().close_worker_thread(args)
+        if handler_ref == "memory.write":
+            return self._memory_handlers().write_memory(args)
+        if handler_ref == "memory.search":
+            return self._memory_handlers().search_memory(args)
         if handler_ref == "execution.run_command":
             return self.handlers.run_command(args)
         if handler_ref == "control.finish":
@@ -46,3 +61,8 @@ class ExecutionDispatcher:
         if self.thread_handlers is None:
             raise KeyError("thread handlers are not configured")
         return self.thread_handlers
+
+    def _memory_handlers(self) -> MemoryHandlers:
+        if self.memory_handlers is None:
+            raise KeyError("memory handlers are not configured")
+        return self.memory_handlers

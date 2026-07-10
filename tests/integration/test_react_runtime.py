@@ -227,3 +227,23 @@ def test_goal_mode_ask_user_resume_preserves_goal_supervision(tmp_path):
     event_types = [event.event_type for event in resumed.events]
     assert "GoalNotSatisfied" in event_types
     assert "GoalSatisfied" in event_types
+
+
+def test_runtime_executes_memory_tools_through_unified_chain(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "write_memory", "args": {"kind": "scratchpad", "content": "Use pytest for tests"}}},
+            {"decision": {"tool_name": "search_memory", "args": {"query": "pytest"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "remembered"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("remember testing preference")
+
+    assert result.status == "finished"
+    assert any(obs.tool_name == "write_memory" and "wrote memory" in obs.content for obs in result.observations)
+    assert any(obs.tool_name == "search_memory" and "Use pytest for tests" in obs.content for obs in result.observations)
+    memory_log = tmp_path / ".coding-agent" / "memory.jsonl"
+    assert memory_log.exists()
+    assert "Use pytest for tests" in memory_log.read_text(encoding="utf-8")

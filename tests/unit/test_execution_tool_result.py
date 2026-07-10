@@ -5,6 +5,7 @@ from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -344,3 +345,51 @@ def test_dispatcher_manages_worker_thread_tools(tmp_path):
     closed = execute("close_worker_thread", {"worker_thread_id": worker_thread_id})
     assert closed["status"] == "closed"
     assert thread_store.get_thread(worker_thread_id).status == "closed"
+
+
+def test_dispatcher_executes_memory_tools(tmp_path):
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        memory_store=MemoryStore(tmp_path / "memory.jsonl"),
+    )
+
+    write_result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=ToolCall(
+                tool_call_id="tc-write-memory",
+                tool_name="write_memory",
+                args={"scope_id": "thread-1", "kind": "scratchpad", "content": "Use pytest for tests"},
+            ),
+            tool=registry.get("write_memory"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-write-memory",
+                tool_call_id="tc-write-memory",
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+    search_result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=ToolCall(
+                tool_call_id="tc-search-memory",
+                tool_name="search_memory",
+                args={"scope_id": "thread-1", "query": "pytest"},
+            ),
+            tool=registry.get("search_memory"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-search-memory",
+                tool_call_id="tc-search-memory",
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert write_result.ok is True
+    assert "wrote memory" in write_result.stdout
+    assert search_result.ok is True
+    assert "Use pytest for tests" in search_result.stdout
