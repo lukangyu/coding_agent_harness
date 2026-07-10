@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -59,6 +59,8 @@ Replay invariant evaluation reads JSONL event facts without re-running tools and
 Tool results are redacted before entering model-visible context. Large redacted results are truncated and stored as file-backed artifacts referenced by `ArtifactRef`.
 
 Malformed model decisions become failed `decision` observations and `InvalidDecisionReceived` events, allowing the next turn to recover within the normal turn budget.
+
+Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
 
 ## Known Limits
 

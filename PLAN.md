@@ -1352,6 +1352,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
 - [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Convert malformed model decisions into failed observations and replayable events instead of runtime crashes.
+- [x] Convert provider-neutral `ModelError` failures into failed model observations and replayable events instead of runtime crashes.
 - [x] Add deterministic tool-result redaction before truncation and artifact storage.
 - [x] Add replay invariant detection for secret-like event payloads.
 - [x] Record model usage/cache metrics as `model.complete` telemetry spans.

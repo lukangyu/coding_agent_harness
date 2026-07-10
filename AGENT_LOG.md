@@ -113,6 +113,9 @@
 - Added design draft for model usage/cache telemetry.
 - Implemented `model.complete` telemetry spans carrying provider-neutral `ModelResponse.usage` and `ModelResponse.cache` fields.
 - Verification after model telemetry work: `make test` passed with 136 tests.
+- Added design draft for provider-neutral model error observations in the existing runtime/model boundary.
+- Implemented runtime handling for `ModelError` as failed `model` observations with safe `ModelErrorReceived` events and context feedback.
+- Verification after model error observation work: `make test` passed with 137 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

@@ -19,7 +19,7 @@ from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
-from coding_agent_harness.model.provider import ModelProvider
+from coding_agent_harness.model.provider import ModelError, ModelProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
@@ -580,7 +580,38 @@ class ReActRuntime:
         status = "failed"
         for turn_index in range(1, self.max_turns + 1):
             request_id = f"model-request-{turn_index:04d}"
-            response = self.model.complete({"request_id": request_id})
+            try:
+                response = self.model.complete({"request_id": request_id})
+            except ModelError as exc:
+                metadata = {
+                    "request_id": request_id,
+                    "code": exc.code,
+                    "provider_id": exc.provider_id,
+                    "classification": "model_error",
+                }
+                observation = Observation(
+                    tool_name="model",
+                    content=f"model error: {exc.code}",
+                    ok=False,
+                    metadata=metadata,
+                )
+                observations.append(observation)
+                self.ledger.append(source="model", block_type="observation", content=observation.content, metadata=metadata)
+                self._event(
+                    "ModelErrorReceived",
+                    {
+                        "request_id": request_id,
+                        "code": exc.code,
+                        "provider_id": exc.provider_id,
+                    },
+                )
+                return self._finish_result(
+                    RunResult(
+                        status="model_error",
+                        observations=observations,
+                        events=list(self.events.replay()),
+                    )
+                )
             self._event("ModelResponseReceived", {"response_id": response.response_id})
             self._model_span(request_id, response.usage, response.cache)
             try:

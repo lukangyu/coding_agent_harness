@@ -4,7 +4,7 @@ from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
-from coding_agent_harness.model.provider import ModelResponse
+from coding_agent_harness.model.provider import ModelError, ModelResponse
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -271,6 +271,30 @@ def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
     model_span = next(span for span in spans if span["name"] == "model.complete")
     assert model_span["tokens"] == {"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}
     assert model_span["cache"] == {"cached_input_tokens": 6, "cache_hit": True}
+
+
+def test_runtime_turns_model_error_into_failed_observation(tmp_path):
+    class FailingProvider:
+        def complete(self, request):
+            raise ModelError(code="rate_limited", message="provider throttled", provider_id="mock")
+
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=FailingProvider(),
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+    )
+
+    result = runtime.run_user_message("hello")
+
+    assert result.status == "model_error"
+    observation = next(obs for obs in result.observations if obs.tool_name == "model")
+    assert observation.ok is False
+    assert observation.metadata["code"] == "rate_limited"
+    assert observation.metadata["provider_id"] == "mock"
+    assert "rate_limited" in observation.content
+    assert any(event.event_type == "ModelErrorReceived" for event in result.events)
+    assert any(block.source == "model" and block.block_type == "observation" for block in runtime.ledger.list())
 
 
 def test_runtime_records_budget_exceeded_event(tmp_path):

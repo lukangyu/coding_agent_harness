@@ -166,6 +166,8 @@ Defines provider-neutral model interfaces:
 
 Real providers are deferred until after the deterministic MVP. Runtime depends only on the `ModelProvider` port; OpenAI/Anthropic adapters must be addable without changing runtime orchestration.
 
+Provider failures that raise `ModelError` are converted by runtime into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. The raw provider error message is not copied into event payloads; replay uses stable error code and provider id fields.
+
 ### decision/
 
 Parses and validates provider-neutral responses into exactly one MVP `ToolCall`.
