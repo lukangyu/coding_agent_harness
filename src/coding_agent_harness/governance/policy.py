@@ -1,6 +1,50 @@
 from __future__ import annotations
 
+import hashlib
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+from coding_agent_harness.agent.profile import AgentProfile
 from coding_agent_harness.core.contracts import PolicyDecision, ResolvedToolCall
+from coding_agent_harness.tools.registry import ToolRegistry
+
+
+@dataclass(frozen=True)
+class VisibleToolMenu:
+    visible_tools: list[dict[str, Any]]
+    hidden_tool_names: list[str]
+    tool_schema_hash: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class VisibilityPolicy:
+    def compute_visible_menu(
+        self,
+        *,
+        registry: ToolRegistry,
+        profile: AgentProfile,
+        goal_mode_enabled: bool = False,
+        enabled_tool_names: set[str] | None = None,
+    ) -> VisibleToolMenu:
+        enabled_tool_names = enabled_tool_names or set()
+        visible_tools = []
+        hidden_tool_names = []
+        for tool in registry.list_all():
+            kind_visible = tool.kind.value in profile.default_tool_kinds
+            explicitly_enabled = tool.name in enabled_tool_names
+            goal_visible = tool.kind.value != "goal" or goal_mode_enabled
+            if (kind_visible or explicitly_enabled) and goal_visible:
+                visible_tools.append(tool.to_schema_view())
+            else:
+                hidden_tool_names.append(tool.name)
+        payload = {"visible_tools": visible_tools, "hidden_tool_names": hidden_tool_names}
+        return VisibleToolMenu(
+            visible_tools=visible_tools,
+            hidden_tool_names=hidden_tool_names,
+            tool_schema_hash=hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest(),
+            metadata={"profile_id": profile.profile_id, "goal_mode_enabled": goal_mode_enabled},
+        )
 
 
 class ExecutionPolicy:

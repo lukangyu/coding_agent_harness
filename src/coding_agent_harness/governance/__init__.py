@@ -1,3 +1,3 @@
-from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.governance.policy import ExecutionPolicy, VisibilityPolicy, VisibleToolMenu
 
-__all__ = ["ExecutionPolicy"]
+__all__ = ["ExecutionPolicy", "VisibilityPolicy", "VisibleToolMenu"]
