@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import hashlib
+import json
+
+from coding_agent_harness.core.contracts import ResolvedToolCall, Tool, ToolCall, ToolKind, ToolRisk
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, Tool] = {}
+
+    def register(self, tool: Tool) -> Tool:
+        if tool.name in self._tools:
+            raise ValueError(f"tool already registered: {tool.name}")
+        self._tools[tool.name] = tool
+        return tool
+
+    def get(self, tool_name: str) -> Tool:
+        return self._tools[tool_name]
+
+    def list_all(self) -> list[Tool]:
+        return [self._tools[name] for name in sorted(self._tools)]
+
+    def resolve(self, tool_call: ToolCall) -> ResolvedToolCall:
+        return ResolvedToolCall(tool_call=tool_call, tool=self.get(tool_call.tool_name))
+
+    def schema_hash(self, tool_names: list[str] | None = None) -> str:
+        names = sorted(tool_names if tool_names is not None else self._tools)
+        payload = [self._tools[name].to_schema_view() for name in names]
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def built_in_tools() -> list[Tool]:
+    return [
+        _tool("read_file", ToolKind.WORKSPACE, "Read a workspace file", "workspace.read_file", risk_level="read"),
+        _tool("write_file", ToolKind.EDIT, "Write a workspace file", "workspace.write_file", workspace_write=True),
+        _tool("search_workspace", ToolKind.WORKSPACE, "Search workspace text", "workspace.search"),
+        _tool("git_status", ToolKind.WORKSPACE, "Inspect git status", "workspace.git_status"),
+        _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff", "workspace.git_diff"),
+        _tool("apply_patch", ToolKind.EDIT, "Apply a patch", "edit.apply_patch", workspace_write=True),
+        _tool("run_command", ToolKind.EXECUTION, "Run a local command", "execution.run_command", shell_access=True),
+        _tool("ask_user", ToolKind.CONTROL, "Ask the user for input", "control.ask_user"),
+        _tool("finish", ToolKind.CONTROL, "Finish the run", "control.finish", can_end_run=True),
+        _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
+        _tool("search_memory", ToolKind.MEMORY, "Search memory", "memory.search"),
+        _tool("spawn_worker_thread", ToolKind.THREAD, "Spawn a worker thread", "thread.spawn_worker", can_spawn_work=True),
+        _tool("send_worker_message", ToolKind.THREAD, "Send a message to a worker thread", "thread.send_message"),
+        _tool("close_worker_thread", ToolKind.THREAD, "Close a worker thread", "thread.close_worker"),
+        _tool("get_worker_messages", ToolKind.THREAD, "Read worker thread messages", "thread.get_messages"),
+    ]
+
+
+def _tool(
+    name: str,
+    kind: ToolKind,
+    description: str,
+    handler_ref: str,
+    *,
+    risk_level: str = "low",
+    workspace_write: bool = False,
+    shell_access: bool = False,
+    can_spawn_work: bool = False,
+    can_change_memory: bool = False,
+    can_end_run: bool = False,
+) -> Tool:
+    return Tool(
+        name=name,
+        kind=kind,
+        description=description,
+        input_schema={"type": "object", "properties": {}, "additionalProperties": True},
+        risk=ToolRisk(
+            risk_level=risk_level,
+            side_effect=workspace_write or shell_access or can_spawn_work or can_change_memory or can_end_run,
+            requires_approval_by_default=shell_access,
+            workspace_write=workspace_write,
+            shell_access=shell_access,
+            can_spawn_work=can_spawn_work,
+            can_change_memory=can_change_memory,
+            can_end_run=can_end_run,
+        ),
+        handler_ref=handler_ref,
+    )
