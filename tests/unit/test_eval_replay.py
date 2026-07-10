@@ -33,7 +33,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 6
+    assert report.checked_invariant_count == 7
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -195,9 +195,9 @@ def test_replay_invariants_fail_when_model_response_missing_request_id(tmp_path)
 
     assert report.ok is False
     assert report.failed_invariant_count == 1
-    assert report.failures[0].invariant_id == "model_request_order"
+    assert report.failures[0].invariant_id == "model_event_payload"
     assert report.failures[0].event_sequence == response.sequence
-    assert "unknown request_id" in report.failures[0].message
+    assert "invalid model event payload" in report.failures[0].message
 
 
 def test_replay_invariants_fail_when_model_response_references_unprepared_request(tmp_path):
@@ -228,6 +228,74 @@ def test_replay_invariants_fail_when_model_response_references_unprepared_reques
     assert report.failures[0].invariant_id == "model_request_order"
     assert report.failures[0].event_sequence == response.sequence
     assert "unknown request_id" in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_model_response_with_content_payload(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
+    event = store.append(
+        event_type="ModelResponseReceived",
+        thread_id="th-1",
+        payload={
+            "response_id": "response-1",
+            "request_id": "model-request-0001",
+            "content": {"decision": {"tool_name": "finish"}},
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "finish" not in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_model_error_with_raw_message_payload(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
+    event = store.append(
+        event_type="ModelErrorReceived",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "code": "rate_limited",
+            "message": "provider said secret details",
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "secret details" not in report.failures[0].message
 
 
 def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):

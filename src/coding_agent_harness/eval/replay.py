@@ -34,11 +34,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_tool_event_payload(events))
     failures.extend(_check_model_request_order(events))
     failures.extend(_check_model_request_prepared_payload(events))
+    failures.extend(_check_model_event_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=6,
+        checked_invariant_count=7,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -104,8 +105,10 @@ def _check_model_request_order(events: list[EventEnvelope]) -> list[ReplayInvari
                 prepared_by_thread.setdefault(event.thread_id, set()).add(request_id)
         elif event.event_type in {"ModelResponseReceived", "ModelErrorReceived"}:
             request_id = event.payload.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                continue
             prepared = prepared_by_thread.get(event.thread_id, set())
-            if not isinstance(request_id, str) or not request_id or request_id not in prepared:
+            if request_id not in prepared:
                 failures.append(
                     ReplayInvariantFailure(
                         invariant_id="model_request_order",
@@ -145,6 +148,51 @@ def _check_model_request_prepared_payload(events: list[EventEnvelope]) -> list[R
                     invariant_id="model_request_prepared_payload",
                     event_sequence=event.sequence,
                     message=f"invalid ModelRequestPrepared payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _check_model_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    forbidden_fields = {
+        "content",
+        "messages",
+        "tool_schemas",
+        "raw_response",
+        "raw_error",
+        "message",
+        "prompt",
+        "stdout",
+        "stderr",
+    }
+    for event in events:
+        if event.event_type == "ModelResponseReceived":
+            payload = event.payload
+            valid = (
+                isinstance(payload.get("request_id"), str)
+                and bool(payload.get("request_id"))
+                and isinstance(payload.get("response_id"), str)
+                and bool(payload.get("response_id"))
+                and forbidden_fields.isdisjoint(payload)
+            )
+        elif event.event_type == "ModelErrorReceived":
+            payload = event.payload
+            valid = (
+                isinstance(payload.get("request_id"), str)
+                and bool(payload.get("request_id"))
+                and isinstance(payload.get("code"), str)
+                and bool(payload.get("code"))
+                and forbidden_fields.isdisjoint(payload)
+            )
+        else:
+            continue
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="model_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid model event payload at sequence {event.sequence}",
                 )
             )
     return failures

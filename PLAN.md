@@ -1349,6 +1349,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Emit `RunBudgetExceeded` when the runtime supervisor exhausts `max_turns`.
 - [x] Add deterministic replay invariant reports for tool lifecycle order and budget event payloads.
 - [x] Add replay invariant checks for slim tool lifecycle event payloads.
+- [x] Add replay invariant checks for slim model response/error event payloads.
 - [x] Add replay invariant checks for model request/response ordering.
 - [x] Correlate model responses and errors to prepared model requests by request id during replay.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.
