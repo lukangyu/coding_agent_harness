@@ -1359,6 +1359,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
 - [x] Added sidecar telemetry spans for tool-chain stages.
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.
+- [x] Add `CancelRequested` as an external ingress control request with runtime cancellation events, state projection, and CLI `cancel`.
 - [x] Add provider-neutral model request/error/registry contracts so runtime depends on `ModelProvider`, not `MockModelProvider`.
 - [x] Connect `write_memory` and `search_memory` to the unified tool execution chain through the existing file-backed `MemoryStore`.
 - [x] Add a lightweight runtime state projection derived from events/results for CLI resume visibility.

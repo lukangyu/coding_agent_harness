@@ -28,9 +28,10 @@ python -m coding_agent_harness.cli run --workspace . --message "inspect README" 
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
 python -m coding_agent_harness.cli answer --workspace . --question-id question-0001 --answer "Use pytest" --model-script next.json
+python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped the run"
 ```
 
-`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer.
+`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer. `cancel` records a user/system cancellation event for the active thread.
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 
@@ -51,6 +52,8 @@ Worker-thread tools are scoped to the current parent thread. Sibling workers and
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
+
+Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 

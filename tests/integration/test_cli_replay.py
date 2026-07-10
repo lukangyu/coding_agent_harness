@@ -408,3 +408,30 @@ def test_answer_command_resumes_pending_ask_user(tmp_path):
     events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
     assert "UserInputSubmitted" in events
     assert "ThreadResumed" in events
+
+
+def test_cancel_command_records_cancelled_state(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "cancel",
+            "--workspace",
+            str(tmp_path),
+            "--reason",
+            "user stopped it",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "cancelled"
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "CancelRequested" in events
+    assert "RunCancelled" in events
+    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "cancelled"

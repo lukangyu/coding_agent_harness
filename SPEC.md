@@ -67,6 +67,7 @@ Normalizes external input into typed requests:
 - `CancelRequested`
 
 Ingress calls session/thread targeting ports. It does not store session or thread state.
+`CancelRequested` is an external user/system control request, not a tool and not an agent-callable capability.
 
 ### config/
 
@@ -105,6 +106,8 @@ MVP runtime is a sequential `TurnCoordinator`, not a distributed actor system.
 Runtime also writes a lightweight state projection. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state for the active thread: status, last event sequence, pending approval id, pending question id, and final message.
 
 When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before returning `budget_exceeded` so replay and eval can distinguish a supervisor stop from an unclassified failure.
+
+When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
 ### events/
 

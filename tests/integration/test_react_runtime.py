@@ -3,7 +3,7 @@ import json
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
-from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
 
 
@@ -37,6 +37,44 @@ def test_runtime_turn_executes_read_file_then_finish(tmp_path):
 
     assert result.status == "finished"
     assert any(obs.tool_name == "read_file" for obs in result.observations)
+
+
+def test_runtime_cancel_request_records_cancelled_state(tmp_path):
+    runtime = ReActRuntime.for_test(workspace_root=tmp_path, model_script=[])
+    request = CancelRequested.normalize(
+        {
+            "request_id": "req-cancel",
+            "thread_id": runtime.thread_id,
+            "reason": "user stopped it",
+        }
+    )
+
+    result = runtime.submit_cancel(request)
+
+    assert result.status == "cancelled"
+    event_types = [event.event_type for event in result.events]
+    assert "CancelRequested" in event_types
+    assert "RunCancelled" in event_types
+    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "cancelled"
+
+
+def test_runtime_cancel_rejects_wrong_thread(tmp_path):
+    runtime = ReActRuntime.for_test(workspace_root=tmp_path, model_script=[])
+    request = CancelRequested.normalize(
+        {
+            "request_id": "req-cancel",
+            "thread_id": "other-thread",
+            "reason": "wrong target",
+        }
+    )
+
+    result = runtime.submit_cancel(request)
+
+    assert result.status == "blocked"
+    event_types = [event.event_type for event in result.events]
+    assert "CancelRejected" in event_types
+    assert "RunCancelled" not in event_types
 
 
 def test_runtime_turns_invalid_decision_into_observation_and_recovers(tmp_path):

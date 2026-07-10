@@ -1,7 +1,14 @@
 import pytest
 
 from coding_agent_harness.config.loader import ConfigLoader
-from coding_agent_harness.ingress.requests import ApprovalSubmitted, IngressValidationError, RunRequested, UserInputSubmitted, UserMessageSubmitted
+from coding_agent_harness.ingress.requests import (
+    ApprovalSubmitted,
+    CancelRequested,
+    IngressValidationError,
+    RunRequested,
+    UserInputSubmitted,
+    UserMessageSubmitted,
+)
 
 
 def test_config_defaults_are_deterministic(tmp_path):
@@ -81,3 +88,23 @@ def test_user_input_submission_requires_question_and_answer():
     assert submission.thread_id == "thread-1"
     with pytest.raises(IngressValidationError):
         UserInputSubmitted.normalize({"request_id": "req-bad", "question_id": "question-0001", "answer": "   "})
+
+
+def test_cancel_request_accepts_optional_thread_and_reason():
+    request = CancelRequested.normalize(
+        {
+            "request_id": "req-cancel",
+            "session_id": "session-1",
+            "thread_id": "thread-1",
+            "reason": "user stopped the run",
+            "metadata": {"source": "cli"},
+        }
+    )
+
+    assert request.request_id == "req-cancel"
+    assert request.thread_id == "thread-1"
+    assert request.reason == "user stopped the run"
+    assert request.metadata == {"source": "cli"}
+
+    with pytest.raises(IngressValidationError):
+        CancelRequested.normalize({"request_id": "req-bad", "thread_id": "   "})

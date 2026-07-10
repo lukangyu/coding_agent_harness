@@ -26,3 +26,18 @@ def test_runtime_state_projection_tracks_pending_input_and_finish(tmp_path):
     payload = json.loads((tmp_path / "runtime-state.json").read_text(encoding="utf-8"))
     assert payload["status"] == "finished"
     assert payload["last_sequence"] == 4
+
+
+def test_runtime_state_projection_tracks_cancelled_run(tmp_path):
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    events.append(event_type="UserMessageSubmitted", thread_id="thread-1", payload={"content_preview": "hello"})
+    events.append(event_type="ApprovalRequired", thread_id="thread-1", payload={"approval_id": "approval-0001"})
+    events.append(event_type="RunCancelled", thread_id="thread-1", payload={"request_id": "req-cancel"})
+
+    store = RuntimeStateStore(tmp_path / "runtime-state.json")
+    snapshot = store.project(thread_id="thread-1", events=events.replay(thread_id="thread-1"))
+
+    assert snapshot.status == "cancelled"
+    assert snapshot.pending_approval_id is None
+    assert snapshot.pending_question_id is None
+    assert snapshot.final_message is None

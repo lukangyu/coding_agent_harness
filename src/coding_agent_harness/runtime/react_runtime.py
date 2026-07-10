@@ -17,7 +17,7 @@ from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
-from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider
 from coding_agent_harness.memory.store import MemoryStore
@@ -419,6 +419,34 @@ class ReActRuntime:
 
     def run_goal_message(self, content: str, *, goal_spec: GoalSpec) -> RunResult:
         return self._run_message(content, goal_spec=goal_spec)
+
+    def submit_cancel(self, submission: CancelRequested) -> RunResult:
+        if submission.thread_id is not None and submission.thread_id != self.thread_id:
+            self._event(
+                "CancelRejected",
+                {
+                    "request_id": submission.request_id,
+                    "reason": "cancel thread does not match active runtime thread",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+
+        reason_preview = (submission.reason or "")[:80]
+        self._event(
+            "CancelRequested",
+            {
+                "request_id": submission.request_id,
+                "reason_preview": reason_preview,
+            },
+        )
+        self._event(
+            "RunCancelled",
+            {
+                "request_id": submission.request_id,
+                "reason_preview": reason_preview,
+            },
+        )
+        return self._finish_result(RunResult(status="cancelled", events=list(self.events.replay())))
 
     def submit_approval(self, submission: ApprovalSubmitted) -> RunResult:
         if submission.thread_id is not None and submission.thread_id != self.thread_id:

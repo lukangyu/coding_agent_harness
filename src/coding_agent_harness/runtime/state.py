@@ -52,6 +52,11 @@ class RuntimeStateStore:
                 pending_question_id = None
             elif event.event_type in {"ApprovalDenied", "ApprovalRejected", "UserInputRejected", "PolicyDenied"}:
                 status = "blocked"
+            elif event.event_type == "RunCancelled":
+                status = "cancelled"
+                pending_approval_id = None
+                pending_question_id = None
+                final_message = None
             elif event.event_type == "RunFinished":
                 status = "finished"
                 final_message = event.payload.get("message")

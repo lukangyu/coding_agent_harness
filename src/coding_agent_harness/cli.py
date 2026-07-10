@@ -9,7 +9,7 @@ from coding_agent_harness.core.contracts import ConfigSnapshot
 from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
-from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 
 
@@ -50,6 +50,11 @@ def main() -> int:
     answer.add_argument("--answer", required=True)
     answer.add_argument("--model-script", required=True)
     answer.add_argument("--thread-id")
+
+    cancel = subparsers.add_parser("cancel")
+    cancel.add_argument("--workspace", required=True)
+    cancel.add_argument("--thread-id")
+    cancel.add_argument("--reason")
 
     args = parser.parse_args()
     if args.command == "config-check":
@@ -107,6 +112,24 @@ def main() -> int:
             }
         )
         result = runtime.submit_user_input(submission)
+        _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
+        return 0
+    if args.command == "cancel":
+        workspace = Path(args.workspace)
+        runtime = ReActRuntime.for_test(
+            workspace_root=workspace,
+            model_script=[],
+            approval_store=_approval_store(workspace),
+            user_input_store=_user_input_store(workspace),
+        )
+        submission = CancelRequested.normalize(
+            {
+                "request_id": "cli-cancel",
+                "thread_id": args.thread_id,
+                "reason": args.reason,
+            }
+        )
+        result = runtime.submit_cancel(submission)
         _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     return 2

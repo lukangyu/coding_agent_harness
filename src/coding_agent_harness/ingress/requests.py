@@ -121,6 +121,30 @@ class UserInputSubmitted:
         )
 
 
+@dataclass(frozen=True)
+class CancelRequested:
+    request_id: str
+    session_id: str | None = None
+    thread_id: str | None = None
+    reason: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def normalize(cls, data: dict[str, Any]) -> "CancelRequested":
+        thread_id = data.get("thread_id")
+        if thread_id is not None and str(thread_id).strip() == "":
+            raise IngressValidationError("thread_id must be non-empty when provided")
+        reason = data.get("reason")
+        normalized_reason = str(reason).strip() if reason is not None else None
+        return cls(
+            request_id=_required(data, "request_id"),
+            session_id=data.get("session_id"),
+            thread_id=thread_id,
+            reason=normalized_reason or None,
+            metadata=dict(data.get("metadata", {})),
+        )
+
+
 def _required(data: dict[str, Any], field_name: str) -> str:
     value = data.get(field_name)
     if value is None or str(value).strip() == "":

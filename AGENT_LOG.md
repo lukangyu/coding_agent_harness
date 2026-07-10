@@ -116,6 +116,9 @@
 - Added design draft for provider-neutral model error observations in the existing runtime/model boundary.
 - Implemented runtime handling for `ModelError` as failed `model` observations with safe `ModelErrorReceived` events and context feedback.
 - Verification after model error observation work: `make test` passed with 137 tests.
+- Added design draft for `CancelRequested` as an external ingress control request rather than a tool.
+- Implemented runtime cancellation with `CancelRequested`/`RunCancelled` events, `cancelled` state projection, rejection for mismatched thread ids, and CLI `cancel`.
+- Verification after cancel request work: `make test` passed with 142 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
