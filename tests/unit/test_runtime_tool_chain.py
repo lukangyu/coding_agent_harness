@@ -4,7 +4,7 @@ from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
-from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
@@ -118,3 +118,57 @@ def test_tool_execution_coordinator_turns_unknown_tool_into_observation(tmp_path
     assert result.observation.ok is False
     assert "invented_tool" in result.observation.content
     assert [event.event_type for event in events.replay(thread_id="th-1")] == ["ToolResolutionFailed"]
+
+
+def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    approval_store = ApprovalStore()
+
+    def require_approval(_context: HookContext) -> HookResult:
+        return HookResult(hook_id="manual-review", result="require_approval", reason="manual review required")
+
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(
+            visible_tool_names={"run_command"},
+            hook_chain=HookChain([require_approval]),
+        ),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+        approval_store=approval_store,
+    )
+
+    blocked = coordinator.run(
+        ToolCall(
+            tool_call_id="tc-5",
+            tool_name="run_command",
+            args={"cmd": "printf approved > approved.txt"},
+        )
+    )
+    assert blocked.status == "approval_required"
+    assert blocked.approval is not None
+
+    approval_store.grant(blocked.approval.approval_id)
+    resumed = coordinator.resume_approval(blocked.approval.approval_id, run_id="run-resume-1")
+
+    assert resumed.status == "executed"
+    assert resumed.observation is not None
+    assert resumed.observation.ok is True
+    assert (workspace / "approved.txt").read_text(encoding="utf-8") == "approved"
+    replayed = list(events.replay(thread_id="th-1"))
+    assert [event.event_type for event in replayed] == [
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "ApprovalRequired",
+        "ApprovalGranted",
+        "ToolExecutionStarted",
+        "RawToolResultReceived",
+        "ObservationCreated",
+    ]
+    assert replayed[3].payload["approval_id"] == blocked.approval.approval_id
+    assert replayed[3].payload["tool_call_id"] == "tc-5"
+    assert replayed[3].payload["run_id"] == "run-resume-1"

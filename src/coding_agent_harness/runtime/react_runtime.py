@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
-from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, ToolCall
+from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
@@ -81,6 +81,7 @@ class ToolExecutionCoordinator:
                 tool_call_id=tool_call.tool_call_id,
                 tool_name=tool_call.tool_name,
                 reason=decision.reason,
+                tool_call=tool_call,
             )
             self._event(
                 "ApprovalRequired",
@@ -94,6 +95,49 @@ class ToolExecutionCoordinator:
             return ToolExecutionResult(status="approval_required", approval=approval)
 
         approved = ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision)
+        return self._execute_approved(approved)
+
+    def resume_approval(self, approval_id: str, *, run_id: str | None = None) -> ToolExecutionResult:
+        approval = self.approval_store.get(approval_id)
+        if approval.status != "approved":
+            observation = Observation(
+                tool_name=approval.tool_name,
+                content=f"approval {approval_id} is {approval.status}, not approved",
+                ok=False,
+            )
+            return ToolExecutionResult(status="approval_not_granted", observation=observation)
+        if approval.tool_call is None:
+            observation = Observation(
+                tool_name=approval.tool_name,
+                content=f"approval {approval_id} has no stored tool call",
+                ok=False,
+            )
+            return ToolExecutionResult(status="approval_missing_tool_call", observation=observation)
+
+        tool_call = approval.tool_call
+        if run_id is not None:
+            tool_call = replace(tool_call, run_id=run_id)
+        resolved = self.registry.resolve(tool_call)
+        decision = PolicyDecision(
+            decision_id=f"approval-{approval.approval_id}",
+            tool_call_id=tool_call.tool_call_id,
+            decision="approved",
+            reason="approved by user",
+            approval_id=approval.approval_id,
+        )
+        self._event(
+            "ApprovalGranted",
+            {
+                "approval_id": approval.approval_id,
+                "tool_call_id": approval.tool_call_id,
+                "tool_name": approval.tool_name,
+                "run_id": run_id,
+            },
+        )
+        return self._execute_approved(ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision))
+
+    def _execute_approved(self, approved: ApprovedToolCall) -> ToolExecutionResult:
+        tool_call = approved.tool_call
         self._event("ToolExecutionStarted", {"tool_name": tool_call.tool_name})
         raw = self.dispatcher.execute(approved)
         self._event("RawToolResultReceived", {"tool_name": tool_call.tool_name, "ok": raw.ok})

@@ -15,6 +15,9 @@
 - Verification after tool-chain validation work: `make test` passed with 38 tests.
 - Added deterministic HookChain and single-call ApprovalStore correlation.
 - Verification after governance approval/hook work: `make test` passed with 44 tests.
+- Corrected `AGENTS.md` to make `tools/` the single top-level tool abstraction and reject a parallel `Action`/`capabilities/` architecture.
+- Added coordinator-level approval resume with stored `ToolCall` snapshots and correlated `ApprovalGranted` events.
+- Verification after approval resume work: `make test` passed with 45 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

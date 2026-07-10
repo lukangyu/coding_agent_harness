@@ -42,7 +42,7 @@ Required mock-LLM-testable mechanisms include:
 - main ReAct loop
 - model abstraction
 - decision parsing and validation
-- action/tool dispatch
+- tool dispatch
 - governance guardrails
 - feedback loop
 - memory read/write behavior
@@ -100,13 +100,17 @@ Preserve these boundaries when adding files:
 - `config/`: project rules, settings, profile defaults, permission defaults, model config.
 - `ingress/`: user input, goal input, approval input, external triggers.
 
+`Tool` is the highest-level abstraction for anything an agent can call. `ToolCall` is one concrete runtime invocation. `ToolKind` distinguishes workspace, edit, execution, control, memory, thread, artifact, and goal tools.
+
+Do not introduce a separate top-level `Action` or `capabilities/` system. If the code uses the word `Action`, it must only mean a light runtime object produced while parsing or coordinating a `ToolCall`, not a module or architecture boundary.
+
 ## Coding Agent Harness Requirements
 
 The SPEC must define these mechanism classes:
 
-- actions/tools
+- tools
 - objective feedback signals
-- dangerous actions and guardrails
+- dangerous tool calls and guardrails
 - memory needs
 
 All six harness dimensions need at least a runnable minimum:
@@ -130,8 +134,8 @@ make test
 
 Required deterministic mechanism demonstrations:
 
-1. A governance guardrail intercepts a dangerous action.
-2. An injected failure enters the feedback loop and changes the agent's next action.
+1. A governance guardrail intercepts a dangerous tool call.
+2. An injected failure enters the feedback loop and changes the agent's next tool call.
 3. One deterministic behavior from the chosen main contribution dimension.
 
 These demos must run under mock/stub LLMs and must not require network access.
