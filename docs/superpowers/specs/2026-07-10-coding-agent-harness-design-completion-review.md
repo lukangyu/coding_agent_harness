@@ -88,7 +88,7 @@ These are not missing design concepts. They are designed but not fully implement
 1. `VisibleToolMenu` projection by profile, goal state, thread state, and settings.
 2. Tool input schema validation before governance. Implemented for the MVP JSON-Schema subset.
 3. `ToolResolutionFailed` and `ToolValidationFailed` observations/events. Implemented in the runtime-coordinated responsibility chain.
-4. Approval state, single-call approval correlation, and coordinator-level approval resume. Implemented with `ApprovalStore`, `ApprovalRecord`, stored `ToolCall` snapshots, and `ToolExecutionCoordinator.resume_approval`; full ingress-level approval resume remains to be wired.
+4. Approval state, single-call approval correlation, and approval resume. Implemented with `ApprovalStore`, `ApprovalRecord`, stored `ToolCall` snapshots, `ApprovalSubmitted`, and runtime same-thread/new-run resume through `ToolExecutionCoordinator.resume_approval`.
 5. Deterministic `HookChain` with fail-closed high-risk errors. Implemented in governance policy.
 6. Handler dispatch by `handler_ref`, not hard-coded tool names.
 7. Workspace service tools: `list_files`, `rg_search`, `git_status`, `git_diff_summary`. MVP handlers are implemented behind the unified `Tool` abstraction; `search_workspace` and `git_diff` remain compatibility aliases.
@@ -109,9 +109,7 @@ Continue implementation in this order:
 3. Replace hard-coded dispatcher branches with `handler_ref` dispatch.
 4. Add `VisibleToolMenu` projection and profile-aware tool exposure.
 5. Add remaining edit tools behind the existing tool abstraction.
-6. Wire ingress-level approval resume through `ApprovalSubmitted`, same-thread new-run resume, and the existing correlated `ApprovedToolCall` resume path.
-7. Add artifact-backed large result handling and telemetry spans.
-8. Add worker-thread tool handlers and goal finish evaluation.
+6. Harden distribution and documentation polish for final handoff.
 
 ## Acceptance Criteria
 

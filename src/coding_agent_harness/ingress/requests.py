@@ -65,6 +65,35 @@ class RunRequested:
         )
 
 
+@dataclass(frozen=True)
+class ApprovalSubmitted:
+    request_id: str
+    approval_id: str
+    decision: str
+    session_id: str | None = None
+    thread_id: str | None = None
+    message: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def normalize(cls, data: dict[str, Any]) -> "ApprovalSubmitted":
+        decision = str(data.get("decision", "")).strip()
+        if decision not in {"approved", "denied", "cancelled"}:
+            raise IngressValidationError("approval decision must be approved, denied, or cancelled")
+        thread_id = data.get("thread_id")
+        if thread_id is not None and str(thread_id).strip() == "":
+            raise IngressValidationError("thread_id must be non-empty when provided")
+        return cls(
+            request_id=_required(data, "request_id"),
+            approval_id=_required(data, "approval_id"),
+            decision=decision,
+            session_id=data.get("session_id"),
+            thread_id=thread_id,
+            message=data.get("message"),
+            metadata=dict(data.get("metadata", {})),
+        )
+
+
 def _required(data: dict[str, Any], field_name: str) -> str:
     value = data.get(field_name)
     if value is None or str(value).strip() == "":

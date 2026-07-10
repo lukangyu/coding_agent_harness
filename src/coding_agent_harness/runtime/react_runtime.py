@@ -16,6 +16,7 @@ from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.ingress.requests import ApprovalSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
@@ -142,6 +143,7 @@ class ToolExecutionCoordinator:
                 "tool_call_id": approval.tool_call_id,
                 "tool_name": approval.tool_name,
                 "run_id": run_id,
+                "resume_run_id": run_id,
             },
         )
         return self._execute_approved(ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision))
@@ -252,6 +254,63 @@ class ReActRuntime:
 
     def run_goal_message(self, content: str, *, goal_spec: GoalSpec) -> RunResult:
         return self._run_message(content, goal_spec=goal_spec)
+
+    def submit_approval(self, submission: ApprovalSubmitted) -> RunResult:
+        if submission.thread_id is not None and submission.thread_id != self.thread_id:
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "reason": "approval thread does not match active runtime thread",
+                },
+            )
+            return RunResult(status="blocked", events=list(self.events.replay()))
+
+        self._event(
+            "ApprovalSubmitted",
+            {
+                "request_id": submission.request_id,
+                "approval_id": submission.approval_id,
+                "decision": submission.decision,
+                "message_preview": (submission.message or "")[:80],
+            },
+        )
+        if submission.decision != "approved":
+            self.tool_execution.approval_store.deny(submission.approval_id, reason=submission.message or submission.decision)
+            self._event(
+                "ApprovalDenied",
+                {
+                    "approval_id": submission.approval_id,
+                    "decision": submission.decision,
+                    "message_preview": (submission.message or "")[:80],
+                },
+            )
+            return RunResult(status="blocked", events=list(self.events.replay()))
+
+        self.tool_execution.approval_store.grant(submission.approval_id)
+        run_id = self.ids.new_id("run")
+        self._event(
+            "ThreadResumed",
+            {
+                "resume_reason": "approval_granted",
+                "approval_id": submission.approval_id,
+                "resume_run_id": run_id,
+            },
+        )
+        self._event(
+            "RunStarted",
+            {
+                "run_id": run_id,
+                "resume_reason": "approval_granted",
+                "approval_id": submission.approval_id,
+            },
+        )
+        tool_result = self.tool_execution.resume_approval(submission.approval_id, run_id=run_id)
+        observations = [tool_result.observation] if tool_result.observation is not None else []
+        if tool_result.observation is not None:
+            self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
+        status = "finished" if tool_result.status == "finished" else "resumed"
+        return RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay()))
 
     def _run_message(self, content: str, *, goal_spec: GoalSpec | None) -> RunResult:
         observations: list[Observation] = []

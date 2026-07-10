@@ -1,7 +1,7 @@
 import pytest
 
 from coding_agent_harness.config.loader import ConfigLoader
-from coding_agent_harness.ingress.requests import IngressValidationError, RunRequested, UserMessageSubmitted
+from coding_agent_harness.ingress.requests import ApprovalSubmitted, IngressValidationError, RunRequested, UserMessageSubmitted
 
 
 def test_config_defaults_are_deterministic(tmp_path):
@@ -29,3 +29,20 @@ def test_run_request_requires_explicit_goal_flag():
 def test_empty_user_message_is_rejected():
     with pytest.raises(IngressValidationError):
         UserMessageSubmitted.normalize({"request_id": "req-1", "content": "   "})
+
+
+def test_approval_submission_requires_valid_decision():
+    approval = ApprovalSubmitted.normalize(
+        {
+            "request_id": "req-approval",
+            "approval_id": "approval-0001",
+            "decision": "approved",
+            "thread_id": "thread-1",
+        }
+    )
+
+    assert approval.approval_id == "approval-0001"
+    assert approval.decision == "approved"
+    assert approval.thread_id == "thread-1"
+    with pytest.raises(IngressValidationError):
+        ApprovalSubmitted.normalize({"request_id": "req-bad", "approval_id": "approval-0001", "decision": "maybe"})

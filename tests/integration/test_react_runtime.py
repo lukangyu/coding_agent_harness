@@ -1,5 +1,8 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 from coding_agent_harness.goal.governor import GoalSpec
+from coding_agent_harness.core.contracts import ToolCall
+from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
+from coding_agent_harness.ingress.requests import ApprovalSubmitted
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -117,3 +120,46 @@ def test_runtime_records_tool_chain_telemetry_sidecar(tmp_path):
     assert "tool.governance" in content
     assert "tool.execution" in content
     assert "tool.result_processing" in content
+
+
+def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
+    runtime = ReActRuntime.for_test(workspace_root=tmp_path, model_script=[])
+
+    def require_approval(_context: HookContext) -> HookResult:
+        return HookResult(hook_id="manual-review", result="require_approval", reason="manual approval required")
+
+    runtime.tool_execution.policy = ExecutionPolicy(
+        visible_tool_names={"run_command"},
+        hook_chain=HookChain([require_approval]),
+    )
+    blocked = runtime.tool_execution.run(
+        ToolCall(
+            tool_call_id="tc-approval-ingress",
+            tool_name="run_command",
+            args={"cmd": "printf resumed > resumed.txt"},
+        )
+    )
+    assert blocked.status == "approval_required"
+    assert blocked.approval is not None
+
+    submission = ApprovalSubmitted.normalize(
+        {
+            "request_id": "req-approval",
+            "approval_id": blocked.approval.approval_id,
+            "thread_id": runtime.thread_id,
+            "decision": "approved",
+        }
+    )
+    result = runtime.submit_approval(submission)
+
+    assert result.status == "resumed"
+    assert (tmp_path / "resumed.txt").read_text(encoding="utf-8") == "resumed"
+    event_types = [event.event_type for event in result.events]
+    assert "ApprovalSubmitted" in event_types
+    assert "ThreadResumed" in event_types
+    assert "RunStarted" in event_types
+    approval_granted = next(event for event in result.events if event.event_type == "ApprovalGranted")
+    assert approval_granted.payload["approval_id"] == blocked.approval.approval_id
+    assert approval_granted.payload["tool_call_id"] == "tc-approval-ingress"
+    assert approval_granted.payload["resume_run_id"].startswith("runtime-run-")
+    assert all(event.thread_id == runtime.thread_id for event in result.events)
