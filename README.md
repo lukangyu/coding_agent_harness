@@ -58,6 +58,8 @@ Replay invariant evaluation reads JSONL event facts without re-running tools and
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 
+Malformed model decisions become failed `decision` observations and `InvalidDecisionReceived` events, allowing the next turn to recover within the normal turn budget.
+
 ## Known Limits
 
 - Real OpenAI/Anthropic providers are deferred.

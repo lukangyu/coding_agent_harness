@@ -38,6 +38,45 @@ def test_runtime_turn_executes_read_file_then_finish(tmp_path):
     assert any(obs.tool_name == "read_file" for obs in result.observations)
 
 
+def test_runtime_turns_invalid_decision_into_observation_and_recovers(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"args": {}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "recovered"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("recover from malformed decision")
+
+    assert result.status == "finished"
+    assert result.final_message == "recovered"
+    invalid_observation = next(obs for obs in result.observations if obs.tool_name == "decision")
+    assert invalid_observation.ok is False
+    assert invalid_observation.metadata["classification"] == "invalid_decision"
+    assert "decision.tool_name is required" in invalid_observation.content
+    assert any(event.event_type == "InvalidDecisionReceived" for event in result.events)
+    assert any(block.block_type == "observation" and "invalid decision" in block.content for block in runtime.ledger.list())
+
+
+def test_runtime_invalid_decisions_respect_turn_budget(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        max_turns=1,
+        model_script=[
+            {"decision": {"args": {}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "too late"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("bad decision")
+
+    assert result.status == "budget_exceeded"
+    assert len([obs for obs in result.observations if obs.tool_name == "decision"]) == 1
+    assert any(event.event_type == "InvalidDecisionReceived" for event in result.events)
+    assert any(event.event_type == "RunBudgetExceeded" for event in result.events)
+
+
 def test_runtime_stores_large_tool_observation_as_artifact(tmp_path):
     large_content = "x" * 5001
     (tmp_path / "large.txt").write_text(large_content, encoding="utf-8")

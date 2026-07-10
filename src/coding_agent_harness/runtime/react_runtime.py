@@ -9,7 +9,7 @@ from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
-from coding_agent_harness.decision.parser import DecisionParser
+from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
@@ -581,7 +581,19 @@ class ReActRuntime:
         for turn_index in range(1, self.max_turns + 1):
             response = self.model.complete({"request_id": f"model-request-{turn_index:04d}"})
             self._event("ModelResponseReceived", {"response_id": response.response_id})
-            tool_call = self.parser.parse(response.content)
+            try:
+                tool_call = self.parser.parse(response.content)
+            except InvalidDecision as exc:
+                observation = Observation(
+                    tool_name="decision",
+                    content=f"invalid decision: {exc}",
+                    ok=False,
+                    metadata={"response_id": response.response_id, "classification": "invalid_decision"},
+                )
+                observations.append(observation)
+                self.ledger.append(source="decision", block_type="observation", content=observation.content, metadata=observation.metadata)
+                self._event("InvalidDecisionReceived", {"response_id": response.response_id, "reason": str(exc)})
+                continue
             self._event("ToolCallProposed", {"tool_name": tool_call.tool_name})
             tool_result = self.tool_execution.run(tool_call)
 

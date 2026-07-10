@@ -101,6 +101,9 @@
 - Added design draft for version-aware prompt registry lookup.
 - Implemented multi-version `PromptRegistry` indexing, exact/latest lookup, deterministic listing, and duplicate version rejection.
 - Verification after prompt registry version work: `make test` passed with 129 tests.
+- Added design draft for invalid decision observations at the decision/runtime boundary.
+- Implemented runtime handling for `InvalidDecision` as failed `decision` observations with `InvalidDecisionReceived` events and context feedback.
+- Verification after invalid decision observation work: `make test` passed with 131 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
