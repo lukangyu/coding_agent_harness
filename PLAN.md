@@ -1353,6 +1353,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
 - [x] Connect runtime model calls to `ContextWindowProjection` and provider-neutral `ModelRequest` with visible tool schemas.
 - [x] Emit replay-safe `ModelRequestPrepared` cache/context diagnostics before model calls.
+- [x] Add replay invariant checks for slim `ModelRequestPrepared` payload shape.
 - [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Add deterministic bounded decision repair for top-level `{tool_name, args}` payloads with `DecisionRepaired` events.
 - [x] Convert malformed model decisions into failed observations and replayable events instead of runtime crashes.

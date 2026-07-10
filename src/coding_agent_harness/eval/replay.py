@@ -32,11 +32,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures = []
     failures.extend(_check_tool_lifecycle_order(events))
     failures.extend(_check_model_request_order(events))
+    failures.extend(_check_model_request_prepared_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=4,
+        checked_invariant_count=5,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -84,6 +85,38 @@ def _check_model_request_order(events: list[EventEnvelope]) -> list[ReplayInvari
             else:
                 pending_by_thread[event.thread_id] = pending - 1
     return failures
+
+
+def _check_model_request_prepared_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    forbidden_fields = {"messages", "tool_schemas", "content"}
+    for event in events:
+        if event.event_type != "ModelRequestPrepared":
+            continue
+        payload = event.payload
+        valid = (
+            isinstance(payload.get("request_id"), str)
+            and bool(payload.get("request_id"))
+            and isinstance(payload.get("cache_prefix_hash"), str)
+            and bool(payload.get("cache_prefix_hash"))
+            and _is_non_negative_int(payload.get("estimated_tokens"))
+            and _is_non_negative_int(payload.get("selected_blocks"))
+            and _is_non_negative_int(payload.get("tool_schema_count"))
+            and forbidden_fields.isdisjoint(payload)
+        )
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="model_request_prepared_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid ModelRequestPrepared payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _is_non_negative_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _check_secret_like_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
