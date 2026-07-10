@@ -83,6 +83,9 @@
 - Added design draft for `list_worker_threads` as a read-only worker management tool in the existing thread tool path.
 - Implemented `list_worker_threads` with parent-thread scoping, status filtering, dispatcher routing, and runtime coverage.
 - Verification after worker listing work: `make test` passed with 114 tests.
+- Added design draft for worker-thread boundary hardening in existing `ThreadHandlers`.
+- Implemented ownership guards so send/read/close/merge reject sibling workers, primary threads, and unknown worker ids without side effects.
+- Verification after worker boundary hardening: `make test` passed with 116 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

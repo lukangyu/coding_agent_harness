@@ -45,6 +45,8 @@ Governance runs before execution. Hidden tools are denied. Dangerous shell comma
 
 Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
 
+Worker-thread tools are scoped to the current parent thread. Sibling workers and primary threads cannot be messaged, closed, read, or merged through another parent.
+
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.

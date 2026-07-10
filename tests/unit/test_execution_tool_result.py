@@ -719,6 +719,89 @@ def test_list_worker_threads_only_returns_current_parent_workers(tmp_path):
     assert "Sibling worker" not in result.stdout
 
 
+def test_worker_thread_tools_reject_sibling_worker(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    sibling_parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Sibling")
+    sibling_worker = thread_store.create_worker_thread(parent_thread_id=sibling_parent.thread_id, profile_id="research", title="Sibling worker")
+    thread_store.append_message(
+        source_thread_id=sibling_parent.thread_id,
+        target_thread_id=sibling_worker.thread_id,
+        content="private result",
+        message_type="result",
+    )
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(thread_store=thread_store, ids=ids, current_thread_id=parent.thread_id),
+    )
+
+    def execute(tool_name: str, args: dict):
+        return dispatcher.execute(
+            ApprovedToolCall(
+                tool_call=ToolCall(tool_call_id=f"tc-{tool_name}", tool_name=tool_name, args=args),
+                tool=registry.get(tool_name),
+                policy_decision=PolicyDecision(
+                    decision_id=f"pd-{tool_name}",
+                    tool_call_id=f"tc-{tool_name}",
+                    decision="approved",
+                    reason="test",
+                ),
+            )
+        )
+
+    send = execute("send_worker_message", {"worker_thread_id": sibling_worker.thread_id, "content": "steal work"})
+    messages = execute("get_worker_messages", {"worker_thread_id": sibling_worker.thread_id})
+    merged = execute("merge_worker_result", {"worker_thread_id": sibling_worker.thread_id})
+    closed = execute("close_worker_thread", {"worker_thread_id": sibling_worker.thread_id})
+
+    for result in [send, messages, merged, closed]:
+        assert result.ok is False
+        assert f"worker thread is not owned by current thread: {sibling_worker.thread_id}" in result.stderr
+        assert result.metadata["worker_thread_id"] == sibling_worker.thread_id
+        assert result.metadata["current_thread_id"] == parent.thread_id
+    assert [message.content for message in thread_store.list_messages(sibling_worker.thread_id)] == ["private result"]
+    assert thread_store.list_messages(parent.thread_id) == []
+    assert thread_store.get_thread(sibling_worker.thread_id).status == "ready"
+
+
+def test_worker_thread_tools_reject_primary_thread_target(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(thread_store=thread_store, ids=ids, current_thread_id=parent.thread_id),
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=ToolCall(
+                tool_call_id="tc-primary-target",
+                tool_name="send_worker_message",
+                args={"worker_thread_id": parent.thread_id, "content": "loop"},
+            ),
+            tool=registry.get("send_worker_message"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-primary-target",
+                tool_call_id="tc-primary-target",
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is False
+    assert f"worker thread is not owned by current thread: {parent.thread_id}" in result.stderr
+    assert thread_store.list_messages(parent.thread_id) == []
+
+
 def test_dispatcher_merge_worker_result_requires_messages(tmp_path):
     ids = DeterministicIdProvider(prefix="test")
     thread_store = ThreadStore(ids)

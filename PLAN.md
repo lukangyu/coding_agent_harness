@@ -1345,6 +1345,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Added artifact-backed large tool-result storage.
 - [x] Added worker-thread tools for spawn, message send/read, and close.
 - [x] Add `list_worker_threads` as a read-only worker management view scoped to the current parent thread.
+- [x] Harden worker-thread operations so send/read/close/merge reject sibling workers and primary threads.
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
 - [x] Added sidecar telemetry spans for tool-chain stages.
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.

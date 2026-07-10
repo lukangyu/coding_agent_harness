@@ -498,6 +498,9 @@ class ThreadHandlers:
 
     def send_worker_message(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
+        error = self._owned_worker_error(worker_thread_id, "send_worker_message")
+        if error is not None:
+            return error
         message = self.thread_store.append_message(
             source_thread_id=self.current_thread_id,
             target_thread_id=worker_thread_id,
@@ -508,6 +511,9 @@ class ThreadHandlers:
 
     def get_worker_messages(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
+        error = self._owned_worker_error(worker_thread_id, "get_worker_messages")
+        if error is not None:
+            return error
         messages = [message.to_dict() for message in self.thread_store.list_messages(worker_thread_id)]
         return RawToolResult(
             tool_name="get_worker_messages",
@@ -552,6 +558,9 @@ class ThreadHandlers:
 
     def close_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
+        error = self._owned_worker_error(worker_thread_id, "close_worker_thread")
+        if error is not None:
+            return error
         updated = self.thread_store.update_thread_status(worker_thread_id, "closed")
         return RawToolResult(
             tool_name="close_worker_thread",
@@ -562,6 +571,9 @@ class ThreadHandlers:
 
     def merge_worker_result(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
+        error = self._owned_worker_error(worker_thread_id, "merge_worker_result")
+        if error is not None:
+            return error
         max_messages = int(args.get("max_messages", 20))
         messages = self.thread_store.list_messages(worker_thread_id)[-max_messages:]
         if not messages:
@@ -591,6 +603,25 @@ class ThreadHandlers:
                 "source_message_ids": [message.message_id for message in messages],
             },
         )
+
+    def _owned_worker_error(self, worker_thread_id: str, tool_name: str) -> RawToolResult | None:
+        try:
+            worker = self.thread_store.get_thread(worker_thread_id)
+        except KeyError:
+            return RawToolResult(
+                tool_name=tool_name,
+                ok=False,
+                stderr=f"unknown worker thread: {worker_thread_id}",
+                metadata={"worker_thread_id": worker_thread_id, "current_thread_id": self.current_thread_id},
+            )
+        if worker.thread_kind != "worker" or worker.parent_thread_id != self.current_thread_id:
+            return RawToolResult(
+                tool_name=tool_name,
+                ok=False,
+                stderr=f"worker thread is not owned by current thread: {worker_thread_id}",
+                metadata={"worker_thread_id": worker_thread_id, "current_thread_id": self.current_thread_id},
+            )
+        return None
 
 
 class MemoryHandlers:

@@ -472,6 +472,8 @@ MVP tools:
 - `get_worker_messages`
 - `merge_worker_result`
 
+Worker-thread tools must only operate on worker threads owned by the current parent thread. Sibling workers, primary threads, and unknown thread ids produce failed observations without mutating messages, statuses, or parent context.
+
 There is no separate `read_file_range` in the MVP; `read_file` reads a bounded workspace file through the unified tool path.
 
 There is no separate `run_tests`; test, lint, typecheck, and build feedback use `run_command(..., purpose="test|lint|typecheck|build")` and are classified by `tool_result/`.
