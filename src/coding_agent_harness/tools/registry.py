@@ -229,6 +229,18 @@ def built_in_tools() -> list[Tool]:
                 "additionalProperties": True,
             },
         ),
+        _tool(
+            "merge_worker_result",
+            ToolKind.THREAD,
+            "Merge worker thread messages into the current thread",
+            "thread.merge_result",
+            input_schema={
+                "type": "object",
+                "properties": {"worker_thread_id": {"type": "string"}, "max_messages": {"type": "integer"}},
+                "required": ["worker_thread_id"],
+                "additionalProperties": True,
+            },
+        ),
     ]
 
 

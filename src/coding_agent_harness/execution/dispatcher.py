@@ -53,6 +53,8 @@ class ExecutionDispatcher:
             return self._thread_handlers().get_worker_messages(args)
         if handler_ref == "thread.close_worker":
             return self._thread_handlers().close_worker_thread(args)
+        if handler_ref == "thread.merge_result":
+            return self._thread_handlers().merge_worker_result(args)
         if handler_ref == "memory.write":
             return self._memory_handlers().write_memory(args)
         if handler_ref == "memory.search":

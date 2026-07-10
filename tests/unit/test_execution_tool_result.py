@@ -656,9 +656,55 @@ def test_dispatcher_manages_worker_thread_tools(tmp_path):
     assert messages["messages"][0]["content"] == "inspect docs"
     assert messages["messages"][0]["source_thread_id"] == parent.thread_id
 
+    sent_result = execute(
+        "send_worker_message",
+        {"worker_thread_id": worker_thread_id, "content": "found pytest config", "message_type": "result"},
+    )
+    assert sent_result["message_id"] == "test-message-0002"
+
+    merged = execute("merge_worker_result", {"worker_thread_id": worker_thread_id})
+    assert merged["worker_thread_id"] == worker_thread_id
+    assert merged["merged_message_count"] == 2
+    assert merged["source_message_ids"] == ["test-message-0001", "test-message-0002"]
+    parent_messages = thread_store.list_messages(parent.thread_id)
+    assert parent_messages[-1].message_type == "result"
+    assert parent_messages[-1].source_thread_id == worker_thread_id
+    assert "found pytest config" in parent_messages[-1].content
+
     closed = execute("close_worker_thread", {"worker_thread_id": worker_thread_id})
     assert closed["status"] == "closed"
     assert thread_store.get_thread(worker_thread_id).status == "closed"
+
+
+def test_dispatcher_merge_worker_result_requires_messages(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    worker = thread_store.create_worker_thread(parent_thread_id=parent.thread_id, profile_id="research", title="Research")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(thread_store=thread_store, ids=ids, current_thread_id=parent.thread_id),
+    )
+
+    tool_call = ToolCall(tool_call_id="tc-merge-empty", tool_name="merge_worker_result", args={"worker_thread_id": worker.thread_id})
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("merge_worker_result"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-merge-empty",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is False
+    assert f"worker has no messages to merge: {worker.thread_id}" in result.stderr
 
 
 def test_dispatcher_executes_memory_tools(tmp_path):

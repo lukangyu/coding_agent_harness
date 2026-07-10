@@ -526,6 +526,38 @@ class ThreadHandlers:
             metadata={"worker_thread_id": worker_thread_id, "status": updated.status},
         )
 
+    def merge_worker_result(self, args: dict[str, Any]) -> RawToolResult:
+        worker_thread_id = str(args["worker_thread_id"])
+        max_messages = int(args.get("max_messages", 20))
+        messages = self.thread_store.list_messages(worker_thread_id)[-max_messages:]
+        if not messages:
+            return RawToolResult(
+                tool_name="merge_worker_result",
+                ok=False,
+                stderr=f"worker has no messages to merge: {worker_thread_id}",
+                metadata={"worker_thread_id": worker_thread_id, "merged_message_count": 0},
+            )
+        summary_lines = [f"merged worker {worker_thread_id}"]
+        summary_lines.extend(f"- {message.message_type}: {message.content}" for message in messages)
+        summary = "\n".join(summary_lines)
+        merged_message = self.thread_store.append_message(
+            source_thread_id=worker_thread_id,
+            target_thread_id=self.current_thread_id,
+            content=summary,
+            message_type="result",
+        )
+        return RawToolResult(
+            tool_name="merge_worker_result",
+            ok=True,
+            stdout=summary,
+            metadata={
+                "worker_thread_id": worker_thread_id,
+                "merged_message_id": merged_message.message_id,
+                "merged_message_count": len(messages),
+                "source_message_ids": [message.message_id for message in messages],
+            },
+        )
+
 
 class MemoryHandlers:
     def __init__(self, *, store: MemoryStore, default_scope_id: str) -> None:

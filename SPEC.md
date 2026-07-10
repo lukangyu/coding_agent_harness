@@ -469,6 +469,7 @@ MVP tools:
 - `send_worker_message`
 - `close_worker_thread`
 - `get_worker_messages`
+- `merge_worker_result`
 
 There is no separate `read_file_range` in the MVP; `read_file` reads a bounded workspace file through the unified tool path.
 

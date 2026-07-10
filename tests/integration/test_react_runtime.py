@@ -113,6 +113,32 @@ def test_runtime_executes_worker_thread_tool(tmp_path):
     assert worker_threads[0].parent_thread_id == runtime.thread_id
 
 
+def test_runtime_merges_worker_thread_result(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research", "title": "Research docs"}}},
+            {"decision": {"tool_name": "send_worker_message", "args": {"worker_thread_id": "runtime-thread-0002", "content": "inspect docs"}}},
+            {
+                "decision": {
+                    "tool_name": "send_worker_message",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "content": "found docs", "message_type": "result"},
+                }
+            },
+            {"decision": {"tool_name": "merge_worker_result", "args": {"worker_thread_id": "runtime-thread-0002"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "merged"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("delegate and merge")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "merge_worker_result")
+    assert "found docs" in observation.content
+    parent_messages = runtime.thread_store.list_messages(runtime.thread_id)
+    assert parent_messages[-1].message_type == "result"
+    assert "found docs" in parent_messages[-1].content
+
+
 def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
