@@ -29,6 +29,7 @@ src/coding_agent_harness/
   governance/policy.py
   execution/dispatcher.py
   execution/handlers.py
+  execution/sandbox.py
   tool_result/processor.py
   artifact/store.py
   context/ledger.py
@@ -1395,6 +1396,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `merge_worker_result` to summarize worker messages back into the parent thread.
 - [x] Add declarative skill manifests that let profiles project skill ids into existing tool names without creating a second capability system.
 - [x] Add `ModelProviderFactory` as the explicit host wiring boundary from normalized settings to deterministic mock provider or fail-closed unconfigured real providers.
+- [x] Add host-process `SandboxPolicy` for execution path, command, and timeout checks before local handlers run.
 
 Current verification command:
 

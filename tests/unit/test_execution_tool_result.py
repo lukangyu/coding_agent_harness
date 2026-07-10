@@ -4,6 +4,7 @@ from coding_agent_harness.core.contracts import ApprovedToolCall, PolicyDecision
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import RawToolResult, ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.execution.sandbox import SandboxPolicy, SandboxViolation
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
@@ -25,8 +26,59 @@ def test_read_file_stays_inside_workspace(tmp_path):
 
 def test_read_file_rejects_parent_escape(tmp_path):
     handlers = WorkspaceHandlers(tmp_path)
-    with pytest.raises(ValueError):
-        handlers.read_file({"path": "../secret.txt"})
+
+    result = handlers.read_file({"path": "../secret.txt"})
+
+    assert result.ok is False
+    assert result.metadata["classification"] == "sandbox_violation"
+    assert result.metadata["sandbox_code"] == "path_escape"
+
+
+def test_sandbox_policy_rejects_workspace_path_escape(tmp_path):
+    policy = SandboxPolicy(tmp_path)
+
+    with pytest.raises(SandboxViolation) as exc:
+        policy.resolve_workspace_path("../secret.txt")
+
+    assert exc.value.code == "path_escape"
+
+
+def test_write_file_rejects_parent_escape_as_sandbox_result(tmp_path):
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.write_file({"path": "../secret.txt", "content": "nope"})
+
+    assert result.ok is False
+    assert result.tool_name == "write_file"
+    assert result.metadata["classification"] == "sandbox_violation"
+    assert result.metadata["sandbox_code"] == "path_escape"
+
+
+def test_run_command_empty_command_returns_sandbox_violation(tmp_path):
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.run_command({"cmd": "   "})
+
+    assert result.ok is False
+    assert result.tool_name == "run_command"
+    assert result.metadata["classification"] == "sandbox_violation"
+    assert result.metadata["sandbox_code"] == "empty_command"
+
+
+def test_run_command_negative_timeout_returns_sandbox_violation(tmp_path):
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.run_command({"cmd": "echo hi", "timeout_seconds": -1})
+
+    assert result.ok is False
+    assert result.metadata["classification"] == "sandbox_violation"
+    assert result.metadata["sandbox_code"] == "invalid_timeout"
+
+
+def test_sandbox_policy_clamps_command_timeout(tmp_path):
+    policy = SandboxPolicy(tmp_path, default_timeout_seconds=30, max_timeout_seconds=5)
+
+    assert policy.normalize_timeout(99) == 5
 
 
 def test_tool_result_truncates_observation():

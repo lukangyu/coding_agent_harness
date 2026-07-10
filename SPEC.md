@@ -246,6 +246,7 @@ Execution receives only `ApprovedToolCall`.
 ### execution/
 
 Dispatches approved tool calls to handlers with sandbox scope and timeouts.
+`SandboxPolicy` centralizes host-process path, command, and timeout checks after governance and before local handlers perform filesystem or subprocess work.
 Command timeouts are converted into failed `RawToolResult` values with timeout classification metadata; timeout exceptions must not escape the tool execution chain.
 
 Required handlers:
@@ -359,6 +360,8 @@ Governance must intercept risky behavior before execution:
 - deny credential-file reads unless explicitly allowed
 - deny destructive commands by deterministic pattern and risk rules
 - record policy decisions as events
+
+Execution sandbox policy must reject path escapes, invalid commands, and invalid timeout values as failed tool results with `sandbox_violation` metadata. Docker/process isolation remains a future replacement for the host-process sandbox policy.
 
 ### Credential Design
 

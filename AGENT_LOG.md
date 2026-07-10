@@ -176,6 +176,9 @@
 - Added design draft for `ModelProviderFactory` as the settings-to-provider host wiring boundary.
 - Implemented deterministic mock provider construction and fail-closed errors for unconfigured real provider adapters without echoing secret-like settings.
 - Verification after model provider factory work: `make test` passed with 176 tests.
+- Added design draft for host-process execution sandbox policy.
+- Implemented `SandboxPolicy`/`SandboxViolation` and connected workspace handlers to return sandbox-classified failed tool results for path, command, and timeout violations.
+- Verification after execution sandbox policy work: `make test` passed with 181 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

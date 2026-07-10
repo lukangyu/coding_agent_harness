@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from coding_agent_harness.artifact.store import FileArtifactStore
+from coding_agent_harness.execution.sandbox import SandboxPolicy, SandboxViolation
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
@@ -99,13 +100,17 @@ class ArtifactHandlers:
 
 
 class WorkspaceHandlers:
-    def __init__(self, workspace_root: str | Path, timeout_seconds: int = 30) -> None:
-        self.workspace_root = Path(workspace_root).resolve()
+    def __init__(self, workspace_root: str | Path, timeout_seconds: int = 30, sandbox_policy: SandboxPolicy | None = None) -> None:
+        self.sandbox_policy = sandbox_policy or SandboxPolicy(workspace_root, default_timeout_seconds=timeout_seconds)
+        self.workspace_root = self.sandbox_policy.workspace_root
         self.timeout_seconds = timeout_seconds
         self.checkpoint_root = self.workspace_root / ".coding-agent" / "checkpoints"
 
     def read_file(self, args: dict[str, Any]) -> RawToolResult:
-        path = self._workspace_path(str(args["path"]))
+        try:
+            path = self._workspace_path(str(args["path"]))
+        except SandboxViolation as exc:
+            return self._sandbox_result("read_file", exc)
         return RawToolResult(tool_name="read_file", ok=True, stdout=path.read_text(encoding="utf-8"))
 
     def list_files(self, args: dict[str, Any]) -> RawToolResult:
@@ -122,7 +127,10 @@ class WorkspaceHandlers:
         return RawToolResult(tool_name="list_files", ok=True, stdout="\n".join(files))
 
     def write_file(self, args: dict[str, Any]) -> RawToolResult:
-        path = self._workspace_path(str(args["path"]))
+        try:
+            path = self._workspace_path(str(args["path"]))
+        except SandboxViolation as exc:
+            return self._sandbox_result("write_file", exc, {"changed_paths": []})
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(str(args.get("content", "")), encoding="utf-8")
         relative_path = str(path.relative_to(self.workspace_root))
@@ -357,10 +365,14 @@ class WorkspaceHandlers:
         )
 
     def run_command(self, args: dict[str, Any]) -> RawToolResult:
-        timeout_seconds = int(args.get("timeout_seconds", self.timeout_seconds))
+        try:
+            cmd = self.sandbox_policy.check_command(str(args["cmd"]))
+            timeout_seconds = self.sandbox_policy.normalize_timeout(args.get("timeout_seconds"))
+        except SandboxViolation as exc:
+            return self._sandbox_result("run_command", exc, {"purpose": args.get("purpose")})
         try:
             completed = subprocess.run(
-                str(args["cmd"]),
+                cmd,
                 cwd=self.workspace_root,
                 shell=True,
                 text=True,
@@ -396,10 +408,12 @@ class WorkspaceHandlers:
         return str(value)
 
     def _workspace_path(self, path: str) -> Path:
-        candidate = (self.workspace_root / path).resolve()
-        if candidate != self.workspace_root and self.workspace_root not in candidate.parents:
-            raise ValueError(f"path escapes workspace: {path}")
-        return candidate
+        return self.sandbox_policy.resolve_workspace_path(path)
+
+    def _sandbox_result(self, tool_name: str, violation: SandboxViolation, metadata: dict[str, Any] | None = None) -> RawToolResult:
+        result_metadata = dict(metadata or {})
+        result_metadata.update({"classification": "sandbox_violation", "sandbox_code": violation.code})
+        return RawToolResult(tool_name=tool_name, ok=False, stderr=str(violation), metadata=result_metadata)
 
     def _create_checkpoint(self, reason: str, paths: list[str]) -> str:
         self.checkpoint_root.mkdir(parents=True, exist_ok=True)

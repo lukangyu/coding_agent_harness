@@ -46,7 +46,7 @@ Future real provider support must keep credentials outside committed files, avoi
 
 ## Security Boundaries
 
-Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. Workspace handlers reject path traversal outside the workspace.
+Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. `SandboxPolicy` then enforces host-process path, command, and timeout checks before local handlers touch files or spawn commands. Workspace path escapes and invalid command/timeout values become failed sandbox observations instead of uncaught execution errors.
 
 Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
 
@@ -83,7 +83,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 
 - Real OpenAI/Anthropic API adapters are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for future adapters.
-- Docker sandboxing is not implemented.
+- Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
