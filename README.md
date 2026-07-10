@@ -23,6 +23,7 @@ The tests use `MockModelProvider` and do not require network access or real mode
 ```bash
 python -m coding_agent_harness.cli config-check --workspace .
 python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl
+python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl --check
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
@@ -53,7 +54,7 @@ Runtime writes a lightweight current-state projection to `.coding-agent/runtime-
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
-Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle or budget events.
+Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle or budget events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 

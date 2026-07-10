@@ -281,6 +281,7 @@ Ordinary runs do not invoke goal supervision.
 Provides deterministic replay invariants and golden trace tests.
 
 MVP replay invariants include tool lifecycle order checks and `RunBudgetExceeded` payload validation. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
+The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 
 ### telemetry/
 
@@ -596,7 +597,7 @@ Resolved implementation decisions:
 
 - package layout follows `src/coding_agent_harness/`
 - shared contracts use Python dataclasses rather than Pydantic
-- CLI commands are `config-check`, `replay`, `run`, `goal`, and `approve`
+- CLI commands are `config-check`, `replay`, `replay --check`, `run`, `goal`, and `approve`
 - file-backed approval records preserve blocked `ToolCall` snapshots so CLI approval can resume across processes
 - the deterministic MVP scope is implemented and verified by `make test`
 

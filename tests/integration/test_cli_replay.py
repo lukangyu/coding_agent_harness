@@ -33,6 +33,57 @@ def test_replay_command_reads_events_without_execution(tmp_path):
     assert "ToolExecutionStarted" in result.stdout
 
 
+def test_replay_check_command_reports_passing_invariants(tmp_path):
+    event_log = tmp_path / "events.jsonl"
+    event_log.write_text(
+        "\n".join(
+            [
+                '{"event_id":"e-1","event_type":"PolicyEvaluated","thread_id":"th-1","sequence":1,"payload":{"tool_name":"read_file","decision":"approved"}}',
+                '{"event_id":"e-2","event_type":"ToolExecutionStarted","thread_id":"th-1","sequence":2,"payload":{"tool_name":"read_file"}}',
+                '{"event_id":"e-3","event_type":"RunBudgetExceeded","thread_id":"th-1","sequence":3,"payload":{"budget_type":"turns","limit":1,"turns_completed":1,"reason":"max_turns reached"}}',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "replay", "--events", str(event_log), "--check"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["checked_invariant_count"] == 2
+    assert payload["failed_invariant_count"] == 0
+    assert payload["failures"] == []
+
+
+def test_replay_check_command_reports_failing_invariants(tmp_path):
+    event_log = tmp_path / "events.jsonl"
+    event_log.write_text(
+        '{"event_id":"e-1","event_type":"ToolExecutionStarted","thread_id":"th-1","sequence":1,"payload":{"tool_name":"run_command"}}\n',
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "replay", "--events", str(event_log), "--check"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["failed_invariant_count"] == 1
+    assert payload["failures"][0]["invariant_id"] == "tool_lifecycle_order"
+    assert payload["failures"][0]["event_sequence"] == 1
+
+
 def test_run_command_executes_mock_react_turn(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(

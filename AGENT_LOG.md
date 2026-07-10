@@ -92,6 +92,9 @@
 - Added design draft for replay invariant evaluation in existing `eval/replay.py`.
 - Implemented deterministic replay invariant reports for tool lifecycle order and `RunBudgetExceeded` payload shape.
 - Verification after replay invariant work: `make test` passed with 121 tests.
+- Added design draft for CLI `replay --check` as a thin wrapper around eval replay invariants.
+- Implemented JSON replay invariant reports and failing exit codes for CLI replay checks.
+- Verification after CLI replay check work: `make test` passed with 123 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

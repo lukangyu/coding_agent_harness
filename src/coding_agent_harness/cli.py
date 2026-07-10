@@ -6,7 +6,7 @@ from pathlib import Path
 
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.core.contracts import ConfigSnapshot
-from coding_agent_harness.eval.replay import replay_events
+from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
@@ -22,6 +22,7 @@ def main() -> int:
 
     replay = subparsers.add_parser("replay")
     replay.add_argument("--events", required=True)
+    replay.add_argument("--check", action="store_true")
 
     run = subparsers.add_parser("run")
     run.add_argument("--workspace", required=True)
@@ -56,6 +57,10 @@ def main() -> int:
         print(json.dumps({"config_snapshot_id": snapshot.config_snapshot_id, "combined_hash": snapshot.combined_hash}, sort_keys=True))
         return 0
     if args.command == "replay":
+        if args.check:
+            report = evaluate_replay_invariants(Path(args.events))
+            print(json.dumps(_replay_report_to_dict(report), sort_keys=True))
+            return 0 if report.ok else 1
         for event in replay_events(Path(args.events)):
             print(f"{event.sequence}: {event.event_type}")
         return 0
@@ -156,6 +161,22 @@ def _print_run_result(
     if question_id is not None:
         payload["question_id"] = question_id
     print(json.dumps(payload, sort_keys=True))
+
+
+def _replay_report_to_dict(report: ReplayInvariantReport) -> dict:
+    return {
+        "ok": report.ok,
+        "checked_invariant_count": report.checked_invariant_count,
+        "failed_invariant_count": report.failed_invariant_count,
+        "failures": [
+            {
+                "invariant_id": failure.invariant_id,
+                "event_sequence": failure.event_sequence,
+                "message": failure.message,
+            }
+            for failure in report.failures
+        ],
+    }
 
 
 if __name__ == "__main__":
