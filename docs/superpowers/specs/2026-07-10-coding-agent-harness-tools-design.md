@@ -259,9 +259,9 @@ Default visible tools:
 - edit tools
 - execution tools
 - control tools
-- memory tools
-- selected thread tools
 - artifact tools
+
+Memory and thread tools may be enabled by settings or phase, but are not part of the conservative default baseline.
 
 ### PlanProfile
 
@@ -271,7 +271,7 @@ Default visible tools:
 - `ask_user`
 - `update_plan`
 - `finish`
-- memory search tools
+- artifact tools
 
 Edit and execution tools are hidden by default.
 
