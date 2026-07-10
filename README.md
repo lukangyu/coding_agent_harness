@@ -73,7 +73,7 @@ Malformed model decisions become failed `decision` observations and `InvalidDeci
 The decision parser performs one bounded local repair: top-level `{tool_name, args}` payloads are wrapped into the canonical decision shape and recorded with `DecisionRepaired`.
 
 Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
-Failed model calls also write a `model.complete` telemetry span with safe error metadata and without the raw provider message.
+Model calls write `model.complete` telemetry spans with safe request/provider/model identity metadata. Failed model calls include safe error metadata without the raw provider message.
 
 ## Known Limits
 

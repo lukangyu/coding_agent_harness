@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ class TelemetrySpan:
     latency_ms: int | str = "unknown"
     tokens: dict[str, Any] | str = "unknown"
     cache: dict[str, Any] | str = "unknown"
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class JsonlTelemetryStore:

@@ -781,6 +781,11 @@ class ReActRuntime:
                 latency_ms=0,
                 tokens=usage,
                 cache=cache,
+                metadata={
+                    "request_id": request_id,
+                    "provider_id": self.model_provider_id,
+                    "model_id": self.model_id,
+                },
             )
         )
 

@@ -316,6 +316,8 @@ def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
         model=UsageProvider(),
         registry=ReActRuntime.default_registry(),
         visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted-telemetry",
     )
 
     result = runtime.run_user_message("hello")
@@ -326,6 +328,11 @@ def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
     model_span = next(span for span in spans if span["name"] == "model.complete")
     assert model_span["tokens"] == {"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}
     assert model_span["cache"] == {"cached_input_tokens": 6, "cache_hit": True}
+    assert model_span["metadata"] == {
+        "request_id": "model-request-0001",
+        "provider_id": "mock",
+        "model_id": "scripted-telemetry",
+    }
 
 
 def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
@@ -437,6 +444,8 @@ def test_runtime_turns_model_error_into_failed_observation(tmp_path):
         model=FailingProvider(),
         registry=ReActRuntime.default_registry(),
         visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted-error",
     )
 
     result = runtime.run_user_message("hello")
@@ -455,6 +464,11 @@ def test_runtime_turns_model_error_into_failed_observation(tmp_path):
     model_span = next(span for span in spans if span["name"] == "model.complete")
     assert model_span["tokens"] == "unknown"
     assert model_span["cache"] == {"error": {"code": "rate_limited", "provider_id": "mock"}}
+    assert model_span["metadata"] == {
+        "request_id": "model-request-0001",
+        "provider_id": "mock",
+        "model_id": "scripted-error",
+    }
 
 
 def test_runtime_records_budget_exceeded_event(tmp_path):
