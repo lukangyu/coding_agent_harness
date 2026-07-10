@@ -31,6 +31,8 @@ python -m coding_agent_harness.cli answer --workspace . --question-id question-0
 
 `run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer.
 
+`.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
+
 ## Credentials
 
 The MVP uses only the mock provider. No API keys are required.

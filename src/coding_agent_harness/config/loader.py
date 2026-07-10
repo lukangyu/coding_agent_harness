@@ -49,6 +49,13 @@ class ConfigLoader:
             },
             "model": {
                 "provider": "mock",
+                "model": "scripted",
+            },
+            "runtime": {
+                "max_turns": 10,
+            },
+            "tools": {
+                "visible": "all",
             },
         }
 

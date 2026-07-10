@@ -78,6 +78,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, and model provider metadata; config must not be read as hidden global state inside the run loop.
 
 ### session/ and thread/
 

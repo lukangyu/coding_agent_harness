@@ -1349,6 +1349,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add provider-neutral model request/error/registry contracts so runtime depends on `ModelProvider`, not `MockModelProvider`.
 - [x] Connect `write_memory` and `search_memory` to the unified tool execution chain through the existing file-backed `MemoryStore`.
 - [x] Add a lightweight runtime state projection derived from events/results for CLI resume visibility.
+- [x] Inject `ConfigSnapshot` settings into runtime construction for max turns and visible tool policy.
 
 Current verification command:
 

@@ -368,6 +368,7 @@ class ReActRuntime:
         workspace_root: str | Path,
         model_script: list[dict[str, Any]],
         visible_tool_names: set[str] | None = None,
+        max_turns: int = 10,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
@@ -377,6 +378,7 @@ class ReActRuntime:
             model=MockModelProvider(model_script),
             registry=registry,
             visible_tool_names=visible_tool_names or {tool.name for tool in registry.list_all()},
+            max_turns=max_turns,
             approval_store=approval_store,
             user_input_store=user_input_store,
         )

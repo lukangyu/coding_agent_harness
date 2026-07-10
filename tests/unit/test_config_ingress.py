@@ -9,6 +9,8 @@ def test_config_defaults_are_deterministic(tmp_path):
     second = ConfigLoader().load(tmp_path)
     assert first.combined_hash == second.combined_hash
     assert first.normalized_settings["context"]["token_estimator"] == "approx_char_div_4"
+    assert first.normalized_settings["runtime"]["max_turns"] == 10
+    assert first.normalized_settings["tools"]["visible"] == "all"
 
 
 def test_project_rules_change_snapshot_hash(tmp_path):
@@ -19,6 +21,22 @@ def test_project_rules_change_snapshot_hash(tmp_path):
     (config_dir / "project-rules.md").write_text("Use pytest and make test\n", encoding="utf-8")
     second = ConfigLoader().load(tmp_path)
     assert first.project_rules_hash != second.project_rules_hash
+
+
+def test_settings_toml_configures_runtime_and_visible_tools(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[runtime]\nmax_turns = 2\n\n[tools]\nvisible = ["finish"]\n\n[model]\nprovider = "mock"\nmodel = "scripted"\n',
+        encoding="utf-8",
+    )
+
+    snapshot = ConfigLoader().load(tmp_path)
+
+    assert snapshot.normalized_settings["runtime"]["max_turns"] == 2
+    assert snapshot.normalized_settings["tools"]["visible"] == ["finish"]
+    assert snapshot.normalized_settings["model"]["provider"] == "mock"
+    assert snapshot.normalized_settings["model"]["model"] == "scripted"
 
 
 def test_run_request_requires_explicit_goal_flag():

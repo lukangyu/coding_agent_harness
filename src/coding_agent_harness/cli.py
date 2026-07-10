@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from coding_agent_harness.config.loader import ConfigLoader
+from coding_agent_harness.core.contracts import ConfigSnapshot
 from coding_agent_harness.eval.replay import replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
@@ -110,12 +111,29 @@ def _runtime_from_script(workspace: Path, model_script_path: Path) -> ReActRunti
     script = json.loads(model_script_path.read_text(encoding="utf-8"))
     if not isinstance(script, list):
         raise ValueError("model script must be a JSON array")
+    snapshot = ConfigLoader().load(workspace)
     return ReActRuntime.for_test(
         workspace_root=workspace,
         model_script=script,
+        visible_tool_names=_visible_tool_names(snapshot),
+        max_turns=_max_turns(snapshot),
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),
     )
+
+
+def _visible_tool_names(snapshot: ConfigSnapshot) -> set[str] | None:
+    visible = snapshot.normalized_settings.get("tools", {}).get("visible", "all")
+    if visible == "all":
+        return None
+    if isinstance(visible, list):
+        return {str(tool_name) for tool_name in visible}
+    raise ValueError("tools.visible must be 'all' or a list of tool names")
+
+
+def _max_turns(snapshot: ConfigSnapshot) -> int:
+    value = snapshot.normalized_settings.get("runtime", {}).get("max_turns", 10)
+    return int(value)
 
 
 def _approval_store(workspace: Path) -> ApprovalStore:

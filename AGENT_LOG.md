@@ -46,6 +46,8 @@
 - Verification after memory tool-chain work: `make test` passed with 75 tests.
 - Added runtime state projection to `.coding-agent/runtime-state.json` as a derived resumability view over events and run results.
 - Verification after runtime state projection work: `make test` passed with 76 tests.
+- Injected `ConfigSnapshot` settings into CLI runtime construction for `runtime.max_turns` and `tools.visible`.
+- Verification after config runtime injection work: `make test` passed with 79 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

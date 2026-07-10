@@ -65,6 +65,86 @@ def test_run_command_executes_mock_react_turn(tmp_path):
     assert (tmp_path / ".coding-agent" / "events.jsonl").exists()
 
 
+def test_run_command_uses_settings_visible_tools(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text('[tools]\nvisible = ["finish"]\n', encoding="utf-8")
+    (tmp_path / "README.md").write_text("hello", encoding="utf-8")
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+                {"decision": {"tool_name": "finish", "args": {"message": "should not finish"}}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "read README",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "blocked"
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "PolicyDenied" in events
+
+
+def test_run_command_uses_settings_max_turns(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text("[runtime]\nmax_turns = 1\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("hello", encoding="utf-8")
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+                {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "read README",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "budget_exceeded"
+
+
 def test_goal_command_requires_explicit_goal_mode_and_criteria(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(
