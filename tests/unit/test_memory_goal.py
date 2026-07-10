@@ -18,3 +18,15 @@ def test_goal_governor_only_continues_when_enabled():
 
     assert governor.should_continue(goal_spec=None, last_observation="stopped") is False
     assert governor.should_continue(goal_spec=spec, last_observation="tests failed") is True
+
+
+def test_goal_governor_evaluates_finish_attempt():
+    governor = GoalGovernor()
+    spec = GoalSpec(goal_id="g-1", objective="make tests pass", success_criteria=["tests pass"])
+
+    not_done = governor.evaluate_finish(goal_spec=spec, final_message="not yet")
+    done = governor.evaluate_finish(goal_spec=spec, final_message="tests pass")
+
+    assert not_done.status == "not_satisfied_continue"
+    assert "tests pass" in not_done.feedback
+    assert done.status == "satisfied"

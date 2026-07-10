@@ -12,6 +12,7 @@ from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
@@ -184,6 +185,7 @@ class ReActRuntime:
         self.visible_tool_names = visible_tool_names
         self.max_turns = max_turns
         self.parser = DecisionParser()
+        self.goal_governor = GoalGovernor()
         self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
         self.ids = DeterministicIdProvider(prefix="runtime")
         self.thread_store = ThreadStore(self.ids)
@@ -224,11 +226,32 @@ class ReActRuntime:
         )
 
     def run_user_message(self, content: str) -> RunResult:
+        return self._run_message(content, goal_spec=None)
+
+    def run_goal_message(self, content: str, *, goal_spec: GoalSpec) -> RunResult:
+        return self._run_message(content, goal_spec=goal_spec)
+
+    def _run_message(self, content: str, *, goal_spec: GoalSpec | None) -> RunResult:
         observations: list[Observation] = []
         final_message: str | None = None
         status = "failed"
         self.ledger.append(source="user", block_type="message", content=content)
         self._event("UserMessageSubmitted", {"content_preview": content[:80]})
+        if goal_spec is not None:
+            self.ledger.append(
+                source="goal",
+                block_type="goal_spec",
+                content=goal_spec.objective,
+                metadata={"goal_id": goal_spec.goal_id, "success_criteria": goal_spec.success_criteria},
+            )
+            self._event(
+                "GoalSubmitted",
+                {
+                    "goal_id": goal_spec.goal_id,
+                    "objective": goal_spec.objective,
+                    "success_criteria": goal_spec.success_criteria,
+                },
+            )
 
         for turn_index in range(1, self.max_turns + 1):
             response = self.model.complete({"request_id": f"model-request-{turn_index:04d}"})
@@ -242,6 +265,20 @@ class ReActRuntime:
                 break
 
             if tool_result.status == "finished":
+                if goal_spec is not None:
+                    self._event("GoalEvaluationRequested", {"goal_id": goal_spec.goal_id, "final_message": tool_result.final_message})
+                    decision = self.goal_governor.evaluate_finish(goal_spec=goal_spec, final_message=tool_result.final_message or "")
+                    if decision.status == "satisfied":
+                        self._event("GoalSatisfied", {"goal_id": goal_spec.goal_id})
+                    else:
+                        self._event("GoalNotSatisfied", {"goal_id": goal_spec.goal_id, "feedback": decision.feedback})
+                        self.ledger.append(
+                            source="goal",
+                            block_type="goal_feedback",
+                            content=decision.feedback,
+                            metadata={"goal_id": goal_spec.goal_id},
+                        )
+                        continue
                 final_message = tool_result.final_message
                 self._event("RunFinished", {"message": final_message})
                 status = "finished"

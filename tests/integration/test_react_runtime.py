@@ -1,4 +1,5 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
+from coding_agent_harness.goal.governor import GoalSpec
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -68,3 +69,29 @@ def test_runtime_executes_worker_thread_tool(tmp_path):
     worker_threads = [thread for thread in runtime.thread_store.list_threads() if thread.thread_kind == "worker"]
     assert len(worker_threads) == 1
     assert worker_threads[0].parent_thread_id == runtime.thread_id
+
+
+def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+        ],
+    )
+    goal = GoalSpec(goal_id="goal-1", objective="make tests pass", success_criteria=["tests pass"])
+
+    result = runtime.run_goal_message("work until tests pass", goal_spec=goal)
+
+    assert result.status == "finished"
+    assert result.final_message == "tests pass"
+    assert [event.event_type for event in result.events if event.event_type.startswith("Goal")] == [
+        "GoalSubmitted",
+        "GoalEvaluationRequested",
+        "GoalNotSatisfied",
+        "GoalEvaluationRequested",
+        "GoalSatisfied",
+    ]
+    goal_feedback_blocks = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
+    assert len(goal_feedback_blocks) == 1
+    assert "tests pass" in goal_feedback_blocks[0].content
