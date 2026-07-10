@@ -144,6 +144,25 @@ def test_write_file_result_includes_changed_paths(tmp_path):
     assert result.metadata["changed_paths"] == ["notes.txt"]
 
 
+def test_run_command_timeout_returns_raw_tool_result(tmp_path):
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.run_command(
+        {
+            "cmd": "python -c 'import time; time.sleep(1)'",
+            "timeout_seconds": 0,
+            "purpose": "test",
+        }
+    )
+
+    assert result.ok is False
+    assert result.tool_name == "run_command"
+    assert result.exit_code is None
+    assert result.metadata["classification"] == "timeout"
+    assert result.metadata["timeout_seconds"] == 0
+    assert result.metadata["purpose"] == "test"
+
+
 def test_dispatcher_uses_handler_ref_instead_of_tool_name(tmp_path):
     (tmp_path / "README.md").write_text("hello", encoding="utf-8")
     tool = Tool(

@@ -342,3 +342,29 @@ def test_runtime_apply_patch_observation_includes_edit_summary(tmp_path):
     assert observation.metadata["changed_paths"] == ["app.py"]
     assert observation.metadata["checkpoint_id"].startswith("checkpoint-")
     assert observation.content.startswith("edit_summary: changed 1 file")
+
+
+def test_runtime_classifies_timed_out_command_observation(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "run_command",
+                    "args": {
+                        "cmd": "python -c 'import time; time.sleep(1)'",
+                        "timeout_seconds": 0,
+                        "purpose": "test",
+                    },
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "timeout observed"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("run slow tests")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "run_command")
+    assert observation.ok is False
+    assert observation.metadata["classification"] == "timeout"
+    assert observation.content.startswith("classification: timeout")

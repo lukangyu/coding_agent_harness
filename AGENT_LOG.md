@@ -60,6 +60,8 @@
 - Implemented compact edit observations for `write_file`, `apply_patch`, and `rollback_to_checkpoint` with changed/restored paths and checkpoint metadata.
 - Verification after edit observation work: `make test` passed with 93 tests.
 - Added design draft for `run_command` timeout handling as a normal classified `RawToolResult`.
+- Implemented `run_command` timeout handling so `TimeoutExpired` becomes a failed classified raw result and model-visible timeout observation.
+- Verification after command timeout handling work: `make test` passed with 95 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

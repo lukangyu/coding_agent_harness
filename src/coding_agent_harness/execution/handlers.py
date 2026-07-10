@@ -322,15 +322,28 @@ class WorkspaceHandlers:
         )
 
     def run_command(self, args: dict[str, Any]) -> RawToolResult:
-        completed = subprocess.run(
-            str(args["cmd"]),
-            cwd=self.workspace_root,
-            shell=True,
-            text=True,
-            capture_output=True,
-            timeout=int(args.get("timeout_seconds", self.timeout_seconds)),
-            check=False,
-        )
+        timeout_seconds = int(args.get("timeout_seconds", self.timeout_seconds))
+        try:
+            completed = subprocess.run(
+                str(args["cmd"]),
+                cwd=self.workspace_root,
+                shell=True,
+                text=True,
+                capture_output=True,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            stdout = self._timeout_output_to_text(exc.output)
+            stderr_parts = [self._timeout_output_to_text(exc.stderr), f"command timed out after {timeout_seconds} seconds"]
+            return RawToolResult(
+                tool_name="run_command",
+                ok=False,
+                stdout=stdout,
+                stderr="\n".join(part for part in stderr_parts if part),
+                exit_code=None,
+                metadata={"purpose": args.get("purpose"), "classification": "timeout", "timeout_seconds": timeout_seconds},
+            )
         return RawToolResult(
             tool_name="run_command",
             ok=completed.returncode == 0,
@@ -339,6 +352,13 @@ class WorkspaceHandlers:
             exit_code=completed.returncode,
             metadata={"purpose": args.get("purpose")},
         )
+
+    def _timeout_output_to_text(self, value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, bytes):
+            return value.decode("utf-8", errors="replace")
+        return str(value)
 
     def _workspace_path(self, path: str) -> Path:
         candidate = (self.workspace_root / path).resolve()
