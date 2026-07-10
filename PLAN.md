@@ -1353,6 +1353,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Convert malformed model decisions into failed observations and replayable events instead of runtime crashes.
 - [x] Add deterministic tool-result redaction before truncation and artifact storage.
+- [x] Add replay invariant detection for secret-like event payloads.
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
 - [x] Added sidecar telemetry spans for tool-chain stages.
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.

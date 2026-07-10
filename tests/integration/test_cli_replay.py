@@ -57,7 +57,7 @@ def test_replay_check_command_reports_passing_invariants(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
-    assert payload["checked_invariant_count"] == 2
+    assert payload["checked_invariant_count"] == 3
     assert payload["failed_invariant_count"] == 0
     assert payload["failures"] == []
 
@@ -82,6 +82,26 @@ def test_replay_check_command_reports_failing_invariants(tmp_path):
     assert payload["failed_invariant_count"] == 1
     assert payload["failures"][0]["invariant_id"] == "tool_lifecycle_order"
     assert payload["failures"][0]["event_sequence"] == 1
+
+
+def test_replay_check_command_reports_secret_like_payload_without_echoing_secret(tmp_path):
+    event_log = tmp_path / "events.jsonl"
+    event_log.write_text(
+        '{"event_id":"e-1","event_type":"UserMessageSubmitted","thread_id":"th-1","sequence":1,"payload":{"content_preview":"Authorization: Bearer abc.def.secret"}}\n',
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "replay", "--events", str(event_log), "--check"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    payload = json.loads(result.stdout)
+    assert payload["failures"][0]["invariant_id"] == "secret_like_event_payload"
+    assert "abc.def.secret" not in payload["failures"][0]["message"]
 
 
 def test_run_command_executes_mock_react_turn(tmp_path):

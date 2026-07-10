@@ -15,7 +15,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 2
+    assert report.checked_invariant_count == 3
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -48,3 +48,21 @@ def test_replay_invariants_fail_for_malformed_budget_event(tmp_path):
     assert report.failures[0].invariant_id == "budget_exceeded_payload"
     assert report.failures[0].event_sequence == budget.sequence
     assert "invalid RunBudgetExceeded payload" in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_secret_like_event_payload_without_echoing_secret(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="UserMessageSubmitted",
+        thread_id="th-1",
+        payload={"content_preview": "OPENAI_API_KEY=sk-secretvalue"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "secret_like_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "secret-like value found" in report.failures[0].message
+    assert "sk-secretvalue" not in report.failures[0].message

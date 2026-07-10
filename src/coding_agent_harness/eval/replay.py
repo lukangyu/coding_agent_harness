@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,9 +32,10 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures = []
     failures.extend(_check_tool_lifecycle_order(events))
     failures.extend(_check_budget_exceeded_payload(events))
+    failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=2,
+        checked_invariant_count=3,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -59,6 +62,30 @@ def _check_tool_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvar
             else:
                 approved_by_thread[event.thread_id] = approvals - 1
     return failures
+
+
+def _check_secret_like_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures = []
+    for event in events:
+        payload_text = json.dumps(event.payload, sort_keys=True)
+        if _looks_secret_like(payload_text):
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="secret_like_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"secret-like value found in event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _looks_secret_like(value: str) -> bool:
+    patterns = (
+        r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+",
+        r"\b[A-Za-z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD)[A-Za-z0-9_]*=([^\s\"}]+)",
+        r"\bsk-[A-Za-z0-9_-]{8,}",
+    )
+    return any(re.search(pattern, value) for pattern in patterns)
 
 
 def _check_budget_exceeded_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
