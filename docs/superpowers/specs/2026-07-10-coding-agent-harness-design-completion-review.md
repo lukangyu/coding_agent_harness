@@ -1,0 +1,125 @@
+# Coding Agent Harness Design Completion Review
+
+Date: 2026-07-10
+
+Status: draft for user review
+
+Related documents:
+
+- `SPEC.md`
+- `PLAN.md`
+- `AGENTS.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-tools-design.md`
+- `docs/superpowers/specs/2026-07-10-coding-agent-harness-tool-policy-contracts-design.md`
+
+## Purpose
+
+This review checks whether the current design docs are complete, consistent, and aligned with the implementation direction.
+
+The main correction from this review:
+
+```text
+The formal module is tools/, not capabilities/.
+```
+
+`tools/` owns the unified `Tool` abstraction, `ToolRegistry`, tool schemas, built-in tools, and skill/tool metadata.
+
+## Current Design Status
+
+The core architecture is complete enough to continue implementation:
+
+- one `ReActRuntime`
+- `Session -> Thread -> Run -> Turn -> Event`
+- explicit opt-in goal mode
+- worker threads as subagent mechanism
+- `Tool` as the single capability abstraction
+- append-only `ContextLedger`
+- provider-neutral model and decision contracts
+- governance before execution
+- event-sourced replay
+- deterministic mock-model testing
+
+The design now also explicitly defines the tool execution responsibility chain:
+
+```text
+decision -> tools -> governance -> execution -> tool_result -> context/events/telemetry
+```
+
+This chain is coordinated by `runtime/`. It is not a new top-level module.
+
+## Corrected Naming
+
+The earlier `capabilities/` name was incorrect for this project.
+
+Accepted module boundary:
+
+```text
+tools/
+```
+
+Correct responsibilities:
+
+- `tools/` resolves `ToolCall` through `ToolRegistry`
+- `tools/` owns tool schema metadata
+- `governance/` owns visibility, policy, approvals, and hooks
+- `execution/` executes only `ApprovedToolCall`
+- `tool_result/` produces model-safe observations
+
+## Completed Design Areas
+
+These areas have enough design detail:
+
+- core hierarchy and lifecycle
+- ingress and config contracts
+- session, thread, and worker-thread contracts
+- event envelope and payload contracts
+- context, prompt, and profile contracts
+- model and decision contracts
+- tool and policy contracts
+- execution, tool result, and artifact contracts
+- memory, goal, eval, and telemetry contracts
+- top-level `SPEC.md`
+- implementation `PLAN.md`
+
+## Remaining Implementation Backlog
+
+These are not missing design concepts. They are designed but not fully implemented yet:
+
+1. `VisibleToolMenu` projection by profile, goal state, thread state, and settings.
+2. Tool input schema validation before governance.
+3. `ToolResolutionFailed` and `ToolValidationFailed` observations/events.
+4. Approval state, single-call approval correlation, and approval resume.
+5. Deterministic `HookChain` with fail-closed high-risk errors.
+6. Handler dispatch by `handler_ref`, not hard-coded tool names.
+7. Workspace service tools: `list_files`, `rg_search`, `git_status`, `git_diff_summary`.
+8. Edit service tools: `apply_patch`, rollback/checkpoint, conflict detection.
+9. Artifact-backed large tool results.
+10. Worker-thread tool handlers and message contracts.
+11. Goal-mode finish evaluation.
+12. Telemetry spans for every tool-chain stage.
+13. Real provider adapters after deterministic MVP remains green.
+14. Distribution hardening beyond the current Dockerfile.
+
+## Priority Recommendation
+
+Continue implementation in this order:
+
+1. Rename code package from `capabilities/` to `tools/`.
+2. Make the runtime tool execution responsibility chain explicit and tested.
+3. Replace hard-coded dispatcher branches with `handler_ref` dispatch.
+4. Add `VisibleToolMenu` projection and profile-aware tool exposure.
+5. Add tool argument validation and model-safe validation failure observations.
+6. Add workspace/edit tools behind existing tool abstraction.
+7. Add approval state and HookChain.
+8. Add artifact-backed large result handling and telemetry spans.
+9. Add worker-thread tool handlers and goal finish evaluation.
+
+## Acceptance Criteria
+
+This review is accepted when:
+
+- no design document treats `capabilities/` as the formal module name
+- `tools/` is the formal tool abstraction module
+- responsibility-chain ownership is documented without adding a new top-level module
+- remaining work is tracked as implementation backlog, not unresolved architecture
+- the next implementation task follows the documented module boundaries

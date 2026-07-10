@@ -8,6 +8,9 @@
 - Implemented scaffold, core contracts, event store, config/ingress, session/thread, tool registry, governance, execution, context, mock model, memory/goal, runtime, deterministic demos, and CLI/replay scaffolding.
 - Verification after Task 13: `make test` passed with 30 tests.
 - Verification after Task 14: `make test` passed with 32 tests.
+- Corrected the formal module boundary from `capabilities/` to `tools/`.
+- Added an explicit runtime-coordinated tool execution responsibility chain.
+- Verification after responsibility-chain work: `make test` passed with 34 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
