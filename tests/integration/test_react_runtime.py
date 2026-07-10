@@ -1,4 +1,5 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
+import json
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
@@ -15,6 +16,10 @@ def test_runtime_finishes_with_mock_model(tmp_path):
 
     assert result.status == "finished"
     assert result.final_message == "done"
+    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "finished"
+    assert state["final_message"] == "done"
+    assert state["thread_id"] == runtime.thread_id
 
 
 def test_runtime_turn_executes_read_file_then_finish(tmp_path):

@@ -1,0 +1,28 @@
+import json
+
+from coding_agent_harness.events.store import JsonlEventStore
+from coding_agent_harness.runtime.state import RuntimeStateStore
+
+
+def test_runtime_state_projection_tracks_pending_input_and_finish(tmp_path):
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    events.append(event_type="UserMessageSubmitted", thread_id="thread-1", payload={"content_preview": "hello"})
+    events.append(event_type="UserInputRequired", thread_id="thread-1", payload={"question_id": "question-0001"})
+
+    store = RuntimeStateStore(tmp_path / "runtime-state.json")
+    input_snapshot = store.project(thread_id="thread-1", events=events.replay(thread_id="thread-1"))
+
+    assert input_snapshot.status == "input_required"
+    assert input_snapshot.pending_question_id == "question-0001"
+    assert input_snapshot.last_sequence == 2
+
+    events.append(event_type="ThreadResumed", thread_id="thread-1", payload={"resume_reason": "user_input_submitted"})
+    events.append(event_type="RunFinished", thread_id="thread-1", payload={"message": "done"})
+    finished_snapshot = store.project(thread_id="thread-1", events=events.replay(thread_id="thread-1"))
+    store.write(finished_snapshot)
+
+    assert finished_snapshot.status == "finished"
+    assert finished_snapshot.final_message == "done"
+    payload = json.loads((tmp_path / "runtime-state.json").read_text(encoding="utf-8"))
+    assert payload["status"] == "finished"
+    assert payload["last_sequence"] == 4

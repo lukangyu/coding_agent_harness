@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread/memory tools, feedback observations, memory, opt-in goal supervision, event replay, artifact-backed tool results, and telemetry sidecar spans.
+The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread/memory tools, feedback observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and telemetry sidecar spans.
 
 ## Install
 
@@ -44,6 +44,8 @@ Governance runs before execution. Hidden tools are denied. Dangerous shell comma
 Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
 
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
+
+Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 

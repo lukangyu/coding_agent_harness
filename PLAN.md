@@ -1348,6 +1348,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.
 - [x] Add provider-neutral model request/error/registry contracts so runtime depends on `ModelProvider`, not `MockModelProvider`.
 - [x] Connect `write_memory` and `search_memory` to the unified tool execution chain through the existing file-backed `MemoryStore`.
+- [x] Add a lightweight runtime state projection derived from events/results for CLI resume visibility.
 
 Current verification command:
 

@@ -24,6 +24,7 @@ from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
+from coding_agent_harness.runtime.state import RuntimeStateStore
 
 
 @dataclass(frozen=True)
@@ -340,6 +341,7 @@ class ReActRuntime:
         self.ledger = ContextLedger(thread_id=self.thread_id)
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")
+        self.state_store = RuntimeStateStore(self.workspace_root / ".coding-agent" / "runtime-state.json")
         self.tool_execution = ToolExecutionCoordinator(
             registry=self.registry,
             policy=self.policy,
@@ -394,7 +396,7 @@ class ReActRuntime:
                     "reason": "approval thread does not match active runtime thread",
                 },
             )
-            return RunResult(status="blocked", events=list(self.events.replay()))
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
 
         self._event(
             "ApprovalSubmitted",
@@ -415,7 +417,7 @@ class ReActRuntime:
                     "reason": "unknown approval id",
                 },
             )
-            return RunResult(status="blocked", events=list(self.events.replay()))
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
 
         if submission.decision != "approved":
             self.tool_execution.approval_store.deny(submission.approval_id, reason=submission.message or submission.decision)
@@ -427,7 +429,7 @@ class ReActRuntime:
                     "message_preview": (submission.message or "")[:80],
                 },
             )
-            return RunResult(status="blocked", events=list(self.events.replay()))
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
 
         self.tool_execution.approval_store.grant(submission.approval_id)
         run_id = self.ids.new_id("run")
@@ -452,7 +454,7 @@ class ReActRuntime:
         if tool_result.observation is not None:
             self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
         status = "finished" if tool_result.status == "finished" else "resumed"
-        return RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay()))
+        return self._finish_result(RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay())))
 
     def submit_user_input(self, submission: UserInputSubmitted) -> RunResult:
         if submission.thread_id is not None and submission.thread_id != self.thread_id:
@@ -463,7 +465,7 @@ class ReActRuntime:
                     "reason": "input thread does not match active runtime thread",
                 },
             )
-            return RunResult(status="blocked", events=list(self.events.replay()))
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
 
         self._event(
             "UserInputSubmitted",
@@ -483,7 +485,7 @@ class ReActRuntime:
                     "reason": "unknown question id",
                 },
             )
-            return RunResult(status="blocked", events=list(self.events.replay()))
+            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
 
         self.ledger.append(
             source="user",
@@ -563,24 +565,24 @@ class ReActRuntime:
                             }
                         },
                     )
-                return RunResult(
+                return self._finish_result(RunResult(
                     status="input_required",
                     final_message=final_message,
                     question_id=question_id,
                     observations=observations,
                     events=list(self.events.replay()),
-                )
+                ))
 
             if tool_result.status in {"denied", "approval_required"}:
                 status = "blocked"
                 approval_id = tool_result.approval.approval_id if tool_result.approval is not None else None
-                return RunResult(
+                return self._finish_result(RunResult(
                     status=status,
                     final_message=final_message,
                     approval_id=approval_id,
                     observations=observations,
                     events=list(self.events.replay()),
-                )
+                ))
 
             if tool_result.status == "finished":
                 if goal_spec is not None:
@@ -608,10 +610,15 @@ class ReActRuntime:
         else:
             status = "budget_exceeded"
 
-        return RunResult(status=status, final_message=final_message, observations=observations, events=list(self.events.replay()))
+        return self._finish_result(RunResult(status=status, final_message=final_message, observations=observations, events=list(self.events.replay())))
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _finish_result(self, result: RunResult) -> RunResult:
+        snapshot = self.state_store.project(thread_id=self.thread_id, events=self.events.replay(thread_id=self.thread_id))
+        self.state_store.write(snapshot)
+        return result
 
     def _goal_spec_from_pending_input(self, record: UserInputRecord) -> GoalSpec | None:
         payload = record.metadata.get("goal_spec")

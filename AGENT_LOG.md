@@ -44,6 +44,8 @@
 - Verification after model provider contract work: `make test` passed with 73 tests.
 - Connected `write_memory` and `search_memory` to the unified tool execution chain through file-backed scratchpad memory.
 - Verification after memory tool-chain work: `make test` passed with 75 tests.
+- Added runtime state projection to `.coding-agent/runtime-state.json` as a derived resumability view over events and run results.
+- Verification after runtime state projection work: `make test` passed with 76 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
