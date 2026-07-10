@@ -22,3 +22,53 @@ def test_projection_is_deterministic_with_tool_schemas():
 
     assert first.cache_prefix_hash == second.cache_prefix_hash
     assert first.tool_schemas == [{"name": "read_file"}]
+
+
+def test_summary_checkpoint_is_appended_as_context_block():
+    ledger = ContextLedger(thread_id="th-1")
+    first = ledger.append(source="user", block_type="message", content="old request")
+    second = ledger.append(source="tool_result", block_type="observation", content="old observation")
+
+    checkpoint = ledger.append_summary_checkpoint(
+        content="summary of old request and observation",
+        covers_through_sequence=second.sequence,
+    )
+
+    assert checkpoint.sequence == 3
+    assert checkpoint.source == "context"
+    assert checkpoint.block_type == "summary_checkpoint"
+    assert checkpoint.metadata["covers_through_sequence"] == second.sequence
+    assert checkpoint.metadata["covered_block_ids"] == [first.block_id, second.block_id]
+    assert [block.sequence for block in ledger.list()] == [1, 2, 3]
+
+
+def test_projection_uses_latest_summary_checkpoint_for_covered_blocks():
+    ledger = ContextLedger(thread_id="th-1")
+    ledger.append(source="user", block_type="message", content="old request")
+    ledger.append(source="tool_result", block_type="observation", content="old observation")
+    checkpoint = ledger.append_summary_checkpoint(
+        content="summary of earlier work",
+        covers_through_sequence=2,
+    )
+    recent = ledger.append(source="user", block_type="message", content="new request")
+    projection = ContextWindowProjection(max_tokens=1000)
+
+    window = projection.project(ledger.list(), tool_schemas=[])
+
+    assert [block.block_id for block in window.blocks] == [checkpoint.block_id, recent.block_id]
+    assert window.diagnostics["summary_checkpoint_id"] == checkpoint.block_id
+    assert window.diagnostics["covered_through_sequence"] == 2
+
+
+def test_summary_checkpoint_rejects_invalid_range_without_appending():
+    ledger = ContextLedger(thread_id="th-1")
+    ledger.append(source="user", block_type="message", content="hello")
+
+    try:
+        ledger.append_summary_checkpoint(content="too far", covers_through_sequence=2)
+    except ValueError as exc:
+        assert "covers_through_sequence" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+    assert len(ledger.list()) == 1

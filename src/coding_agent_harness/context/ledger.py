@@ -47,5 +47,31 @@ class ContextLedger:
         self._blocks.append(block)
         return block
 
+    def append_summary_checkpoint(
+        self,
+        *,
+        content: str,
+        covers_through_sequence: int,
+        covered_block_ids: list[str] | None = None,
+    ) -> ContextBlock:
+        summary = content.strip()
+        if not summary:
+            raise ValueError("summary checkpoint content must be non-empty")
+        latest_sequence = len(self._blocks)
+        if covers_through_sequence < 1 or covers_through_sequence > latest_sequence:
+            raise ValueError("covers_through_sequence must reference existing context blocks")
+        covered_ids = covered_block_ids
+        if covered_ids is None:
+            covered_ids = [block.block_id for block in self._blocks if block.sequence <= covers_through_sequence]
+        return self.append(
+            source="context",
+            block_type="summary_checkpoint",
+            content=summary,
+            metadata={
+                "covers_through_sequence": covers_through_sequence,
+                "covered_block_ids": covered_ids,
+            },
+        )
+
     def list(self) -> list[ContextBlock]:
         return list(self._blocks)

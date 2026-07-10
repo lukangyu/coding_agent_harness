@@ -95,6 +95,9 @@
 - Added design draft for CLI `replay --check` as a thin wrapper around eval replay invariants.
 - Implemented JSON replay invariant reports and failing exit codes for CLI replay checks.
 - Verification after CLI replay check work: `make test` passed with 123 tests.
+- Added design draft for append-only context summary checkpoints in the existing `context/` module.
+- Implemented `append_summary_checkpoint` and projection support for dropping covered visible blocks from the model window.
+- Verification after context summary checkpoint work: `make test` passed with 126 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

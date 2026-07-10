@@ -145,8 +145,10 @@ Required behavior:
 - append `ContextBlock`
 - project deterministic `ContextWindow`
 - include visible tool schemas only through `ContextWindow.tool_schemas`
-- append `SummaryCheckpoint` instead of rewriting history
+- append `summary_checkpoint` blocks instead of rewriting history
 - emit cache diagnostics
+
+Projection uses the latest visible summary checkpoint as a compact prefix and omits covered earlier visible blocks from the model window while preserving them in the append-only ledger.
 
 ### model/
 
