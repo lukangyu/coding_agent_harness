@@ -182,6 +182,9 @@
 - Added design draft for a lightweight workspace symbol index.
 - Implemented Python AST `SymbolIndex` and exposed `list_symbols` through the unified tool chain and workspace navigation skill.
 - Verification after workspace symbol index work: `make test` passed with 187 tests.
+- Added design draft for named golden trace creation and regression checks.
+- Implemented `GoldenTraceStore` plus CLI `golden create`/`golden check`, comparing event type sequences and replay invariants without storing raw event payloads.
+- Verification after golden trace evaluation work: `make test` passed with 194 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

@@ -46,6 +46,7 @@ src/coding_agent_harness/
   memory/store.py
   goal/governor.py
   eval/replay.py
+  eval/golden.py
   telemetry/store.py
   cli.py
 ```
@@ -1360,6 +1361,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add replay invariant checks for model request/response ordering.
 - [x] Correlate model responses and errors to prepared model requests by request id during replay.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.
+- [x] Add named golden trace creation/checking over event type sequences and replay invariants.
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
 - [x] Connect runtime model calls to `ContextWindowProjection` and provider-neutral `ModelRequest` with visible tool schemas.
 - [x] Emit replay-safe `ModelRequestPrepared` cache/context diagnostics before model calls.

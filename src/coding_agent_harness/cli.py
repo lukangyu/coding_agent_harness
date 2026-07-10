@@ -6,6 +6,7 @@ from pathlib import Path
 
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.core.contracts import ConfigSnapshot
+from coding_agent_harness.eval.golden import GoldenTraceCheckReport, GoldenTraceStore
 from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
@@ -23,6 +24,17 @@ def main() -> int:
     replay = subparsers.add_parser("replay")
     replay.add_argument("--events", required=True)
     replay.add_argument("--check", action="store_true")
+
+    golden = subparsers.add_parser("golden")
+    golden_subparsers = golden.add_subparsers(dest="golden_command", required=True)
+    golden_create = golden_subparsers.add_parser("create")
+    golden_create.add_argument("--trace-id", required=True)
+    golden_create.add_argument("--events", required=True)
+    golden_create.add_argument("--store", default="tests/golden_traces")
+    golden_check = golden_subparsers.add_parser("check")
+    golden_check.add_argument("--trace-id", required=True)
+    golden_check.add_argument("--events", required=True)
+    golden_check.add_argument("--store", default="tests/golden_traces")
 
     run = subparsers.add_parser("run")
     run.add_argument("--workspace", required=True)
@@ -69,6 +81,17 @@ def main() -> int:
         for event in replay_events(Path(args.events)):
             print(f"{event.sequence}: {event.event_type}")
         return 0
+    if args.command == "golden":
+        store = GoldenTraceStore(Path(args.store))
+        if args.golden_command == "create":
+            trace = store.create(args.trace_id, Path(args.events))
+            print(json.dumps(trace.to_dict(), sort_keys=True))
+            return 0
+        if args.golden_command == "check":
+            report = store.check(args.trace_id, Path(args.events))
+            print(json.dumps(_golden_report_to_dict(report), sort_keys=True))
+            return 0 if report.ok else 1
+        return 2
     if args.command == "run":
         runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
         result = runtime.run_user_message(args.message)
@@ -212,6 +235,10 @@ def _replay_report_to_dict(report: ReplayInvariantReport) -> dict:
             for failure in report.failures
         ],
     }
+
+
+def _golden_report_to_dict(report: GoldenTraceCheckReport) -> dict:
+    return report.to_dict()
 
 
 if __name__ == "__main__":

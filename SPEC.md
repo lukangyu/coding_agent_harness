@@ -318,6 +318,7 @@ Provides deterministic replay invariants and golden trace tests.
 
 MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
+`GoldenTraceStore` persists named event-type sequences, counts, and hashes without storing event payloads. Golden checks compare the candidate sequence and also run the replay invariant suite. The CLI exposes this through `golden create` and `golden check`.
 
 ### telemetry/
 
@@ -637,7 +638,7 @@ Resolved implementation decisions:
 
 - package layout follows `src/coding_agent_harness/`
 - shared contracts use Python dataclasses rather than Pydantic
-- CLI commands are `config-check`, `replay`, `replay --check`, `run`, `goal`, and `approve`
+- CLI commands are `config-check`, `replay`, `replay --check`, `golden create`, `golden check`, `run`, `goal`, `approve`, `answer`, and `cancel`
 - file-backed approval records preserve blocked `ToolCall` snapshots so CLI approval can resume across processes
 - the deterministic MVP scope is implemented and verified by `make test`
 

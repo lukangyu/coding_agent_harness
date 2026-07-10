@@ -26,6 +26,8 @@ Built-in agent profiles can declare default skill ids. `SkillRegistry` resolves 
 python -m coding_agent_harness.cli config-check --workspace .
 python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl
 python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl --check
+python -m coding_agent_harness.cli golden create --trace-id basic --events .coding-agent/events.jsonl --store tests/golden_traces
+python -m coding_agent_harness.cli golden check --trace-id basic --events .coding-agent/events.jsonl --store tests/golden_traces
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
@@ -67,6 +69,7 @@ Cancellation is an ingress control request, not an agent-callable tool. A valid 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
 Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response, decision, and ingress/control diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
+Golden trace commands snapshot only event type sequences and hashes, not raw payloads. `golden check` also runs replay invariants and returns a non-zero exit code when the trace or invariant checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
 
 Tool results are redacted before entering model-visible context. Large redacted results are truncated and stored as file-backed artifacts referenced by `ArtifactRef`.

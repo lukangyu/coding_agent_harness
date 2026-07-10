@@ -104,6 +104,143 @@ def test_replay_check_command_reports_secret_like_payload_without_echoing_secret
     assert "abc.def.secret" not in payload["failures"][0]["message"]
 
 
+def test_golden_create_command_writes_trace_file(tmp_path):
+    event_log = tmp_path / "events.jsonl"
+    store = tmp_path / "golden"
+    event_log.write_text(
+        '{"event_id":"e-1","event_type":"RunStarted","thread_id":"th-1","sequence":1,"payload":{}}\n',
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "golden",
+            "create",
+            "--trace-id",
+            "basic",
+            "--events",
+            str(event_log),
+            "--store",
+            str(store),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["trace_id"] == "basic"
+    assert payload["event_count"] == 1
+    assert (store / "basic.json").exists()
+
+
+def test_golden_check_command_passes_for_matching_events(tmp_path):
+    event_log = tmp_path / "events.jsonl"
+    store = tmp_path / "golden"
+    event_log.write_text(
+        '{"event_id":"e-1","event_type":"RunStarted","thread_id":"th-1","sequence":1,"payload":{}}\n',
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "golden",
+            "create",
+            "--trace-id",
+            "basic",
+            "--events",
+            str(event_log),
+            "--store",
+            str(store),
+        ],
+        check=True,
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "golden",
+            "check",
+            "--trace-id",
+            "basic",
+            "--events",
+            str(event_log),
+            "--store",
+            str(store),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["event_type_hash_match"] is True
+
+
+def test_golden_check_command_fails_for_mismatched_events(tmp_path):
+    expected_log = tmp_path / "expected.jsonl"
+    actual_log = tmp_path / "actual.jsonl"
+    store = tmp_path / "golden"
+    expected_log.write_text(
+        '{"event_id":"e-1","event_type":"RunStarted","thread_id":"th-1","sequence":1,"payload":{}}\n',
+        encoding="utf-8",
+    )
+    actual_log.write_text(
+        '{"event_id":"e-1","event_type":"RunFinished","thread_id":"th-1","sequence":1,"payload":{}}\n',
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "golden",
+            "create",
+            "--trace-id",
+            "basic",
+            "--events",
+            str(expected_log),
+            "--store",
+            str(store),
+        ],
+        check=True,
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "golden",
+            "check",
+            "--trace-id",
+            "basic",
+            "--events",
+            str(actual_log),
+            "--store",
+            str(store),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["failures"][0]["kind"] == "event_type_sequence"
+
+
 def test_run_command_executes_mock_react_turn(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(
