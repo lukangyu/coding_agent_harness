@@ -173,6 +173,7 @@ Decision owns:
 - invalid decision observations
 
 Unknown well-formed tools are resolved by `ToolRegistry`, not by provider-specific logic.
+Tool argument validation supports the MVP schema subset needed before governance: required fields plus string, array, integer, boolean, object, and number property types.
 
 ### tools/
 

@@ -1355,7 +1355,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Classify `run_command` observations in `tool_result/` for test/lint/typecheck/build feedback.
 - [x] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
 - [x] Convert `run_command` timeouts into classified `RawToolResult` observations.
-- [ ] Extend tool argument validation for array, integer, boolean, object, and number schema types.
+- [x] Extend tool argument validation for array, integer, boolean, object, and number schema types.
 
 Current verification command:
 

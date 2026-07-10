@@ -368,3 +368,19 @@ def test_runtime_classifies_timed_out_command_observation(tmp_path):
     assert observation.ok is False
     assert observation.metadata["classification"] == "timeout"
     assert observation.content.startswith("classification: timeout")
+
+
+def test_runtime_rejects_update_plan_wrong_array_type_before_execution(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "update_plan", "args": {"items": "not a list"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "validated"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("plan badly")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "update_plan")
+    assert observation.ok is False
+    assert observation.content == "tool argument items must be array"

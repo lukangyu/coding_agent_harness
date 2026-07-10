@@ -1,7 +1,7 @@
 from coding_agent_harness.events.store import JsonlEventStore
 from coding_agent_harness.runtime.react_runtime import ToolExecutionCoordinator
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
-from coding_agent_harness.core.contracts import ToolCall
+from coding_agent_harness.core.contracts import Tool, ToolCall, ToolKind, ToolRisk
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
@@ -125,6 +125,94 @@ def test_tool_execution_coordinator_short_circuits_invalid_args_before_policy(tm
     assert result.observation is not None
     assert result.observation.ok is False
     assert "path" in result.observation.content
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "ToolValidationFailed",
+    ]
+
+
+def test_tool_execution_coordinator_validates_array_args_before_policy(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"update_plan"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-array", tool_name="update_plan", args={"items": "not a list"}))
+
+    assert result.status == "validation_failed"
+    assert result.observation is not None
+    assert result.observation.content == "tool argument items must be array"
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "ToolValidationFailed",
+    ]
+
+
+def test_tool_execution_coordinator_validates_integer_args_before_policy(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"workspace_summary"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-integer", tool_name="workspace_summary", args={"max_files": "10"}))
+
+    assert result.status == "validation_failed"
+    assert result.observation is not None
+    assert result.observation.content == "tool argument max_files must be integer"
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "ToolValidationFailed",
+    ]
+
+
+def test_tool_execution_coordinator_validates_boolean_args_before_policy(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    registry = _registry()
+    registry.register(
+        Tool(
+            name="boolean_probe",
+            kind=ToolKind.CONTROL,
+            description="Probe boolean validation",
+            input_schema={
+                "type": "object",
+                "properties": {"enabled": {"type": "boolean"}},
+                "required": ["enabled"],
+                "additionalProperties": True,
+            },
+            risk=ToolRisk(risk_level="low", side_effect=False, requires_approval_by_default=False),
+            handler_ref="control.finish",
+        )
+    )
+    coordinator = ToolExecutionCoordinator(
+        registry=registry,
+        policy=ExecutionPolicy(visible_tool_names={"boolean_probe"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-bool", tool_name="boolean_probe", args={"enabled": "yes"}))
+
+    assert result.status == "validation_failed"
+    assert result.observation is not None
+    assert result.observation.content == "tool argument enabled must be boolean"
     assert [event.event_type for event in events.replay(thread_id="th-1")] == [
         "ToolCallResolved",
         "ToolValidationFailed",
