@@ -369,12 +369,18 @@ Execution sandbox policy must reject path escapes, invalid commands, and invalid
 
 MVP deterministic tests use `MockModelProvider` and require no credentials.
 
-Future real provider support must include:
+`ModelCredentialStore` provides the local workspace credential boundary for future real providers. It stores provider secrets under `.coding-agent/credentials.json`, keeps secrets out of `ConfigSnapshot`, and exposes only safe status fields:
 
-- credential setup command or documented environment variable
-- status check that never prints secret values
-- clear/update flow
-- `.env` fallback only with explicit plaintext-risk documentation
+- `provider_id`
+- `configured`
+- `secret_ref`
+
+The CLI exposes `credentials set --secret-stdin`, `credentials status`, and `credentials clear`. CLI output must never print secret values.
+
+Future real provider support must still include:
+
+- adapter-specific credential validation
+- optional environment variable discovery with explicit plaintext-risk documentation
 - redaction from logs, events, telemetry, raw artifacts, and observations
 
 ## 7. Observability
@@ -638,14 +644,14 @@ Resolved implementation decisions:
 
 - package layout follows `src/coding_agent_harness/`
 - shared contracts use Python dataclasses rather than Pydantic
-- CLI commands are `config-check`, `replay`, `replay --check`, `golden create`, `golden check`, `run`, `goal`, `approve`, `answer`, and `cancel`
+- CLI commands are `config-check`, `replay`, `replay --check`, `golden create`, `golden check`, `credentials set/status/clear`, `run`, `goal`, `approve`, `answer`, and `cancel`
 - file-backed approval records preserve blocked `ToolCall` snapshots so CLI approval can resume across processes
 - the deterministic MVP scope is implemented and verified by `make test`
 
 Deferred decisions:
 
 - richer unified-diff patch metadata support for binary patches, renames, mode changes, and fuzzy matching
-- real provider credential setup flow
+- real provider API adapters and adapter-specific credential validation
 - Docker sandboxing
 - vector/RAG long-term memory
 - Web UI and remote MCP integration

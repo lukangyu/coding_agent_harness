@@ -185,6 +185,9 @@
 - Added design draft for named golden trace creation and regression checks.
 - Implemented `GoldenTraceStore` plus CLI `golden create`/`golden check`, comparing event type sequences and replay invariants without storing raw event payloads.
 - Verification after golden trace evaluation work: `make test` passed with 194 tests.
+- Added design draft for a workspace-local model credential store as the safe boundary before real provider adapters.
+- Implemented `ModelCredentialStore` plus CLI `credentials set/status/clear`, keeping raw secrets out of config snapshots, events, observations, telemetry, and CLI status output.
+- Verification after model credential store work: `make test` passed with 199 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

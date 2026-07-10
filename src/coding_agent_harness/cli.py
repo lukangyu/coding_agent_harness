@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from coding_agent_harness.config.loader import ConfigLoader
@@ -11,6 +12,7 @@ from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_rep
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
+from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 
 
@@ -35,6 +37,19 @@ def main() -> int:
     golden_check.add_argument("--trace-id", required=True)
     golden_check.add_argument("--events", required=True)
     golden_check.add_argument("--store", default="tests/golden_traces")
+
+    credentials = subparsers.add_parser("credentials")
+    credential_subparsers = credentials.add_subparsers(dest="credential_command", required=True)
+    credential_set = credential_subparsers.add_parser("set")
+    credential_set.add_argument("--workspace", required=True)
+    credential_set.add_argument("--provider", required=True)
+    credential_set.add_argument("--secret-stdin", action="store_true", required=True)
+    credential_status = credential_subparsers.add_parser("status")
+    credential_status.add_argument("--workspace", required=True)
+    credential_status.add_argument("--provider", required=True)
+    credential_clear = credential_subparsers.add_parser("clear")
+    credential_clear.add_argument("--workspace", required=True)
+    credential_clear.add_argument("--provider", required=True)
 
     run = subparsers.add_parser("run")
     run.add_argument("--workspace", required=True)
@@ -91,6 +106,21 @@ def main() -> int:
             report = store.check(args.trace_id, Path(args.events))
             print(json.dumps(_golden_report_to_dict(report), sort_keys=True))
             return 0 if report.ok else 1
+        return 2
+    if args.command == "credentials":
+        store = _credential_store(Path(args.workspace))
+        if args.credential_command == "set":
+            status = store.set(args.provider, sys.stdin.read().strip())
+            print(json.dumps(_credential_status_to_dict(status), sort_keys=True))
+            return 0
+        if args.credential_command == "status":
+            status = store.status(args.provider)
+            print(json.dumps(_credential_status_to_dict(status), sort_keys=True))
+            return 0
+        if args.credential_command == "clear":
+            status = store.clear(args.provider)
+            print(json.dumps(_credential_status_to_dict(status), sort_keys=True))
+            return 0
         return 2
     if args.command == "run":
         runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
@@ -205,6 +235,14 @@ def _approval_store(workspace: Path) -> ApprovalStore:
 
 def _user_input_store(workspace: Path) -> UserInputStore:
     return UserInputStore(workspace / ".coding-agent" / "user-inputs.jsonl")
+
+
+def _credential_store(workspace: Path) -> ModelCredentialStore:
+    return ModelCredentialStore(workspace / ".coding-agent" / "credentials.json")
+
+
+def _credential_status_to_dict(status: ProviderCredentialStatus) -> dict:
+    return status.to_dict()
 
 
 def _print_run_result(

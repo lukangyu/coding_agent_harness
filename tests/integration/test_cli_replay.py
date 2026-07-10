@@ -241,6 +241,76 @@ def test_golden_check_command_fails_for_mismatched_events(tmp_path):
     assert payload["failures"][0]["kind"] == "event_type_sequence"
 
 
+def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
+    secret = "sk-cli-secret-value"
+    set_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "credentials",
+            "set",
+            "--workspace",
+            str(tmp_path),
+            "--provider",
+            "openai",
+            "--secret-stdin",
+        ],
+        input=secret,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert set_result.returncode == 0
+    assert secret not in set_result.stdout
+    assert secret not in set_result.stderr
+    payload = json.loads(set_result.stdout)
+    assert payload == {"configured": True, "provider_id": "openai", "secret_ref": "workspace:openai"}
+
+    status_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "credentials",
+            "status",
+            "--workspace",
+            str(tmp_path),
+            "--provider",
+            "openai",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert status_result.returncode == 0
+    assert secret not in status_result.stdout
+    assert json.loads(status_result.stdout)["configured"] is True
+
+    clear_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "credentials",
+            "clear",
+            "--workspace",
+            str(tmp_path),
+            "--provider",
+            "openai",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert clear_result.returncode == 0
+    assert secret not in clear_result.stdout
+    assert json.loads(clear_result.stdout)["configured"] is False
+
+
 def test_run_command_executes_mock_react_turn(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(

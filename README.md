@@ -28,6 +28,9 @@ python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl
 python -m coding_agent_harness.cli replay --events .coding-agent/events.jsonl --check
 python -m coding_agent_harness.cli golden create --trace-id basic --events .coding-agent/events.jsonl --store tests/golden_traces
 python -m coding_agent_harness.cli golden check --trace-id basic --events .coding-agent/events.jsonl --store tests/golden_traces
+printf "%s" "$OPENAI_API_KEY" | python -m coding_agent_harness.cli credentials set --workspace . --provider openai --secret-stdin
+python -m coding_agent_harness.cli credentials status --workspace . --provider openai
+python -m coding_agent_harness.cli credentials clear --workspace . --provider openai
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
@@ -42,9 +45,9 @@ The CLI also injects configured `model.provider` and `model.model` values into r
 
 ## Credentials
 
-The MVP uses only the mock provider. No API keys are required.
+The MVP uses only the mock provider. No API keys are required for tests.
 
-Future real provider support must keep credentials outside committed files, avoid printing secret values, provide setup/update/clear/status flows, and redact secrets from events, observations, telemetry, and artifacts.
+`credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git. Future real provider adapters can read through this boundary without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
 
 ## Security Boundaries
 
