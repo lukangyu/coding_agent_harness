@@ -27,7 +27,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 5
+    assert report.checked_invariant_count == 6
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -123,6 +123,41 @@ def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):
     assert report.failures[0].invariant_id == "tool_lifecycle_order"
     assert report.failures[0].event_sequence == started.sequence
     assert "before policy approval" in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_tool_event_with_args_payload(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ToolCallProposed",
+        thread_id="th-1",
+        payload={"tool_name": "run_command", "args": {"cmd": "printf secret"}},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "tool_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "invalid tool event payload" in report.failures[0].message
+    assert "printf secret" not in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_tool_event_with_stdout_payload(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="RawToolResultReceived",
+        thread_id="th-1",
+        payload={"tool_name": "run_command", "ok": True, "stdout": "secret output"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "tool_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "secret output" not in report.failures[0].message
 
 
 def test_replay_invariants_fail_for_malformed_budget_event(tmp_path):

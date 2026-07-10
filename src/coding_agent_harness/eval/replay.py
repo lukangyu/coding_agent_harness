@@ -31,13 +31,14 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     events = replay_events(path)
     failures = []
     failures.extend(_check_tool_lifecycle_order(events))
+    failures.extend(_check_tool_event_payload(events))
     failures.extend(_check_model_request_order(events))
     failures.extend(_check_model_request_prepared_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=5,
+        checked_invariant_count=6,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -63,6 +64,33 @@ def _check_tool_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvar
                 )
             else:
                 approved_by_thread[event.thread_id] = approvals - 1
+    return failures
+
+
+def _check_tool_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    tool_event_types = {
+        "ToolCallProposed",
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "ToolExecutionStarted",
+        "RawToolResultReceived",
+        "ObservationCreated",
+        "ToolResolutionFailed",
+        "ToolValidationFailed",
+    }
+    forbidden_fields = {"args", "cmd", "command", "content", "stdout", "stderr"}
+    for event in events:
+        if event.event_type not in tool_event_types:
+            continue
+        if not forbidden_fields.isdisjoint(event.payload):
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="tool_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid tool event payload at sequence {event.sequence}",
+                )
+            )
     return failures
 
 
