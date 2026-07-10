@@ -1,0 +1,67 @@
+from coding_agent_harness.events.store import JsonlEventStore
+from coding_agent_harness.runtime.react_runtime import ToolExecutionCoordinator
+from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.core.contracts import ToolCall
+from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
+from coding_agent_harness.execution.handlers import WorkspaceHandlers
+from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.tool_result.processor import ToolResultProcessor
+
+
+def _registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    return registry
+
+
+def test_tool_execution_coordinator_records_responsibility_chain_events(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "README.md").write_text("hello", encoding="utf-8")
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-1", tool_name="read_file", args={"path": "README.md"}))
+
+    assert result.status == "executed"
+    assert result.observation is not None
+    assert result.observation.content == "hello"
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "ToolExecutionStarted",
+        "RawToolResultReceived",
+        "ObservationCreated",
+    ]
+
+
+def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"run_command"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-2", tool_name="run_command", args={"cmd": "rm -rf /"}))
+
+    assert result.status == "approval_required"
+    assert result.observation is None
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "ApprovalRequired",
+    ]

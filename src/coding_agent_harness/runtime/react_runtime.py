@@ -6,7 +6,7 @@ from typing import Any
 
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
-from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision
+from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
@@ -22,6 +22,61 @@ class RunResult:
     final_message: str | None = None
     observations: list[Observation] = field(default_factory=list)
     events: list[EventEnvelope] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ToolExecutionResult:
+    status: str
+    observation: Observation | None = None
+    final_message: str | None = None
+
+
+class ToolExecutionCoordinator:
+    def __init__(
+        self,
+        *,
+        registry: ToolRegistry,
+        policy: ExecutionPolicy,
+        dispatcher: ExecutionDispatcher,
+        processor: ToolResultProcessor,
+        event_store: JsonlEventStore,
+        thread_id: str,
+    ) -> None:
+        self.registry = registry
+        self.policy = policy
+        self.dispatcher = dispatcher
+        self.processor = processor
+        self.event_store = event_store
+        self.thread_id = thread_id
+
+    def run(self, tool_call: ToolCall) -> ToolExecutionResult:
+        resolved = self.registry.resolve(tool_call)
+        self._event("ToolCallResolved", {"tool_name": tool_call.tool_name})
+
+        decision = self.policy.evaluate(resolved)
+        self._event("PolicyEvaluated", {"tool_name": tool_call.tool_name, "decision": decision.decision})
+
+        if decision.decision == "denied":
+            self._event("PolicyDenied", {"tool_name": tool_call.tool_name, "reason": decision.reason})
+            return ToolExecutionResult(status="denied")
+
+        if decision.decision == "approval_required":
+            self._event("ApprovalRequired", {"tool_name": tool_call.tool_name, "reason": decision.reason})
+            return ToolExecutionResult(status="approval_required")
+
+        approved = ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision)
+        self._event("ToolExecutionStarted", {"tool_name": tool_call.tool_name})
+        raw = self.dispatcher.execute(approved)
+        self._event("RawToolResultReceived", {"tool_name": tool_call.tool_name, "ok": raw.ok})
+        observation = self.processor.process(raw)
+        self._event("ObservationCreated", {"tool_name": observation.tool_name, "ok": observation.ok})
+
+        if tool_call.tool_name == "finish":
+            return ToolExecutionResult(status="finished", observation=observation, final_message=observation.content)
+        return ToolExecutionResult(status="executed", observation=observation)
+
+    def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
+        return self.event_store.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
 
 
 class ReActRuntime:
@@ -45,6 +100,14 @@ class ReActRuntime:
         self.processor = ToolResultProcessor()
         self.ledger = ContextLedger(thread_id="test-thread")
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
+        self.tool_execution = ToolExecutionCoordinator(
+            registry=self.registry,
+            policy=self.policy,
+            dispatcher=self.dispatcher,
+            processor=self.processor,
+            event_store=self.events,
+            thread_id="test-thread",
+        )
 
     @classmethod
     def for_test(
@@ -76,32 +139,21 @@ class ReActRuntime:
             self._event("ModelResponseReceived", {"response_id": response.response_id})
             tool_call = self.parser.parse(response.content)
             self._event("ToolCallProposed", {"tool_name": tool_call.tool_name})
-            resolved = self.registry.resolve(tool_call)
-            decision = self.policy.evaluate(resolved)
+            tool_result = self.tool_execution.run(tool_call)
 
-            if decision.decision == "denied":
-                self._event("PolicyDenied", {"tool_name": tool_call.tool_name, "reason": decision.reason})
+            if tool_result.status in {"denied", "approval_required"}:
                 status = "blocked"
                 break
 
-            if decision.decision == "approval_required":
-                self._event("ApprovalRequired", {"tool_name": tool_call.tool_name, "reason": decision.reason})
-                status = "blocked"
-                break
-
-            approved = ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision)
-            if tool_call.tool_name == "finish":
-                final_message = str(tool_call.args.get("message", ""))
+            if tool_result.status == "finished":
+                final_message = tool_result.final_message
                 self._event("RunFinished", {"message": final_message})
                 status = "finished"
                 break
 
-            self._event("ToolExecutionStarted", {"tool_name": tool_call.tool_name})
-            raw = self.dispatcher.execute(approved)
-            observation = self.processor.process(raw)
-            observations.append(observation)
-            self.ledger.append(source="tool_result", block_type="observation", content=observation.content)
-            self._event("ObservationCreated", {"tool_name": observation.tool_name, "ok": observation.ok})
+            if tool_result.observation is not None:
+                observations.append(tool_result.observation)
+                self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
         else:
             status = "budget_exceeded"
 
