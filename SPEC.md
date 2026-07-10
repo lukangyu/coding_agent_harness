@@ -203,7 +203,7 @@ Owns deterministic safety and permission mechanisms:
 - execution policy
 - risk classification
 - approval required / denied / approved
-- hook chain interface
+- deterministic local hook chain for pre-tool policy decisions and post-tool observation annotations
 - hidden-tool protection
 
 Execution receives only `ApprovedToolCall`.

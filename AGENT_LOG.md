@@ -77,6 +77,9 @@
 - Added design draft for `merge_worker_result` as a unified worker-thread result merge tool.
 - Implemented `merge_worker_result` to summarize worker messages and append a result message to the current thread.
 - Verification after worker result merge work: `make test` passed with 110 tests.
+- Added design draft for post-tool HookChain execution in the existing governance/runtime responsibility chain.
+- Implemented `after_tool_call` hook execution with observation metadata annotations and `PostHookEvaluated` events.
+- Verification after post-tool hook work: `make test` passed with 112 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

@@ -1358,6 +1358,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Extend tool argument validation for array, integer, boolean, object, and number schema types.
 - [x] Add shallow enum validation for tool argument schemas, starting with `run_command.purpose`.
 - [x] Add `read_artifact` and `list_artifacts` tools through the unified tool chain.
+- [x] Add post-tool HookChain execution for deterministic observation annotations and hook-result events.
 - [x] Harden artifact tool boundaries for invalid ids, missing artifacts, and structured list metadata.
 - [x] Add `merge_worker_result` to summarize worker messages back into the parent thread.
 

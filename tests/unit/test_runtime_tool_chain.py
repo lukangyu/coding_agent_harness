@@ -77,6 +77,91 @@ def test_tool_execution_coordinator_records_tool_chain_telemetry_spans(tmp_path)
     assert all(span.cache == "unknown" for span in spans)
 
 
+def test_tool_execution_coordinator_runs_post_tool_hooks_after_observation(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "README.md").write_text("hello", encoding="utf-8")
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    seen_contexts: list[HookContext] = []
+
+    def audit_hook(context: HookContext) -> HookResult:
+        seen_contexts.append(context)
+        return HookResult(
+            hook_id="audit-read",
+            result="annotate",
+            reason="observation audited",
+            annotations={"observation_ok": context.metadata["observation"].ok},
+        )
+
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}, hook_chain=HookChain([audit_hook])),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-post-hook", tool_name="read_file", args={"path": "README.md"}))
+
+    assert result.status == "executed"
+    assert result.observation is not None
+    assert seen_contexts[-1].hook_point == "after_tool_call"
+    assert seen_contexts[-1].metadata["observation"].content == "hello"
+    assert result.observation.metadata["post_hook_results"] == [
+        {
+            "hook_id": "audit-read",
+            "result": "annotate",
+            "reason": "observation audited",
+            "warnings": [],
+            "annotations": {"observation_ok": True},
+        }
+    ]
+    replayed = list(events.replay(thread_id="th-1"))
+    assert [event.event_type for event in replayed] == [
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "ToolExecutionStarted",
+        "RawToolResultReceived",
+        "ObservationCreated",
+        "PostHookEvaluated",
+    ]
+    assert replayed[-1].payload["hook_results"][0]["hook_id"] == "audit-read"
+
+
+def test_tool_execution_coordinator_records_post_hook_errors_without_failing_tool(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "README.md").write_text("hello", encoding="utf-8")
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+
+    def failing_post_hook(context: HookContext) -> HookResult:
+        if context.hook_point == "after_tool_call":
+            raise RuntimeError("post hook failed")
+        return HookResult(hook_id="before", result="allow")
+
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}, hook_chain=HookChain([failing_post_hook])),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-post-hook-error", tool_name="read_file", args={"path": "README.md"}))
+
+    assert result.status == "executed"
+    assert result.observation is not None
+    assert result.observation.ok is True
+    assert result.observation.content == "hello"
+    assert result.observation.metadata["post_hook_results"][0]["result"] == "error"
+    assert result.observation.metadata["post_hook_results"][0]["reason"] == "post hook failed"
+    replayed = list(events.replay(thread_id="th-1"))
+    assert replayed[-1].event_type == "PostHookEvaluated"
+    assert replayed[-1].payload["hook_results"][0]["result"] == "error"
+
+
 def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -333,6 +418,7 @@ def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
         "ToolExecutionStarted",
         "RawToolResultReceived",
         "ObservationCreated",
+        "PostHookEvaluated",
     ]
     assert replayed[3].payload["approval_id"] == blocked.approval.approval_id
     assert replayed[3].payload["tool_call_id"] == "tc-5"

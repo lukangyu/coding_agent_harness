@@ -8,7 +8,7 @@ from typing import Any
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
-from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ToolCall
+from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
@@ -273,6 +273,17 @@ class ToolExecutionCoordinator:
         observation = self.processor.process(raw)
         self._event("ObservationCreated", {"tool_name": observation.tool_name, "ok": observation.ok})
         self._span(tool_call, "tool.result_processing", 4)
+        resolved = ResolvedToolCall(tool_call=tool_call, tool=approved.tool)
+        post_hook_results = self.policy.run_post_tool_hooks(resolved, approved.policy_decision, observation)
+        if post_hook_results:
+            observation = replace(
+                observation,
+                metadata={**observation.metadata, "post_hook_results": post_hook_results},
+            )
+            self._event(
+                "PostHookEvaluated",
+                {"tool_name": tool_call.tool_name, "hook_results": post_hook_results},
+            )
 
         if tool_call.tool_name == "finish":
             return ToolExecutionResult(status="finished", observation=observation, final_message=observation.content)

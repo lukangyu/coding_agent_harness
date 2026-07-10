@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from coding_agent_harness.agent.profile import AgentProfile
-from coding_agent_harness.core.contracts import PolicyDecision, ResolvedToolCall
+from coding_agent_harness.core.contracts import Observation, PolicyDecision, ResolvedToolCall
 from coding_agent_harness.tools.registry import ToolRegistry
 
 
@@ -53,6 +53,7 @@ class HookContext:
     hook_point: str
     resolved: ResolvedToolCall
     decision_so_far: str
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -135,6 +136,19 @@ class ExecutionPolicy:
             "approved by policy",
             hook_results=[result.to_dict() for result in hook_results],
         )
+
+    def run_post_tool_hooks(self, resolved: ResolvedToolCall, decision: PolicyDecision, observation: Observation) -> list[dict[str, Any]]:
+        if not self.hook_chain.hooks:
+            return []
+        hook_results = self.hook_chain.run(
+            HookContext(
+                hook_point="after_tool_call",
+                resolved=resolved,
+                decision_so_far=decision.decision,
+                metadata={"observation": observation},
+            )
+        )
+        return [result.to_dict() for result in hook_results]
 
     def _decision(
         self,
