@@ -9,14 +9,14 @@ class ExecutionDispatcher:
         self.handlers = handlers
 
     def execute(self, approved: ApprovedToolCall) -> RawToolResult:
-        name = approved.tool.name
+        handler_ref = approved.tool.handler_ref
         args = approved.tool_call.args
-        if name == "read_file":
+        if handler_ref == "workspace.read_file":
             return self.handlers.read_file(args)
-        if name == "write_file":
+        if handler_ref == "workspace.write_file":
             return self.handlers.write_file(args)
-        if name == "run_command":
+        if handler_ref == "execution.run_command":
             return self.handlers.run_command(args)
-        if name == "finish":
+        if handler_ref == "control.finish":
             return RawToolResult(tool_name="finish", ok=True, stdout=str(args.get("message", "")))
-        raise KeyError(f"no handler for tool: {name}")
+        raise KeyError(f"no handler for ref: {handler_ref}")
