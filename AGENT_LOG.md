@@ -32,6 +32,7 @@
 - Verification after telemetry span work: `make test` passed with 57 tests.
 - Added `ApprovalSubmitted` ingress normalization and runtime same-thread/new-run approval resume.
 - Verification after ingress approval resume work: `make test` passed with 59 tests.
+- Aligned README, PLAN, SPEC status, REFLECTION, and design completion review with the implemented MVP state.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

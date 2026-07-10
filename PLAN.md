@@ -1326,3 +1326,28 @@ tests/
 - Event replay: Task 3 and Task 14
 - Distribution: Task 14
 - CI: Task 1
+
+## Post-Plan MVP Hardening Completed
+
+After the initial 14-task MVP, the implementation was extended while preserving the same architecture boundaries:
+
+- [x] Renamed the formal tool module boundary to `tools/` and rejected a parallel `Action`/`capabilities/` architecture.
+- [x] Made the runtime-coordinated tool responsibility chain explicit and tested.
+- [x] Added handler-ref dispatch and visible tool menu projection.
+- [x] Added schema validation before governance and model-safe resolution/validation failure observations.
+- [x] Added deterministic `HookChain`, `ApprovalStore`, and coordinator-level approval resume.
+- [x] Added `ApprovalSubmitted` ingress normalization and same-thread/new-run approval resume.
+- [x] Added workspace service tools: `list_files`, `rg_search`, `git_status`, and `git_diff_summary`.
+- [x] Added edit tools: `apply_patch`, file-backed checkpoints, `rollback_to_checkpoint`, and conflict reporting.
+- [x] Added artifact-backed large tool-result storage.
+- [x] Added worker-thread tools for spawn, message send/read, and close.
+- [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
+- [x] Added sidecar telemetry spans for tool-chain stages.
+
+Current verification command:
+
+```bash
+make test
+```
+
+Expected current result: all deterministic tests pass without network access.

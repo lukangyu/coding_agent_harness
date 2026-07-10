@@ -1,6 +1,6 @@
 # Coding Agent Harness SPEC
 
-Status: draft for user review
+Status: implemented MVP baseline
 
 Date: 2026-07-10
 
