@@ -158,6 +158,29 @@ def built_in_tools() -> list[Tool]:
         _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
         _tool("search_memory", ToolKind.MEMORY, "Search memory", "memory.search"),
         _tool(
+            "read_artifact",
+            ToolKind.ARTIFACT,
+            "Read artifact content",
+            "artifact.read",
+            input_schema={
+                "type": "object",
+                "properties": {"artifact_id": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer"}},
+                "required": ["artifact_id"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "list_artifacts",
+            ToolKind.ARTIFACT,
+            "List artifacts",
+            "artifact.list",
+            input_schema={
+                "type": "object",
+                "properties": {"kind": {"type": "string"}},
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
             "spawn_worker_thread",
             ToolKind.THREAD,
             "Spawn a worker thread",

@@ -51,6 +51,24 @@ def test_tool_result_stores_full_large_output_as_artifact(tmp_path):
     assert (tmp_path / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == output
 
 
+def test_file_artifact_store_reads_and_lists_artifacts(tmp_path):
+    artifact_store = FileArtifactStore(tmp_path / "artifacts")
+    artifact_store.write_text(
+        artifact_id="artifact-1",
+        kind="tool_output",
+        content="hello artifact",
+        metadata={"tool_name": "run_command"},
+    )
+
+    assert artifact_store.read_text("artifact-1") == "hello artifact"
+    assert artifact_store.read_text("artifact-1", start=6, end=14) == "artifact"
+    refs = artifact_store.list_refs(kind="tool_output")
+    assert len(refs) == 1
+    assert refs[0].artifact_id == "artifact-1"
+    assert refs[0].kind == "tool_output"
+    assert refs[0].metadata["tool_name"] == "run_command"
+
+
 def test_tool_result_classifies_failed_test_command():
     result = RawToolResult(
         tool_name="run_command",
@@ -258,6 +276,43 @@ def test_dispatcher_executes_workspace_summary_tool(tmp_path):
     assert "src/main.py" in result.stdout
     assert result.metadata["file_count"] == 2
     assert result.metadata["sample_paths"] == ["README.md", "src/main.py"]
+
+
+def test_dispatcher_executes_artifact_tools(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    artifact_store = FileArtifactStore(workspace / ".coding-agent" / "artifacts")
+    artifact_store.write_text(
+        artifact_id="artifact-1",
+        kind="tool_output",
+        content="0123456789abcdef",
+        metadata={"tool_name": "run_command"},
+    )
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace), artifact_store=artifact_store)
+
+    def execute(tool_name: str, args: dict) -> str:
+        tool_call = ToolCall(tool_call_id=f"tc-{tool_name}", tool_name=tool_name, args=args)
+        result = dispatcher.execute(
+            ApprovedToolCall(
+                tool_call=tool_call,
+                tool=registry.get(tool_name),
+                policy_decision=PolicyDecision(
+                    decision_id=f"pd-{tool_name}",
+                    tool_call_id=tool_call.tool_call_id,
+                    decision="approved",
+                    reason="test",
+                ),
+            )
+        )
+        assert result.ok is True
+        return result.stdout
+
+    assert execute("read_artifact", {"artifact_id": "artifact-1", "start": 2, "end": 6}) == "2345"
+    listed = execute("list_artifacts", {"kind": "tool_output"})
+    assert "artifact-1 tool_output" in listed
 
 
 def test_dispatcher_executes_update_plan_tool(tmp_path):

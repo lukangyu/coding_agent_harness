@@ -1357,7 +1357,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Convert `run_command` timeouts into classified `RawToolResult` observations.
 - [x] Extend tool argument validation for array, integer, boolean, object, and number schema types.
 - [x] Add shallow enum validation for tool argument schemas, starting with `run_command.purpose`.
-- [ ] Add `read_artifact` and `list_artifacts` tools through the unified tool chain.
+- [x] Add `read_artifact` and `list_artifacts` tools through the unified tool chain.
 
 Current verification command:
 

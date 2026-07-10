@@ -248,6 +248,7 @@ Edit execution returns structured changed/restored path metadata so `tool_result
 ### artifact/
 
 Stores durable large outputs through a file-backed artifact store.
+`read_artifact` and `list_artifacts` expose stored artifacts through the unified tool chain so large truncated outputs can be inspected later without bypassing governance.
 
 ### memory/
 
@@ -461,6 +462,8 @@ MVP tools:
 `update_plan` is a control tool for maintaining a compact task plan through the unified tool chain. It appends plan observations to context instead of creating a second planning runtime or mutable hidden plan store.
 - `write_memory`
 - `search_memory`
+- `read_artifact`
+- `list_artifacts`
 - `spawn_worker_thread`
 - `send_worker_message`
 - `close_worker_thread`

@@ -61,6 +61,24 @@ def test_runtime_stores_large_tool_observation_as_artifact(tmp_path):
     assert (tmp_path / ".coding-agent" / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == large_content
 
 
+def test_runtime_reads_large_tool_output_artifact(tmp_path):
+    large_content = "x" * 5001
+    (tmp_path / "large.txt").write_text(large_content, encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "read_file", "args": {"path": "large.txt"}}},
+            {"decision": {"tool_name": "read_artifact", "args": {"artifact_id": "tool-output-0001", "start": 4000, "end": 4010}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "read artifact"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read large file artifact")
+
+    artifact_observation = next(obs for obs in result.observations if obs.tool_name == "read_artifact")
+    assert artifact_observation.content == "x" * 10
+
+
 def test_runtime_executes_worker_thread_tool(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,

@@ -349,13 +349,15 @@ class ReActRuntime:
         self.thread_store = ThreadStore(self.ids)
         self.primary_thread = self.thread_store.create_thread(session_id="runtime-session", profile_id="coding", title="Main")
         self.thread_id = self.primary_thread.thread_id
+        self.artifact_store = FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts")
         self.dispatcher = ExecutionDispatcher(
             WorkspaceHandlers(self.workspace_root),
             thread_handlers=ThreadHandlers(thread_store=self.thread_store, ids=self.ids, current_thread_id=self.thread_id),
             memory_store=MemoryStore(self.workspace_root / ".coding-agent" / "memory.jsonl"),
             default_memory_scope_id=self.thread_id,
+            artifact_store=self.artifact_store,
         )
-        self.processor = ToolResultProcessor(artifact_store=FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts"))
+        self.processor = ToolResultProcessor(artifact_store=self.artifact_store)
         self.ledger = ContextLedger(thread_id=self.thread_id)
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")

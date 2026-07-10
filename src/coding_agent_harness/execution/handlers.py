@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
@@ -60,6 +61,34 @@ class ControlHandlers:
                 "item_count": len(normalized_items),
                 "current_step": current_step,
             },
+        )
+
+
+class ArtifactHandlers:
+    def __init__(self, store: FileArtifactStore) -> None:
+        self.store = store
+
+    def read_artifact(self, args: dict[str, Any]) -> RawToolResult:
+        artifact_id = str(args["artifact_id"])
+        try:
+            content = self.store.read_text(
+                artifact_id,
+                start=args.get("start"),
+                end=args.get("end"),
+            )
+        except KeyError:
+            return RawToolResult(tool_name="read_artifact", ok=False, stderr=f"unknown artifact: {artifact_id}")
+        return RawToolResult(tool_name="read_artifact", ok=True, stdout=content, metadata={"artifact_id": artifact_id})
+
+    def list_artifacts(self, args: dict[str, Any]) -> RawToolResult:
+        kind = args.get("kind")
+        refs = self.store.list_refs(kind=str(kind) if kind is not None else None)
+        lines = [f"{ref.artifact_id} {ref.kind} {ref.content_hash}" for ref in refs]
+        return RawToolResult(
+            tool_name="list_artifacts",
+            ok=True,
+            stdout="\n".join(lines),
+            metadata={"artifact_count": len(refs)},
         )
 
 
