@@ -9,7 +9,10 @@ class ToolResultProcessor:
         self.max_chars = max_chars
 
     def process(self, result: RawToolResult) -> Observation:
-        content = result.stdout if result.stdout else result.stderr
+        if result.ok:
+            content = result.stdout if result.stdout else result.stderr
+        else:
+            content = "\n".join(part for part in (result.stdout, result.stderr) if part)
         return self.process_stdout(result.tool_name, content, ok=result.ok)
 
     def process_stdout(self, tool_name: str, stdout: str, ok: bool = True) -> Observation:

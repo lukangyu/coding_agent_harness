@@ -60,6 +60,7 @@ def _tool(
     risk_level: str = "low",
     workspace_write: bool = False,
     shell_access: bool = False,
+    requires_approval_by_default: bool = False,
     can_spawn_work: bool = False,
     can_change_memory: bool = False,
     can_end_run: bool = False,
@@ -72,7 +73,7 @@ def _tool(
         risk=ToolRisk(
             risk_level=risk_level,
             side_effect=workspace_write or shell_access or can_spawn_work or can_change_memory or can_end_run,
-            requires_approval_by_default=shell_access,
+            requires_approval_by_default=requires_approval_by_default,
             workspace_write=workspace_write,
             shell_access=shell_access,
             can_spawn_work=can_spawn_work,
