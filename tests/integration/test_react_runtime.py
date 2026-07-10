@@ -4,6 +4,7 @@ from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, UserInputSubmitted
+from coding_agent_harness.model.provider import ModelResponse
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -242,6 +243,34 @@ def test_runtime_records_tool_chain_telemetry_sidecar(tmp_path):
     assert "tool.governance" in content
     assert "tool.execution" in content
     assert "tool.result_processing" in content
+
+
+def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
+    class UsageProvider:
+        def complete(self, request):
+            return ModelResponse(
+                response_id="usage-response",
+                request_id=request["request_id"],
+                content={"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+                usage={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
+                cache={"cached_input_tokens": 6, "cache_hit": True},
+            )
+
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=UsageProvider(),
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+    )
+
+    result = runtime.run_user_message("hello")
+
+    assert result.status == "finished"
+    telemetry_path = tmp_path / ".coding-agent" / "telemetry.jsonl"
+    spans = [json.loads(line) for line in telemetry_path.read_text(encoding="utf-8").splitlines()]
+    model_span = next(span for span in spans if span["name"] == "model.complete")
+    assert model_span["tokens"] == {"input_tokens": 10, "output_tokens": 4, "total_tokens": 14}
+    assert model_span["cache"] == {"cached_input_tokens": 6, "cache_hit": True}
 
 
 def test_runtime_records_budget_exceeded_event(tmp_path):

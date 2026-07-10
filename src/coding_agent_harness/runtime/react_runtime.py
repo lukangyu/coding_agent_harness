@@ -579,8 +579,10 @@ class ReActRuntime:
     ) -> RunResult:
         status = "failed"
         for turn_index in range(1, self.max_turns + 1):
-            response = self.model.complete({"request_id": f"model-request-{turn_index:04d}"})
+            request_id = f"model-request-{turn_index:04d}"
+            response = self.model.complete({"request_id": request_id})
             self._event("ModelResponseReceived", {"response_id": response.response_id})
+            self._model_span(request_id, response.usage, response.cache)
             try:
                 tool_call = self.parser.parse(response.content)
             except InvalidDecision as exc:
@@ -668,6 +670,18 @@ class ReActRuntime:
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _model_span(self, request_id: str, usage: dict[str, Any], cache: dict[str, Any]) -> None:
+        self.telemetry.append(
+            TelemetrySpan(
+                trace_id=f"trace-{request_id}",
+                span_id=f"{request_id}-span-model",
+                name="model.complete",
+                latency_ms=0,
+                tokens=usage,
+                cache=cache,
+            )
+        )
 
     def _finish_result(self, result: RunResult) -> RunResult:
         snapshot = self.state_store.project(thread_id=self.thread_id, events=self.events.replay(thread_id=self.thread_id))

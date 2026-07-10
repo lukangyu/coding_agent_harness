@@ -110,6 +110,9 @@
 - Added design draft for secret-like event payload replay invariants.
 - Implemented `secret_like_event_payload` checks in `eval/replay.py` and CLI `replay --check` reports without echoing secrets.
 - Verification after event secret invariant work: `make test` passed with 135 tests.
+- Added design draft for model usage/cache telemetry.
+- Implemented `model.complete` telemetry spans carrying provider-neutral `ModelResponse.usage` and `ModelResponse.cache` fields.
+- Verification after model telemetry work: `make test` passed with 136 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
