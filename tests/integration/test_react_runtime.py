@@ -27,3 +27,26 @@ def test_runtime_turn_executes_read_file_then_finish(tmp_path):
 
     assert result.status == "finished"
     assert any(obs.tool_name == "read_file" for obs in result.observations)
+
+
+def test_runtime_stores_large_tool_observation_as_artifact(tmp_path):
+    large_content = "x" * 5001
+    (tmp_path / "large.txt").write_text(large_content, encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "read_file", "args": {"path": "large.txt"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read large file")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "read_file")
+    assert observation.truncated is True
+    assert len(observation.content) == 4000
+    assert len(observation.artifact_refs) == 1
+    artifact_ref = observation.artifact_refs[0]
+    assert artifact_ref.path.startswith(str(tmp_path / ".coding-agent" / "artifacts"))
+    assert artifact_ref.metadata["original_chars"] == len(large_content)
+    assert (tmp_path / ".coding-agent" / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == large_content

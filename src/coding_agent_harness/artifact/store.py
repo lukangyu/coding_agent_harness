@@ -11,7 +11,7 @@ class FileArtifactStore:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def write_text(self, artifact_id: str, kind: str, content: str) -> ArtifactRef:
+    def write_text(self, artifact_id: str, kind: str, content: str, metadata: dict[str, object] | None = None) -> ArtifactRef:
         artifact_dir = self.root / artifact_id
         artifact_dir.mkdir(parents=True, exist_ok=True)
         path = artifact_dir / "content"
@@ -21,4 +21,5 @@ class FileArtifactStore:
             kind=kind,
             path=str(path),
             content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+            metadata=metadata or {},
         )

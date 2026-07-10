@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ToolCall
@@ -183,7 +184,7 @@ class ReActRuntime:
         self.parser = DecisionParser()
         self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
         self.dispatcher = ExecutionDispatcher(WorkspaceHandlers(self.workspace_root))
-        self.processor = ToolResultProcessor()
+        self.processor = ToolResultProcessor(artifact_store=FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts"))
         self.ledger = ContextLedger(thread_id="test-thread")
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.tool_execution = ToolExecutionCoordinator(

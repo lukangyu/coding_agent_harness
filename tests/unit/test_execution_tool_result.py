@@ -1,6 +1,7 @@
 import pytest
 
 from coding_agent_harness.core.contracts import ApprovedToolCall, PolicyDecision, Tool, ToolCall, ToolKind, ToolRisk
+from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
@@ -29,6 +30,22 @@ def test_tool_result_truncates_observation():
     observation = ToolResultProcessor(max_chars=10).process_stdout("run_command", "abcdefghijklmnopqrstuvwxyz")
     assert observation.content == "abcdefghij"
     assert observation.truncated is True
+
+
+def test_tool_result_stores_full_large_output_as_artifact(tmp_path):
+    artifact_store = FileArtifactStore(tmp_path / "artifacts")
+    output = "abcdefghijklmnopqrstuvwxyz"
+
+    observation = ToolResultProcessor(max_chars=10, artifact_store=artifact_store).process_stdout("run_command", output)
+
+    assert observation.content == "abcdefghij"
+    assert observation.truncated is True
+    assert len(observation.artifact_refs) == 1
+    artifact_ref = observation.artifact_refs[0]
+    assert artifact_ref.kind == "tool_output"
+    assert artifact_ref.metadata["tool_name"] == "run_command"
+    assert artifact_ref.metadata["original_chars"] == len(output)
+    assert (tmp_path / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == output
 
 
 def test_dispatcher_uses_handler_ref_instead_of_tool_name(tmp_path):
