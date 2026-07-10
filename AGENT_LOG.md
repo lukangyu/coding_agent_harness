@@ -131,6 +131,9 @@
 - Added design draft for model error telemetry on the existing `model.complete` span path.
 - Implemented safe `model.complete` telemetry spans for `ModelError` without recording raw provider messages.
 - Verification after model error telemetry work: `make test` passed with 147 tests.
+- Added design draft for replay-safe `ModelRequestPrepared` diagnostics.
+- Implemented `ModelRequestPrepared` events with cache prefix hash, token estimate, selected block count, and tool schema count before provider calls.
+- Verification after model request prepared event work: `make test` passed with 147 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

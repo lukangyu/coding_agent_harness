@@ -361,6 +361,16 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert "cache_prefix_hash" in request["metadata"]
     assert request["metadata"]["thread_id"] == runtime.thread_id
     assert request["metadata"]["context_window"]["selected_blocks"] == 1
+    event_types = [event.event_type for event in result.events]
+    assert event_types.index("ModelRequestPrepared") < event_types.index("ModelResponseReceived")
+    prepared_event = next(event for event in result.events if event.event_type == "ModelRequestPrepared")
+    assert prepared_event.payload["request_id"] == "model-request-0001"
+    assert prepared_event.payload["cache_prefix_hash"] == request["metadata"]["cache_prefix_hash"]
+    assert prepared_event.payload["estimated_tokens"] == request["metadata"]["estimated_tokens"]
+    assert prepared_event.payload["selected_blocks"] == 1
+    assert prepared_event.payload["tool_schema_count"] == 2
+    assert "messages" not in prepared_event.payload
+    assert "tool_schemas" not in prepared_event.payload
 
 
 def test_runtime_turns_model_error_into_failed_observation(tmp_path):

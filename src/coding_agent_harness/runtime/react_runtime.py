@@ -610,6 +610,7 @@ class ReActRuntime:
         for turn_index in range(1, self.max_turns + 1):
             request_id = f"model-request-{turn_index:04d}"
             model_request = self._build_model_request(request_id)
+            self._event("ModelRequestPrepared", self._model_request_event_payload(model_request))
             try:
                 response = self.model.complete(model_request.to_dict())
             except ModelError as exc:
@@ -787,6 +788,16 @@ class ReActRuntime:
                 "context_window": context_window.diagnostics,
             },
         )
+
+    def _model_request_event_payload(self, model_request: ModelRequest) -> dict[str, Any]:
+        context_window = model_request.metadata.get("context_window", {})
+        return {
+            "request_id": model_request.request_id,
+            "cache_prefix_hash": model_request.metadata.get("cache_prefix_hash"),
+            "estimated_tokens": model_request.metadata.get("estimated_tokens"),
+            "selected_blocks": context_window.get("selected_blocks") if isinstance(context_window, dict) else None,
+            "tool_schema_count": len(model_request.tool_schemas),
+        }
 
     def _visible_tool_schemas(self) -> list[dict[str, Any]]:
         visible_tools = [tool for tool in self.registry.list_all() if tool.name in self.visible_tool_names]
