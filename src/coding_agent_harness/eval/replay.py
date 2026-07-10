@@ -31,11 +31,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     events = replay_events(path)
     failures = []
     failures.extend(_check_tool_lifecycle_order(events))
+    failures.extend(_check_model_request_order(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=3,
+        checked_invariant_count=4,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -61,6 +62,27 @@ def _check_tool_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvar
                 )
             else:
                 approved_by_thread[event.thread_id] = approvals - 1
+    return failures
+
+
+def _check_model_request_order(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    pending_by_thread: dict[str | None, int] = {}
+    for event in events:
+        if event.event_type == "ModelRequestPrepared":
+            pending_by_thread[event.thread_id] = pending_by_thread.get(event.thread_id, 0) + 1
+        elif event.event_type in {"ModelResponseReceived", "ModelErrorReceived"}:
+            pending = pending_by_thread.get(event.thread_id, 0)
+            if pending <= 0:
+                failures.append(
+                    ReplayInvariantFailure(
+                        invariant_id="model_request_order",
+                        event_sequence=event.sequence,
+                        message=f"{event.event_type} before ModelRequestPrepared in thread {event.thread_id}",
+                    )
+                )
+            else:
+                pending_by_thread[event.thread_id] = pending - 1
     return failures
 
 

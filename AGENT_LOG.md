@@ -134,6 +134,9 @@
 - Added design draft for replay-safe `ModelRequestPrepared` diagnostics.
 - Implemented `ModelRequestPrepared` events with cache prefix hash, token estimate, selected block count, and tool schema count before provider calls.
 - Verification after model request prepared event work: `make test` passed with 147 tests.
+- Added design draft for model request ordering replay invariants.
+- Implemented `model_request_order` invariant checks for `ModelRequestPrepared` before `ModelResponseReceived` or `ModelErrorReceived`.
+- Verification after model request order invariant work: `make test` passed with 149 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
