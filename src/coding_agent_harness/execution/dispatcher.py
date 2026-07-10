@@ -11,10 +11,18 @@ class ExecutionDispatcher:
     def execute(self, approved: ApprovedToolCall) -> RawToolResult:
         handler_ref = approved.tool.handler_ref
         args = approved.tool_call.args
+        if handler_ref == "workspace.list_files":
+            return self.handlers.list_files(args)
         if handler_ref == "workspace.read_file":
             return self.handlers.read_file(args)
         if handler_ref == "workspace.write_file":
             return self.handlers.write_file(args)
+        if handler_ref == "workspace.rg_search":
+            return self.handlers.rg_search(args)
+        if handler_ref == "workspace.git_status":
+            return self.handlers.git_status(args)
+        if handler_ref == "workspace.git_diff_summary":
+            return self.handlers.git_diff_summary(args)
         if handler_ref == "execution.run_command":
             return self.handlers.run_command(args)
         if handler_ref == "control.finish":

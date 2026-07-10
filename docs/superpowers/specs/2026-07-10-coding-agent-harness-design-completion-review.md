@@ -91,7 +91,7 @@ These are not missing design concepts. They are designed but not fully implement
 4. Approval state, single-call approval correlation, and coordinator-level approval resume. Implemented with `ApprovalStore`, `ApprovalRecord`, stored `ToolCall` snapshots, and `ToolExecutionCoordinator.resume_approval`; full ingress-level approval resume remains to be wired.
 5. Deterministic `HookChain` with fail-closed high-risk errors. Implemented in governance policy.
 6. Handler dispatch by `handler_ref`, not hard-coded tool names.
-7. Workspace service tools: `list_files`, `rg_search`, `git_status`, `git_diff_summary`.
+7. Workspace service tools: `list_files`, `rg_search`, `git_status`, `git_diff_summary`. MVP handlers are implemented behind the unified `Tool` abstraction; `search_workspace` and `git_diff` remain compatibility aliases.
 8. Edit service tools: `apply_patch`, rollback/checkpoint, conflict detection.
 9. Artifact-backed large tool results.
 10. Worker-thread tool handlers and message contracts.
@@ -108,7 +108,7 @@ Continue implementation in this order:
 2. Make the runtime tool execution responsibility chain explicit and tested.
 3. Replace hard-coded dispatcher branches with `handler_ref` dispatch.
 4. Add `VisibleToolMenu` projection and profile-aware tool exposure.
-5. Add workspace/edit tools behind existing tool abstraction.
+5. Add remaining edit tools behind the existing tool abstraction.
 6. Wire ingress-level approval resume through `ApprovalSubmitted`, same-thread new-run resume, and the existing correlated `ApprovedToolCall` resume path.
 7. Add artifact-backed large result handling and telemetry spans.
 8. Add worker-thread tool handlers and goal finish evaluation.

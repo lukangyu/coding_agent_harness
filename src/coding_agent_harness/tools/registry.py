@@ -46,6 +46,7 @@ def built_in_tools() -> list[Tool]:
                 "additionalProperties": True,
             },
         ),
+        _tool("list_files", ToolKind.WORKSPACE, "List workspace files", "workspace.list_files"),
         _tool(
             "write_file",
             ToolKind.EDIT,
@@ -59,9 +60,33 @@ def built_in_tools() -> list[Tool]:
                 "additionalProperties": True,
             },
         ),
-        _tool("search_workspace", ToolKind.WORKSPACE, "Search workspace text", "workspace.search"),
+        _tool(
+            "rg_search",
+            ToolKind.WORKSPACE,
+            "Search workspace text",
+            "workspace.rg_search",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "search_workspace",
+            ToolKind.WORKSPACE,
+            "Search workspace text",
+            "workspace.rg_search",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+                "additionalProperties": True,
+            },
+        ),
         _tool("git_status", ToolKind.WORKSPACE, "Inspect git status", "workspace.git_status"),
-        _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff", "workspace.git_diff"),
+        _tool("git_diff_summary", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
+        _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
         _tool("apply_patch", ToolKind.EDIT, "Apply a patch", "edit.apply_patch", workspace_write=True),
         _tool(
             "run_command",
