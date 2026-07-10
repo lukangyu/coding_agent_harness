@@ -96,7 +96,7 @@ These are not missing design concepts. They are designed but not fully implement
 9. Artifact-backed large tool results. MVP `ToolResultProcessor` stores truncated full outputs in `FileArtifactStore` and returns `ArtifactRef` values on the model-facing `Observation`.
 10. Worker-thread tool handlers and message contracts. MVP `spawn_worker_thread`, `send_worker_message`, `get_worker_messages`, and `close_worker_thread` handlers are implemented through the unified Tool path and backed by `ThreadStore`.
 11. Goal-mode finish evaluation. MVP `run_goal_message` invokes `GoalGovernor` on `finish`, emits goal evaluation events, appends bounded `goal_feedback`, and continues until criteria are satisfied or the turn budget is exceeded.
-12. Telemetry spans for every tool-chain stage.
+12. Telemetry spans for every tool-chain stage. MVP sidecar telemetry records `tool.resolve`, `tool.governance`, `tool.execution`, and `tool.result_processing` spans with trace ids, latency fields, and explicit unknown token/cache metrics.
 13. Real provider adapters after deterministic MVP remains green.
 14. Distribution hardening beyond the current Dockerfile.
 

@@ -17,6 +17,7 @@ from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalSto
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.model.mock_provider import MockModelProvider
+from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
@@ -48,6 +49,7 @@ class ToolExecutionCoordinator:
         event_store: JsonlEventStore,
         thread_id: str,
         approval_store: ApprovalStore | None = None,
+        telemetry_store: JsonlTelemetryStore | None = None,
     ) -> None:
         self.registry = registry
         self.policy = policy
@@ -56,6 +58,7 @@ class ToolExecutionCoordinator:
         self.event_store = event_store
         self.thread_id = thread_id
         self.approval_store = approval_store or ApprovalStore()
+        self.telemetry_store = telemetry_store
 
     def run(self, tool_call: ToolCall) -> ToolExecutionResult:
         try:
@@ -64,8 +67,10 @@ class ToolExecutionCoordinator:
             message = f"unknown tool: {tool_call.tool_name}"
             observation = Observation(tool_name=tool_call.tool_name, content=message, ok=False)
             self._event("ToolResolutionFailed", {"tool_name": tool_call.tool_name, "reason": message})
+            self._span(tool_call, "tool.resolve", 1)
             return ToolExecutionResult(status="resolution_failed", observation=observation)
         self._event("ToolCallResolved", {"tool_name": tool_call.tool_name})
+        self._span(tool_call, "tool.resolve", 1)
 
         validation_error = self._validate_args(tool_call.args, resolved.tool.input_schema)
         if validation_error is not None:
@@ -75,6 +80,7 @@ class ToolExecutionCoordinator:
 
         decision = self.policy.evaluate(resolved)
         self._event("PolicyEvaluated", {"tool_name": tool_call.tool_name, "decision": decision.decision})
+        self._span(tool_call, "tool.governance", 2)
 
         if decision.decision == "denied":
             self._event("PolicyDenied", {"tool_name": tool_call.tool_name, "reason": decision.reason})
@@ -145,8 +151,10 @@ class ToolExecutionCoordinator:
         self._event("ToolExecutionStarted", {"tool_name": tool_call.tool_name})
         raw = self.dispatcher.execute(approved)
         self._event("RawToolResultReceived", {"tool_name": tool_call.tool_name, "ok": raw.ok})
+        self._span(tool_call, "tool.execution", 3)
         observation = self.processor.process(raw)
         self._event("ObservationCreated", {"tool_name": observation.tool_name, "ok": observation.ok})
+        self._span(tool_call, "tool.result_processing", 4)
 
         if tool_call.tool_name == "finish":
             return ToolExecutionResult(status="finished", observation=observation, final_message=observation.content)
@@ -154,6 +162,18 @@ class ToolExecutionCoordinator:
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.event_store.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _span(self, tool_call: ToolCall, name: str, sequence: int) -> None:
+        if self.telemetry_store is None:
+            return
+        self.telemetry_store.append(
+            TelemetrySpan(
+                trace_id=f"trace-{tool_call.tool_call_id}",
+                span_id=f"{tool_call.tool_call_id}-span-{sequence:04d}",
+                name=name,
+                latency_ms=0,
+            )
+        )
 
     def _validate_args(self, args: dict[str, Any], input_schema: dict[str, Any]) -> str | None:
         for field_name in input_schema.get("required", []):
@@ -198,12 +218,14 @@ class ReActRuntime:
         self.processor = ToolResultProcessor(artifact_store=FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts"))
         self.ledger = ContextLedger(thread_id=self.thread_id)
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
+        self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")
         self.tool_execution = ToolExecutionCoordinator(
             registry=self.registry,
             policy=self.policy,
             dispatcher=self.dispatcher,
             processor=self.processor,
             event_store=self.events,
+            telemetry_store=self.telemetry,
             thread_id=self.thread_id,
         )
 

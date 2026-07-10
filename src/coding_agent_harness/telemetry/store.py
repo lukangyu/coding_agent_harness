@@ -24,3 +24,14 @@ class JsonlTelemetryStore:
     def append(self, span: TelemetrySpan) -> None:
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(asdict(span), sort_keys=True) + "\n")
+
+    def replay(self) -> list[TelemetrySpan]:
+        if not self.path.exists():
+            return []
+        spans = []
+        with self.path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                spans.append(TelemetrySpan(**json.loads(line)))
+        return spans

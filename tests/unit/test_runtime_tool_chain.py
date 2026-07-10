@@ -6,6 +6,7 @@ from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.governance.approval import ApprovalStore
+from coding_agent_harness.telemetry.store import JsonlTelemetryStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
 
@@ -42,6 +43,38 @@ def test_tool_execution_coordinator_records_responsibility_chain_events(tmp_path
         "RawToolResultReceived",
         "ObservationCreated",
     ]
+
+
+def test_tool_execution_coordinator_records_tool_chain_telemetry_spans(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "README.md").write_text("hello", encoding="utf-8")
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    telemetry = JsonlTelemetryStore(tmp_path / "telemetry.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"read_file"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        telemetry_store=telemetry,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-telemetry", tool_name="read_file", args={"path": "README.md"}))
+
+    assert result.status == "executed"
+    spans = list(telemetry.replay())
+    assert [span.name for span in spans] == [
+        "tool.resolve",
+        "tool.governance",
+        "tool.execution",
+        "tool.result_processing",
+    ]
+    assert {span.trace_id for span in spans} == {"trace-tc-telemetry"}
+    assert all(span.latency_ms != "unknown" for span in spans)
+    assert all(span.tokens == "unknown" for span in spans)
+    assert all(span.cache == "unknown" for span in spans)
 
 
 def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):

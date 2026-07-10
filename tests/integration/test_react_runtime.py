@@ -95,3 +95,25 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     goal_feedback_blocks = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
     assert len(goal_feedback_blocks) == 1
     assert "tests pass" in goal_feedback_blocks[0].content
+
+
+def test_runtime_records_tool_chain_telemetry_sidecar(tmp_path):
+    (tmp_path / "README.md").write_text("hello", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read README")
+
+    assert result.status == "finished"
+    telemetry_path = tmp_path / ".coding-agent" / "telemetry.jsonl"
+    assert telemetry_path.exists()
+    content = telemetry_path.read_text(encoding="utf-8")
+    assert "tool.resolve" in content
+    assert "tool.governance" in content
+    assert "tool.execution" in content
+    assert "tool.result_processing" in content
