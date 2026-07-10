@@ -9,6 +9,8 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
         thread_id="th-1",
         payload={
             "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
             "cache_prefix_hash": "abc123",
             "estimated_tokens": 10,
             "selected_blocks": 1,
@@ -39,6 +41,8 @@ def test_replay_invariants_pass_for_model_error_after_prepared_request(tmp_path)
         thread_id="th-1",
         payload={
             "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
             "cache_prefix_hash": "abc123",
             "estimated_tokens": 10,
             "selected_blocks": 1,
@@ -60,6 +64,8 @@ def test_replay_invariants_fail_for_model_request_prepared_with_messages(tmp_pat
         thread_id="th-1",
         payload={
             "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
             "cache_prefix_hash": "abc123",
             "estimated_tokens": 10,
             "selected_blocks": 1,
@@ -84,9 +90,57 @@ def test_replay_invariants_fail_for_model_request_prepared_bad_counts(tmp_path):
         thread_id="th-1",
         payload={
             "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
             "cache_prefix_hash": "abc123",
             "estimated_tokens": -1,
             "selected_blocks": "one",
+            "tool_schema_count": 2,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_request_prepared_payload"
+    assert report.failures[0].event_sequence == event.sequence
+
+
+def test_replay_invariants_fail_for_model_request_prepared_missing_identity(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_request_prepared_payload"
+    assert report.failures[0].event_sequence == event.sequence
+
+
+def test_replay_invariants_fail_for_model_request_prepared_bad_identity_type(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": ["mock"],
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
             "tool_schema_count": 2,
         },
     )

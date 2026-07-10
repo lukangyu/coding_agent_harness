@@ -818,6 +818,8 @@ class ReActRuntime:
         context_window = model_request.metadata.get("context_window", {})
         return {
             "request_id": model_request.request_id,
+            "provider_id": model_request.provider_id,
+            "model_id": model_request.model_id,
             "cache_prefix_hash": model_request.metadata.get("cache_prefix_hash"),
             "estimated_tokens": model_request.metadata.get("estimated_tokens"),
             "selected_blocks": context_window.get("selected_blocks") if isinstance(context_window, dict) else None,

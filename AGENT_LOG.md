@@ -155,6 +155,9 @@
 - Added design draft for model telemetry identity metadata.
 - Implemented request/provider/model identity metadata on `model.complete` telemetry spans without recording prompt or provider payload content.
 - Verification after model telemetry identity work: `make test` passed with 156 tests.
+- Added design draft for provider/model identity in replay-safe `ModelRequestPrepared` events.
+- Implemented prepared-request identity payload fields and replay invariant validation without expanding events to prompt content or tool schemas.
+- Verification after prepared-request identity work: `make test` passed with 158 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

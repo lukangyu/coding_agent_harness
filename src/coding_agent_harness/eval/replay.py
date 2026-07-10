@@ -125,6 +125,10 @@ def _check_model_request_prepared_payload(events: list[EventEnvelope]) -> list[R
         valid = (
             isinstance(payload.get("request_id"), str)
             and bool(payload.get("request_id"))
+            and isinstance(payload.get("provider_id"), str)
+            and bool(payload.get("provider_id"))
+            and isinstance(payload.get("model_id"), str)
+            and bool(payload.get("model_id"))
             and isinstance(payload.get("cache_prefix_hash"), str)
             and bool(payload.get("cache_prefix_hash"))
             and _is_non_negative_int(payload.get("estimated_tokens"))

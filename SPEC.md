@@ -109,7 +109,7 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
-Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model identity, context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model identity, context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, provider id, model id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
 
 When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
 
@@ -297,7 +297,7 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, model request/response ordering, `ModelRequestPrepared` payload-shape validation, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, model request/response ordering, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 
 ### telemetry/

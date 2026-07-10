@@ -354,6 +354,8 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
         model=provider,
         registry=ReActRuntime.default_registry(),
         visible_tool_names={"finish", "read_file"},
+        model_provider_id="mock",
+        model_id="scripted-prepared",
     )
 
     result = runtime.run_user_message("read README")
@@ -372,6 +374,8 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert event_types.index("ModelRequestPrepared") < event_types.index("ModelResponseReceived")
     prepared_event = next(event for event in result.events if event.event_type == "ModelRequestPrepared")
     assert prepared_event.payload["request_id"] == "model-request-0001"
+    assert prepared_event.payload["provider_id"] == request["provider_id"] == "mock"
+    assert prepared_event.payload["model_id"] == request["model_id"] == "scripted-prepared"
     assert prepared_event.payload["cache_prefix_hash"] == request["metadata"]["cache_prefix_hash"]
     assert prepared_event.payload["estimated_tokens"] == request["metadata"]["estimated_tokens"]
     assert prepared_event.payload["selected_blocks"] == 1

@@ -1355,6 +1355,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Connect runtime model calls to `ContextWindowProjection` and provider-neutral `ModelRequest` with visible tool schemas.
 - [x] Emit replay-safe `ModelRequestPrepared` cache/context diagnostics before model calls.
 - [x] Add replay invariant checks for slim `ModelRequestPrepared` payload shape.
+- [x] Include provider/model identity in `ModelRequestPrepared` and validate it during replay.
 - [x] Include safe context block metadata in model request messages without expanding replay event payloads.
 - [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Add deterministic bounded decision repair for top-level `{tool_name, args}` payloads with `DecisionRepaired` events.
