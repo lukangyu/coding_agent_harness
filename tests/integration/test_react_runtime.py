@@ -205,6 +205,49 @@ def test_runtime_records_tool_chain_telemetry_sidecar(tmp_path):
     assert "tool.result_processing" in content
 
 
+def test_runtime_records_budget_exceeded_event(tmp_path):
+    (tmp_path / "README.md").write_text("hello", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        max_turns=1,
+        model_script=[
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read README")
+
+    assert result.status == "budget_exceeded"
+    budget_event = next(event for event in result.events if event.event_type == "RunBudgetExceeded")
+    assert budget_event.payload == {
+        "budget_type": "turns",
+        "limit": 1,
+        "turns_completed": 1,
+        "reason": "max_turns reached",
+    }
+
+
+def test_goal_mode_records_budget_exceeded_event_when_goal_stays_unsatisfied(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        max_turns=1,
+        model_script=[
+            {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+        ],
+    )
+    goal = GoalSpec(goal_id="goal-budget", objective="finish when tests pass", success_criteria=["tests pass"])
+
+    result = runtime.run_goal_message("keep going", goal_spec=goal)
+
+    assert result.status == "budget_exceeded"
+    assert any(event.event_type == "GoalNotSatisfied" for event in result.events)
+    budget_event = next(event for event in result.events if event.event_type == "RunBudgetExceeded")
+    assert budget_event.payload["limit"] == 1
+    assert budget_event.payload["turns_completed"] == 1
+
+
 def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
     runtime = ReActRuntime.for_test(workspace_root=tmp_path, model_script=[])
 

@@ -642,6 +642,15 @@ class ReActRuntime:
                 self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
         else:
             status = "budget_exceeded"
+            self._event(
+                "RunBudgetExceeded",
+                {
+                    "budget_type": "turns",
+                    "limit": self.max_turns,
+                    "turns_completed": self.max_turns,
+                    "reason": "max_turns reached",
+                },
+            )
 
         return self._finish_result(RunResult(status=status, final_message=final_message, observations=observations, events=list(self.events.replay())))
 

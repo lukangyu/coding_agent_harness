@@ -86,6 +86,9 @@
 - Added design draft for worker-thread boundary hardening in existing `ThreadHandlers`.
 - Implemented ownership guards so send/read/close/merge reject sibling workers, primary threads, and unknown worker ids without side effects.
 - Verification after worker boundary hardening: `make test` passed with 116 tests.
+- Added design draft for explicit runtime budget-exhaustion events.
+- Implemented `RunBudgetExceeded` emission when `max_turns` is exhausted in normal and goal-mode runs.
+- Verification after runtime budget event work: `make test` passed with 118 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
