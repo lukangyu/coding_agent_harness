@@ -35,6 +35,7 @@ src/coding_agent_harness/
   context/projection.py
   prompts/registry.py
   agent/profile.py
+  skills/manifest.py
   model/provider.py
   model/mock_provider.py
   decision/parser.py
@@ -1391,6 +1392,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add post-tool HookChain execution for deterministic observation annotations and hook-result events.
 - [x] Harden artifact tool boundaries for invalid ids, missing artifacts, and structured list metadata.
 - [x] Add `merge_worker_result` to summarize worker messages back into the parent thread.
+- [x] Add declarative skill manifests that let profiles project skill ids into existing tool names without creating a second capability system.
 
 Current verification command:
 

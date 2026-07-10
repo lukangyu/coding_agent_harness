@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -17,6 +17,8 @@ make test
 ```
 
 The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
+
+Built-in agent profiles can declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so skills influence the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
 
 ## CLI
 

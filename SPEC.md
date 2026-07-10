@@ -130,6 +130,22 @@ Defines `AgentProfile` and built-in profiles:
 
 Profiles configure context, prompts, decision contracts, tool visibility preferences, and policy presets. Profiles do not create separate runtimes.
 
+Profiles may also declare default skill ids. Skill ids are resolved through `skills/` into existing tool names; the resolved tools still flow through `ToolRegistry`, governance, execution, events, and replay.
+
+### skills/
+
+Defines declarative `SkillManifest` values and a deterministic `SkillRegistry`.
+
+Skill manifests group existing tools for profile-driven tool menu projection. They are not a second callable capability model:
+
+```text
+AgentProfile -> skill ids -> SkillRegistry -> tool names -> ToolRegistry/governance
+```
+
+MVP built-in skills include workspace navigation, code editing, command execution, conversation control, scratchpad memory, worker threads, and artifact access.
+
+Dynamic plugin loading, remote MCP skill discovery, and skill sandboxing are deferred.
+
 ### prompts/
 
 Stores versioned context templates, including:
