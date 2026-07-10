@@ -56,6 +56,7 @@
 - Added design draft for `run_command` result classification in `tool_result/`, keeping `run_command` as the single execution tool.
 - Implemented deterministic `run_command` result classification for test, lint, typecheck, build, command-not-found, permission, timeout, and generic command outcomes.
 - Verification after command result classification work: `make test` passed with 89 tests.
+- Added design draft for compact edit observations in `tool_result/`, using existing edit metadata instead of a new module.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
