@@ -17,7 +17,11 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
             "tool_schema_count": 2,
         },
     )
-    store.append(event_type="ModelResponseReceived", thread_id="th-1", payload={"response_id": "response-1"})
+    store.append(
+        event_type="ModelResponseReceived",
+        thread_id="th-1",
+        payload={"response_id": "response-1", "request_id": "model-request-0001"},
+    )
     store.append(event_type="PolicyEvaluated", thread_id="th-1", payload={"tool_name": "read_file", "decision": "approved"})
     store.append(event_type="ToolExecutionStarted", thread_id="th-1", payload={"tool_name": "read_file"})
     store.append(
@@ -155,6 +159,36 @@ def test_replay_invariants_fail_for_model_request_prepared_bad_identity_type(tmp
 
 def test_replay_invariants_fail_when_model_response_has_no_prepared_request(tmp_path):
     store = JsonlEventStore(tmp_path / "events.jsonl")
+    response = store.append(
+        event_type="ModelResponseReceived",
+        thread_id="th-1",
+        payload={"response_id": "response-1", "request_id": "model-request-0001"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_request_order"
+    assert report.failures[0].event_sequence == response.sequence
+    assert "unknown request_id" in report.failures[0].message
+
+
+def test_replay_invariants_fail_when_model_response_missing_request_id(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
     response = store.append(event_type="ModelResponseReceived", thread_id="th-1", payload={"response_id": "response-1"})
 
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
@@ -163,7 +197,37 @@ def test_replay_invariants_fail_when_model_response_has_no_prepared_request(tmp_
     assert report.failed_invariant_count == 1
     assert report.failures[0].invariant_id == "model_request_order"
     assert report.failures[0].event_sequence == response.sequence
-    assert "before ModelRequestPrepared" in report.failures[0].message
+    assert "unknown request_id" in report.failures[0].message
+
+
+def test_replay_invariants_fail_when_model_response_references_unprepared_request(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
+    response = store.append(
+        event_type="ModelResponseReceived",
+        thread_id="th-1",
+        payload={"response_id": "response-1", "request_id": "model-request-9999"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "model_request_order"
+    assert report.failures[0].event_sequence == response.sequence
+    assert "unknown request_id" in report.failures[0].message
 
 
 def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):

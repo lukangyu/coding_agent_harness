@@ -96,22 +96,25 @@ def _check_tool_event_payload(events: list[EventEnvelope]) -> list[ReplayInvaria
 
 def _check_model_request_order(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
     failures: list[ReplayInvariantFailure] = []
-    pending_by_thread: dict[str | None, int] = {}
+    prepared_by_thread: dict[str | None, set[str]] = {}
     for event in events:
         if event.event_type == "ModelRequestPrepared":
-            pending_by_thread[event.thread_id] = pending_by_thread.get(event.thread_id, 0) + 1
+            request_id = event.payload.get("request_id")
+            if isinstance(request_id, str) and request_id:
+                prepared_by_thread.setdefault(event.thread_id, set()).add(request_id)
         elif event.event_type in {"ModelResponseReceived", "ModelErrorReceived"}:
-            pending = pending_by_thread.get(event.thread_id, 0)
-            if pending <= 0:
+            request_id = event.payload.get("request_id")
+            prepared = prepared_by_thread.get(event.thread_id, set())
+            if not isinstance(request_id, str) or not request_id or request_id not in prepared:
                 failures.append(
                     ReplayInvariantFailure(
                         invariant_id="model_request_order",
                         event_sequence=event.sequence,
-                        message=f"{event.event_type} before ModelRequestPrepared in thread {event.thread_id}",
+                        message=f"{event.event_type} references unknown request_id in thread {event.thread_id}",
                     )
                 )
             else:
-                pending_by_thread[event.thread_id] = pending - 1
+                prepared.remove(request_id)
     return failures
 
 

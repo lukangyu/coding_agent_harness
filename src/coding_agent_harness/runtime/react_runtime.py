@@ -656,7 +656,7 @@ class ReActRuntime:
                         events=list(self.events.replay()),
                     )
                 )
-            self._event("ModelResponseReceived", {"response_id": response.response_id})
+            self._event("ModelResponseReceived", {"response_id": response.response_id, "request_id": request_id})
             self._model_span(request_id, response.usage, response.cache)
             try:
                 parse_result = self.parser.parse_result(response.content)

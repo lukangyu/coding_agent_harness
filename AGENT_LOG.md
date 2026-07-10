@@ -158,6 +158,9 @@
 - Added design draft for provider/model identity in replay-safe `ModelRequestPrepared` events.
 - Implemented prepared-request identity payload fields and replay invariant validation without expanding events to prompt content or tool schemas.
 - Verification after prepared-request identity work: `make test` passed with 158 tests.
+- Added design draft for correlating successful model responses to prepared requests.
+- Implemented `ModelResponseReceived.request_id` and replay request-id matching for model responses and errors.
+- Verification after model response request correlation work: `make test` passed with 160 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

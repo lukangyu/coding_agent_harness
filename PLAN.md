@@ -1350,6 +1350,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add deterministic replay invariant reports for tool lifecycle order and budget event payloads.
 - [x] Add replay invariant checks for slim tool lifecycle event payloads.
 - [x] Add replay invariant checks for model request/response ordering.
+- [x] Correlate model responses and errors to prepared model requests by request id during replay.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
 - [x] Connect runtime model calls to `ContextWindowProjection` and provider-neutral `ModelRequest` with visible tool schemas.

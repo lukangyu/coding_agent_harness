@@ -373,6 +373,7 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     event_types = [event.event_type for event in result.events]
     assert event_types.index("ModelRequestPrepared") < event_types.index("ModelResponseReceived")
     prepared_event = next(event for event in result.events if event.event_type == "ModelRequestPrepared")
+    response_event = next(event for event in result.events if event.event_type == "ModelResponseReceived")
     assert prepared_event.payload["request_id"] == "model-request-0001"
     assert prepared_event.payload["provider_id"] == request["provider_id"] == "mock"
     assert prepared_event.payload["model_id"] == request["model_id"] == "scripted-prepared"
@@ -382,6 +383,7 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert prepared_event.payload["tool_schema_count"] == 2
     assert "messages" not in prepared_event.payload
     assert "tool_schemas" not in prepared_event.payload
+    assert response_event.payload["request_id"] == prepared_event.payload["request_id"]
 
 
 def test_runtime_passes_safe_context_block_metadata_to_model_messages(tmp_path):
