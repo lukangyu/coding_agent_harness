@@ -210,6 +210,18 @@ new_run_id
 correlation_refs
 ```
 
+### ThreadPaused
+
+Recommended payload:
+
+```text
+thread_id
+pause_reason
+waiting_on
+blocked_tool_call_id
+run_id
+```
+
 ### ThreadArchived
 
 Recommended payload:
@@ -218,6 +230,40 @@ Recommended payload:
 thread_id
 reason
 archived_by
+```
+
+### ThreadCancelled
+
+Recommended payload:
+
+```text
+thread_id
+reason
+cancelled_by
+run_id
+```
+
+### ThreadCompleted
+
+Recommended payload:
+
+```text
+thread_id
+summary
+summary_ref
+run_id
+```
+
+### ThreadFailed
+
+Recommended payload:
+
+```text
+thread_id
+error_type
+message
+recoverable
+run_id
 ```
 
 ### WorkerThreadSpawned

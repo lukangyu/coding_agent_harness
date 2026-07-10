@@ -295,10 +295,10 @@ ApprovalRequired
  -> run pauses
  -> user approval arrives through ingress/
  -> same thread resumes
- -> runtime may create a new run id for the resumed execution
+ -> runtime creates a new run id for the resumed execution
 ```
 
-Whether approval resumes the same `run_id` or creates a new run remains open for `runtime/` and `ingress/`. The safer MVP design is to create a new run id while preserving the blocked tool call correlation.
+Approval resume creates a new run id while preserving the blocked tool call correlation.
 
 ## User Input And Waiting State
 
@@ -487,7 +487,6 @@ The MVP may defer:
 These details require later module discussions:
 
 - exact CLI commands for session/thread management
-- whether resumed approval creates a new run id
 - exact approval expiration storage
 - worker thread budget model
 - worker thread return contract schema

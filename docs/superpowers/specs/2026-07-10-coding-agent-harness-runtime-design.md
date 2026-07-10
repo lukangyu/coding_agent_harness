@@ -442,7 +442,7 @@ Multi-tool decisions can be designed later once single-tool turn semantics are s
 These details require later module discussions:
 
 - exact run resume semantics after approval
-- whether approval resumes same `run_id` or creates a new run
+- exact correlation fields for approval resume with a new `run_id`
 - decision repair retry limits
 - whether model output can request multiple tool calls later
 - exact loop detection strategy
