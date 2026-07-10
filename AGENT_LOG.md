@@ -104,6 +104,9 @@
 - Added design draft for invalid decision observations at the decision/runtime boundary.
 - Implemented runtime handling for `InvalidDecision` as failed `decision` observations with `InvalidDecisionReceived` events and context feedback.
 - Verification after invalid decision observation work: `make test` passed with 131 tests.
+- Added design draft for deterministic `tool_result/` redaction.
+- Implemented bearer-token, environment-secret, and API-key redaction before observation truncation and artifact storage.
+- Verification after tool-result redaction work: `make test` passed with 133 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

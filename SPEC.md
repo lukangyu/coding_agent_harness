@@ -240,6 +240,7 @@ Transforms raw tool output into model-safe observations:
 `run_command` observations include deterministic classification metadata and a compact header for command, test, lint, typecheck, and build feedback.
 Timeout command results are classified as `timeout` by the same `tool_result/` path.
 Edit observations for `write_file`, `apply_patch`, and `rollback_to_checkpoint` include compact changed/restored path summaries and checkpoint metadata when available.
+Secret-like output is redacted before truncation and artifact storage so model-visible observations and stored artifacts do not retain obvious bearer tokens, environment secrets, or API keys.
 
 ### workspace/
 

@@ -56,7 +56,7 @@ When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceede
 
 Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle or budget events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
 
-Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
+Tool results are redacted before entering model-visible context. Large redacted results are truncated and stored as file-backed artifacts referenced by `ArtifactRef`.
 
 Malformed model decisions become failed `decision` observations and `InvalidDecisionReceived` events, allowing the next turn to recover within the normal turn budget.
 

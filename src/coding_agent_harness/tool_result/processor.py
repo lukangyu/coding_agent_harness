@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.core.contracts import Observation
 from coding_agent_harness.execution.handlers import RawToolResult
@@ -42,25 +44,30 @@ class ToolResultProcessor:
         return observation
 
     def process_stdout(self, tool_name: str, stdout: str, ok: bool = True) -> Observation:
-        truncated = len(stdout) > self.max_chars
+        redacted_stdout, redaction_metadata = self._redact(stdout)
+        truncated = len(redacted_stdout) > self.max_chars
         artifact_refs = []
         if truncated and self.artifact_store is not None:
             self._artifact_counter += 1
+            artifact_metadata = {"tool_name": tool_name, "original_chars": len(stdout)}
+            artifact_metadata.update(redaction_metadata)
             artifact_refs.append(
                 self.artifact_store.write_text(
                     artifact_id=f"tool-output-{self._artifact_counter:04d}",
                     kind="tool_output",
-                    content=stdout,
-                    metadata={"tool_name": tool_name, "original_chars": len(stdout)},
+                    content=redacted_stdout,
+                    metadata=artifact_metadata,
                 )
             )
-        return Observation(
+        observation = Observation(
             tool_name=tool_name,
-            content=stdout[: self.max_chars],
+            content=redacted_stdout[: self.max_chars],
             ok=ok,
             truncated=truncated,
             artifact_refs=artifact_refs,
         )
+        observation.metadata.update(redaction_metadata)
+        return observation
 
     def _classify_command_result(self, result: RawToolResult, content: str) -> str:
         lower_content = content.lower()
@@ -117,3 +124,38 @@ class ToolResultProcessor:
     def _count_summary(self, verb: str, count: int) -> str:
         noun = "file" if count == 1 else "files"
         return f"{verb} {count} {noun}"
+
+    def _redact(self, content: str) -> tuple[str, dict]:
+        redaction_counts: dict[str, int] = {}
+
+        def apply(pattern: str, replacement: str, kind: str, value: str) -> str:
+            updated, count = re.subn(pattern, replacement, value)
+            if count:
+                redaction_counts[kind] = redaction_counts.get(kind, 0) + count
+            return updated
+
+        redacted = content
+        redacted = apply(
+            r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+",
+            "Bearer [REDACTED:bearer_token]",
+            "bearer_token",
+            redacted,
+        )
+        redacted = apply(
+            r"\b([A-Za-z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD)[A-Za-z0-9_]*)=([^\s]+)",
+            r"\1=[REDACTED:environment_secret]",
+            "environment_secret",
+            redacted,
+        )
+        redacted = apply(
+            r"\bsk-[A-Za-z0-9_-]{8,}",
+            "[REDACTED:api_key]",
+            "api_key",
+            redacted,
+        )
+        if not redaction_counts:
+            return redacted, {}
+        return redacted, {
+            "redaction_count": sum(redaction_counts.values()),
+            "redaction_kinds": sorted(redaction_counts),
+        }

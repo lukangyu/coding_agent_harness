@@ -51,6 +51,43 @@ def test_tool_result_stores_full_large_output_as_artifact(tmp_path):
     assert (tmp_path / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == output
 
 
+def test_tool_result_redacts_secret_like_output_before_observation():
+    output = "\n".join(
+        [
+            "Authorization: Bearer abc.def.secret",
+            "OPENAI_API_KEY=sk-secret12345",
+            "standalone sk-standalonesecret",
+        ]
+    )
+
+    observation = ToolResultProcessor().process_stdout("run_command", output)
+
+    assert "abc.def.secret" not in observation.content
+    assert "sk-secret12345" not in observation.content
+    assert "sk-standalonesecret" not in observation.content
+    assert "Authorization: Bearer [REDACTED:bearer_token]" in observation.content
+    assert "OPENAI_API_KEY=[REDACTED:environment_secret]" in observation.content
+    assert "standalone [REDACTED:api_key]" in observation.content
+    assert observation.metadata["redaction_count"] == 3
+    assert observation.metadata["redaction_kinds"] == ["api_key", "bearer_token", "environment_secret"]
+
+
+def test_tool_result_redacts_artifact_content_before_storage(tmp_path):
+    artifact_store = FileArtifactStore(tmp_path / "artifacts")
+    output = "GITHUB_TOKEN=ghp_secretvalue\n" + ("x" * 50)
+
+    observation = ToolResultProcessor(max_chars=10, artifact_store=artifact_store).process_stdout("run_command", output)
+
+    assert observation.truncated is True
+    assert "ghp_secretvalue" not in observation.content
+    artifact_ref = observation.artifact_refs[0]
+    artifact_content = (tmp_path / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8")
+    assert "ghp_secretvalue" not in artifact_content
+    assert "GITHUB_TOKEN=[REDACTED:environment_secret]" in artifact_content
+    assert artifact_ref.metadata["redaction_count"] == 1
+    assert artifact_ref.metadata["redaction_kinds"] == ["environment_secret"]
+
+
 def test_file_artifact_store_reads_and_lists_artifacts(tmp_path):
     artifact_store = FileArtifactStore(tmp_path / "artifacts")
     artifact_store.write_text(
