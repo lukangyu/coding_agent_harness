@@ -56,6 +56,7 @@ The projection records terminal states including `finished`, `cancelled`, `budge
 
 Before each model call, runtime projects the append-only context ledger into model request messages and includes only the visible tool schemas in the provider-neutral request.
 The event log records a slim `ModelRequestPrepared` diagnostic event with cache and count fields, not prompt text.
+Tool observations appended to the context ledger preserve structured metadata such as classifications, edit summaries, success state, truncation state, and artifact reference summaries.
 
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 

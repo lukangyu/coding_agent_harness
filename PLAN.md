@@ -1375,6 +1375,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `update_plan` as a control tool backed by append-only plan observations.
 - [x] Classify `run_command` observations in `tool_result/` for test/lint/typecheck/build feedback.
 - [x] Add compact edit observations for write, patch, and rollback results in `tool_result/`.
+- [x] Preserve tool observation metadata when appending tool results to the context ledger.
 - [x] Convert `run_command` timeouts into classified `RawToolResult` observations.
 - [x] Extend tool argument validation for array, integer, boolean, object, and number schema types.
 - [x] Add shallow enum validation for tool argument schemas, starting with `run_command.purpose`.

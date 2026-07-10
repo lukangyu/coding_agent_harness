@@ -639,6 +639,9 @@ def test_runtime_classifies_failed_test_command_observation(tmp_path):
     assert observation.metadata["classification"] == "test_failed"
     assert observation.content.startswith("classification: test_failed")
     assert any(block.source == "tool_result" and "classification: test_failed" in block.content for block in runtime.ledger.list())
+    ledger_block = next(block for block in runtime.ledger.list() if block.source == "tool_result" and "classification: test_failed" in block.content)
+    assert ledger_block.metadata["classification"] == "test_failed"
+    assert ledger_block.metadata["ok"] is False
 
 
 def test_runtime_apply_patch_observation_includes_edit_summary(tmp_path):
@@ -663,6 +666,10 @@ def test_runtime_apply_patch_observation_includes_edit_summary(tmp_path):
     assert observation.metadata["changed_paths"] == ["app.py"]
     assert observation.metadata["checkpoint_id"].startswith("checkpoint-")
     assert observation.content.startswith("edit_summary: changed 1 file")
+    ledger_block = next(block for block in runtime.ledger.list() if block.source == "tool_result" and "edit_summary: changed 1 file" in block.content)
+    assert ledger_block.metadata["edit_summary"] == "changed 1 file"
+    assert ledger_block.metadata["changed_paths"] == ["app.py"]
+    assert ledger_block.metadata["ok"] is True
 
 
 def test_runtime_classifies_timed_out_command_observation(tmp_path):

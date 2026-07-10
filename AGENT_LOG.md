@@ -143,6 +143,9 @@
 - Added design draft for slim tool lifecycle event payload replay invariants.
 - Implemented `tool_event_payload` checks rejecting tool args, commands, content, stdout, and stderr in tool lifecycle events.
 - Verification after tool event payload invariant work: `make test` passed with 153 tests.
+- Added design draft for preserving tool observation metadata in append-only context.
+- Implemented runtime helper for appending tool observations with metadata, success state, truncation state, and artifact reference summaries.
+- Verification after tool observation ledger metadata work: `make test` passed with 153 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

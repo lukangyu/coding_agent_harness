@@ -514,7 +514,7 @@ class ReActRuntime:
         tool_result = self.tool_execution.resume_approval(submission.approval_id, run_id=run_id)
         observations = [tool_result.observation] if tool_result.observation is not None else []
         if tool_result.observation is not None:
-            self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
+            self._append_tool_observation(tool_result.observation)
         status = "finished" if tool_result.status == "finished" else "resumed"
         return self._finish_result(RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay())))
 
@@ -729,7 +729,7 @@ class ReActRuntime:
 
             if tool_result.observation is not None:
                 observations.append(tool_result.observation)
-                self.ledger.append(source="tool_result", block_type="observation", content=tool_result.observation.content)
+                self._append_tool_observation(tool_result.observation)
         else:
             status = "budget_exceeded"
             self._event(
@@ -746,6 +746,23 @@ class ReActRuntime:
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
         return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+
+    def _append_tool_observation(self, observation: Observation) -> None:
+        metadata = {
+            **observation.metadata,
+            "ok": observation.ok,
+            "truncated": observation.truncated,
+        }
+        if observation.artifact_refs:
+            metadata["artifact_refs"] = [
+                {
+                    "artifact_id": ref.artifact_id,
+                    "kind": ref.kind,
+                    "content_hash": ref.content_hash,
+                }
+                for ref in observation.artifact_refs
+            ]
+        self.ledger.append(source="tool_result", block_type="observation", content=observation.content, metadata=metadata)
 
     def _model_span(self, request_id: str, usage: dict[str, Any] | str, cache: dict[str, Any] | str) -> None:
         self.telemetry.append(

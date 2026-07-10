@@ -111,6 +111,8 @@ When runtime receives `CancelRequested` for the active thread, it emits `CancelR
 
 Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content or full tool schemas.
 
+When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
+
 ### events/
 
 Provides `EventEnvelope`, JSONL event storage, and replay stream support.
