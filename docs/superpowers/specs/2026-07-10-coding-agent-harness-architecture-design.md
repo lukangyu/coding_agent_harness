@@ -101,18 +101,17 @@ Examples:
 
 ```text
 read_file            -> workspace
-search_text          -> workspace
+rg_search            -> workspace
 git_status           -> workspace
 apply_patch          -> edit
 write_file           -> edit
-rollback             -> edit
+rollback_to_checkpoint -> edit
 run_command          -> execution
-run_tests            -> execution
 ask_user             -> control
 finish               -> control
 update_plan          -> control
 write_memory         -> memory
-read_memory          -> memory
+search_memory        -> memory
 spawn_worker_thread  -> thread
 merge_thread_result  -> thread
 submit_goal          -> goal
@@ -382,16 +381,16 @@ The system exposes tools through `ToolRegistry`. Internally, tool handlers deleg
 ```text
 ToolRegistry
   read_file      -> workspace service
-  search_text    -> workspace service
+  rg_search      -> workspace service
   git_status     -> workspace service
   apply_patch    -> edit service
   write_file     -> edit service
-  rollback       -> edit service
+  rollback_to_checkpoint -> edit service
   run_command    -> execution service
-  run_tests      -> execution service
   finish         -> control handler
   write_memory   -> memory service
-  spawn_worker   -> thread service
+  search_memory  -> memory service
+  spawn_worker_thread -> thread service
 ```
 
 This keeps runtime, governance, events, and tests centered on one capability model.
