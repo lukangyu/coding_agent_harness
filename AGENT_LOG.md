@@ -7,3 +7,19 @@
 - Used TDD for each implementation task.
 - Implemented scaffold, core contracts, event store, config/ingress, session/thread, tool registry, governance, execution, context, mock model, memory/goal, runtime, deterministic demos, and CLI/replay scaffolding.
 - Verification after Task 13: `make test` passed with 30 tests.
+- Verification after Task 14: `make test` passed with 32 tests.
+- Final implementation commits on `codex/implement-harness-mvp`:
+  - `c3666a5` scaffold package and test entry point
+  - `1534710` core contracts
+  - `a8a8cd5` event store
+  - `447109e` config and ingress
+  - `a05e93d` session and thread stores
+  - `f2eec11` tool registry
+  - `c4a4d34` governance policy
+  - `8b9b48c` execution and observations
+  - `bd38c1c` context and prompt registry
+  - `f47e703` mock model and decision parser
+  - `05124cc` memory and goal governor
+  - `ec6f5e1` sequential ReAct runtime
+  - `5be5db2` deterministic mechanism demos
+  - `75df522` CLI, replay, telemetry, and final docs

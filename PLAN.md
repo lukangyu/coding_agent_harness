@@ -1,6 +1,6 @@
 # Coding Agent Harness Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Build a self-coded, deterministic Coding Agent Harness MVP that satisfies `SPEC.md` and the AI4SE project requirements.
 
@@ -96,7 +96,7 @@ Dockerfile
 - Import package: `coding_agent_harness`
 - CI job name must be `unit-test`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/unit/test_scaffold.py
@@ -108,7 +108,7 @@ def test_package_exports_version():
     assert coding_agent_harness.__version__
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run:
 
@@ -118,7 +118,7 @@ pytest tests/unit/test_scaffold.py -v
 
 Expected: FAIL with `ModuleNotFoundError` or missing `__version__`.
 
-- [ ] **Step 3: Implement scaffold**
+- [x] **Step 3: Implement scaffold**
 
 Create:
 
@@ -147,7 +147,7 @@ unit-test:
     - make test
 ```
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -157,7 +157,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add pyproject.toml Makefile .gitlab-ci.yml src/coding_agent_harness/__init__.py tests/unit/test_scaffold.py
@@ -185,7 +185,7 @@ Parallel: no, this establishes the package.
 - Contracts must be JSON-serializable through `to_dict()`.
 - Include `Tool`, `ToolRisk`, `ToolCall`, `PolicyDecision`, `ApprovedToolCall`, `Observation`, `ArtifactRef`, `ConfigSnapshot`, and basic id provider.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_core_contracts.py
@@ -215,7 +215,7 @@ def test_tool_call_serializes_to_plain_dict():
     assert tool.to_schema_view()["name"] == "read_file"
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -225,11 +225,11 @@ pytest tests/unit/test_core_contracts.py -v
 
 Expected: FAIL because modules are missing.
 
-- [ ] **Step 3: Implement minimal contracts**
+- [x] **Step 3: Implement minimal contracts**
 
 Implement focused dataclasses with explicit defaults, `to_dict()`, and schema-view helpers.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -240,7 +240,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/ids.py src/coding_agent_harness/errors.py src/coding_agent_harness/core/contracts.py tests/unit/test_core_contracts.py
@@ -266,7 +266,7 @@ Parallel: no.
 - Sequence is per thread stream.
 - JSONL append order is deterministic.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_event_store.py
@@ -291,7 +291,7 @@ def test_replay_does_not_execute_handlers(tmp_path):
     assert events[0].event_type == "ToolExecutionStarted"
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -301,11 +301,11 @@ pytest tests/unit/test_event_store.py -v
 
 Expected: FAIL because `events.store` is missing.
 
-- [ ] **Step 3: Implement JSONL store**
+- [x] **Step 3: Implement JSONL store**
 
 Implement append, list, and replay by reading/writing JSON lines. Do not import execution modules.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -316,7 +316,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/events/store.py tests/unit/test_event_store.py
@@ -344,7 +344,7 @@ Parallel: after Task 2, can run independently from Task 4.
 - `RunRequested.goal_mode_enabled` is required.
 - Config values are explicit inputs, not globals.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_config_ingress.py
@@ -381,7 +381,7 @@ def test_empty_user_message_is_rejected():
         UserMessageSubmitted.normalize({"request_id": "req-1", "content": "   "})
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -391,11 +391,11 @@ pytest tests/unit/test_config_ingress.py -v
 
 Expected: FAIL because modules are missing.
 
-- [ ] **Step 3: Implement loader and request normalization**
+- [x] **Step 3: Implement loader and request normalization**
 
 Implement defaults, TOML loading with `tomllib`, project-rule hashing, explicit override merging, and request validators.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -406,7 +406,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/config/loader.py src/coding_agent_harness/ingress/requests.py tests/unit/test_config_ingress.py
@@ -433,7 +433,7 @@ Parallel: after Task 2, can run independently from Task 3.
 - Worker threads are normal threads under the same session with `parent_thread_id`.
 - Approval resume creates a new `run_id` in the same thread.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_session_thread.py
@@ -466,7 +466,7 @@ def test_worker_thread_uses_same_session():
     assert worker.thread_kind == "worker"
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -476,11 +476,11 @@ pytest tests/unit/test_session_thread.py -v
 
 Expected: FAIL because stores are missing.
 
-- [ ] **Step 3: Implement stores**
+- [x] **Step 3: Implement stores**
 
 Implement records, create/get/list/status transitions, active thread updates, and worker thread creation.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -491,7 +491,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/session/store.py src/coding_agent_harness/thread/store.py tests/unit/test_session_thread.py
@@ -518,7 +518,7 @@ Parallel: after Task 2, can run independently from Tasks 3 and 4.
 - `VisibleToolMenu` is a projection, not a second registry.
 - MVP tools include workspace, edit, execution, control, memory, thread, artifact, and goal kinds.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_tool_registry.py
@@ -545,7 +545,7 @@ def test_unknown_tool_is_resolution_error():
         registry.resolve(ToolCall(tool_call_id="tc-1", tool_name="invented_tool", args={}))
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -555,11 +555,11 @@ pytest tests/unit/test_tool_registry.py -v
 
 Expected: FAIL because registry is missing.
 
-- [ ] **Step 3: Implement registry and built-ins**
+- [x] **Step 3: Implement registry and built-ins**
 
 Implement deterministic registration, resolution, schema hash, and profile visibility defaults.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -570,7 +570,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/capabilities/registry.py src/coding_agent_harness/agent/profile.py tests/unit/test_tool_registry.py
@@ -596,7 +596,7 @@ Parallel: after Task 2, can run independently from storage tasks.
 - Execution must accept only `ApprovedToolCall`.
 - Dangerous shell commands are denied or require approval before execution.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_governance_policy.py
@@ -629,7 +629,7 @@ def test_dangerous_command_requires_approval():
     assert "dangerous" in decision.reason
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -639,11 +639,11 @@ pytest tests/unit/test_governance_policy.py -v
 
 Expected: FAIL because policy is missing.
 
-- [ ] **Step 3: Implement policy**
+- [x] **Step 3: Implement policy**
 
 Implement hidden-tool denial, path checks, command risk classification, approval-required decisions, and approved-call creation.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -654,7 +654,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/governance/policy.py tests/unit/test_governance_policy.py
@@ -683,7 +683,7 @@ Parallel: no, depends on tools.
 - Handlers enforce workspace root.
 - Large output is artifact-backed and truncated in observations.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_execution_tool_result.py
@@ -717,7 +717,7 @@ def test_tool_result_truncates_observation():
     assert observation.truncated is True
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -727,11 +727,11 @@ pytest tests/unit/test_execution_tool_result.py -v
 
 Expected: FAIL because handlers and processor are missing.
 
-- [ ] **Step 3: Implement execution modules**
+- [x] **Step 3: Implement execution modules**
 
 Implement workspace path resolution, read/write/search/run command/apply patch handlers, raw result contract, redaction/truncation/classification, and file-backed artifacts.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -742,7 +742,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/execution/dispatcher.py src/coding_agent_harness/execution/handlers.py src/coding_agent_harness/tool_result/processor.py src/coding_agent_harness/artifact/store.py tests/unit/test_execution_tool_result.py
@@ -773,7 +773,7 @@ Parallel: no.
 - Project rules appear near the stable prefix.
 - Tool schemas enter only through `ContextWindow.tool_schemas`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_context_projection.py
@@ -803,7 +803,7 @@ def test_projection_is_deterministic_with_tool_schemas():
     assert first.tool_schemas == [{"name": "read_file"}]
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -813,11 +813,11 @@ pytest tests/unit/test_context_projection.py -v
 
 Expected: FAIL because context modules are missing.
 
-- [ ] **Step 3: Implement context and prompt modules**
+- [x] **Step 3: Implement context and prompt modules**
 
 Implement ledger, approximate token estimator `ceil(character_count / 4)`, projection order, cache prefix hash, YAML-frontmatter prompt loader, and built-in profile templates.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -828,7 +828,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/context src/coding_agent_harness/prompts src/coding_agent_harness/agent/profile.py prompts tests/unit/test_context_projection.py
@@ -856,7 +856,7 @@ Parallel: after dependencies, can run before runtime.
 - MVP decision output is exactly one `ToolCall`.
 - Invalid decision becomes a structured observation.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_model_decision.py
@@ -885,7 +885,7 @@ def test_decision_parser_rejects_missing_tool():
         parser.parse({"decision": {"args": {}}})
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -895,11 +895,11 @@ pytest tests/unit/test_model_decision.py -v
 
 Expected: FAIL because modules are missing.
 
-- [ ] **Step 3: Implement provider and parser**
+- [x] **Step 3: Implement provider and parser**
 
 Implement `ModelRequest`, `ModelResponse`, mock script stepping, usage/cache unknown values, JSON decision validation, and bounded repair hook interface.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -910,7 +910,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/model src/coding_agent_harness/decision tests/unit/test_model_decision.py
@@ -937,7 +937,7 @@ Parallel: after Task 2, can run independently before runtime.
 - Goal mode runs only when explicit.
 - Goal continuation produces feedback; ordinary finish does not.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/unit/test_memory_goal.py
@@ -963,7 +963,7 @@ def test_goal_governor_only_continues_when_enabled():
     assert governor.should_continue(goal_spec=spec, last_observation="tests failed") is True
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -973,11 +973,11 @@ pytest tests/unit/test_memory_goal.py -v
 
 Expected: FAIL because memory and goal modules are missing.
 
-- [ ] **Step 3: Implement memory and goal**
+- [x] **Step 3: Implement memory and goal**
 
 Implement write/search, session summary placeholder interface, `GoalSpec`, `GoalGovernor`, and explicit opt-in checks.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -988,7 +988,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/memory/store.py src/coding_agent_harness/goal/governor.py tests/unit/test_memory_goal.py
@@ -1014,7 +1014,7 @@ Parallel: after Task 2, can run independently before runtime.
 - Runtime produces events for model, decision, policy, execution, observation, and finish.
 - MVP supports one tool call per turn.
 
-- [ ] **Step 1: Write failing integration tests**
+- [x] **Step 1: Write failing integration tests**
 
 ```python
 # tests/integration/test_react_runtime.py
@@ -1049,7 +1049,7 @@ def test_runtime_turn_executes_read_file_then_finish(tmp_path):
     assert any(obs.tool_name == "read_file" for obs in result.observations)
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -1059,11 +1059,11 @@ pytest tests/integration/test_react_runtime.py -v
 
 Expected: FAIL because runtime is missing.
 
-- [ ] **Step 3: Implement runtime integration**
+- [x] **Step 3: Implement runtime integration**
 
 Wire the already-tested modules. Keep orchestration sequential. Record events and context blocks around each turn.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -1074,7 +1074,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/runtime/react_runtime.py tests/integration/test_react_runtime.py
@@ -1101,7 +1101,7 @@ Parallel: no.
 - Demo 2: injected failure changes the next mock-model action.
 - Demo 3: governance-depth behavior such as hidden-tool denial or approval pause/resume.
 
-- [ ] **Step 1: Write failing demo tests**
+- [x] **Step 1: Write failing demo tests**
 
 ```python
 # tests/integration/test_required_demos.py
@@ -1149,7 +1149,7 @@ def test_demo_hidden_tool_denial(tmp_path):
     assert any(event.event_type == "PolicyDenied" for event in result.events)
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -1159,11 +1159,11 @@ pytest tests/integration/test_required_demos.py -v
 
 Expected: FAIL until runtime emits the required event/result details.
 
-- [ ] **Step 3: Implement missing demo behavior**
+- [x] **Step 3: Implement missing demo behavior**
 
 Add policy events, blocked/finish result semantics, command failure observations, and golden trace fixture output.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -1174,7 +1174,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/integration/test_required_demos.py tests/golden_traces src/coding_agent_harness
@@ -1208,7 +1208,7 @@ Parallel: no.
 - README documents installation, running, credential setup, known limits, and security boundaries.
 - Dockerfile is the distribution asset.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 ```python
 # tests/integration/test_cli_replay.py
@@ -1246,7 +1246,7 @@ def test_replay_command_reads_events_without_execution(tmp_path):
     assert "ToolExecutionStarted" in result.stdout
 ```
 
-- [ ] **Step 2: Run the tests to verify failure**
+- [x] **Step 2: Run the tests to verify failure**
 
 Run:
 
@@ -1256,11 +1256,11 @@ pytest tests/integration/test_cli_replay.py -v
 
 Expected: FAIL because CLI/replay modules are missing.
 
-- [ ] **Step 3: Implement CLI, replay, telemetry, docs**
+- [x] **Step 3: Implement CLI, replay, telemetry, docs**
 
 Implement argparse CLI, replay reader, telemetry JSONL store, README, process log, reflection scaffold, and Dockerfile.
 
-- [ ] **Step 4: Run verification**
+- [x] **Step 4: Run verification**
 
 Run:
 
@@ -1271,7 +1271,7 @@ make test
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/coding_agent_harness/cli.py src/coding_agent_harness/eval/replay.py src/coding_agent_harness/telemetry/store.py tests/integration/test_cli_replay.py README.md SPEC_PROCESS.md AGENT_LOG.md REFLECTION.md Dockerfile
