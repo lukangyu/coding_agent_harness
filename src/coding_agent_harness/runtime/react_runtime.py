@@ -304,6 +304,9 @@ class ToolExecutionCoordinator:
             expected_type = schema.get("type")
             if expected_type is not None and not self._matches_schema_type(args[field_name], str(expected_type)):
                 return f"tool argument {field_name} must be {expected_type}"
+            allowed_values = schema.get("enum")
+            if isinstance(allowed_values, list) and args[field_name] not in allowed_values:
+                return f"tool argument {field_name} must be one of: {', '.join(str(value) for value in allowed_values)}"
         return None
 
     def _matches_schema_type(self, value: Any, expected_type: str) -> bool:

@@ -136,7 +136,7 @@ def built_in_tools() -> list[Tool]:
             shell_access=True,
             input_schema={
                 "type": "object",
-                "properties": {"cmd": {"type": "string"}, "purpose": {"type": "string"}},
+                "properties": {"cmd": {"type": "string"}, "purpose": {"type": "string", "enum": ["test", "lint", "typecheck", "build"]}},
                 "required": ["cmd"],
                 "additionalProperties": True,
             },

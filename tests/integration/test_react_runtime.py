@@ -384,3 +384,19 @@ def test_runtime_rejects_update_plan_wrong_array_type_before_execution(tmp_path)
     observation = next(obs for obs in result.observations if obs.tool_name == "update_plan")
     assert observation.ok is False
     assert observation.content == "tool argument items must be array"
+
+
+def test_runtime_rejects_run_command_invalid_purpose_enum(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "run_command", "args": {"cmd": "echo hi", "purpose": "tests"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "validated"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("run tests")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "run_command")
+    assert observation.ok is False
+    assert observation.content == "tool argument purpose must be one of: test, lint, typecheck, build"

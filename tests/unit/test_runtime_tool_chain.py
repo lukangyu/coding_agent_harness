@@ -219,6 +219,50 @@ def test_tool_execution_coordinator_validates_boolean_args_before_policy(tmp_pat
     ]
 
 
+def test_tool_execution_coordinator_validates_enum_args_before_policy(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"run_command"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-enum", tool_name="run_command", args={"cmd": "echo hi", "purpose": "tests"}))
+
+    assert result.status == "validation_failed"
+    assert result.observation is not None
+    assert result.observation.content == "tool argument purpose must be one of: test, lint, typecheck, build"
+    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+        "ToolCallResolved",
+        "ToolValidationFailed",
+    ]
+
+
+def test_tool_execution_coordinator_accepts_valid_enum_args(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=_registry(),
+        policy=ExecutionPolicy(visible_tool_names={"run_command"}),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(ToolCall(tool_call_id="tc-enum-valid", tool_name="run_command", args={"cmd": "echo hi", "purpose": "test"}))
+
+    assert result.status == "executed"
+    assert result.observation is not None
+    assert result.observation.metadata["classification"] == "test_passed"
+
+
 def test_tool_execution_coordinator_turns_unknown_tool_into_observation(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
