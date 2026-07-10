@@ -274,8 +274,9 @@ Secret-like output is redacted before truncation and artifact storage so model-v
 
 ### workspace/
 
-Provides file-tree, search, git status, diff summary, and workspace diagnostics behind tools.
+Provides file-tree, search, git status, diff summary, lightweight symbol indexing, and workspace diagnostics behind tools.
 `workspace_summary` returns a compact model-facing summary: file counts, representative paths, git status, and git diff stat. It is an observation tool, not a replacement for deterministic context projection.
+`list_symbols` uses deterministic local indexing for Python functions, async functions, classes, and methods. Full LSP-backed symbol indexing is deferred.
 
 ### edit/
 
@@ -494,6 +495,7 @@ MVP tools:
 - `write_file`
 - `search_workspace`
 - `workspace_summary`
+- `list_symbols`
 - `git_status`
 - `git_diff`
 - `apply_patch`

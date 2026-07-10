@@ -374,6 +374,35 @@ def test_dispatcher_executes_workspace_summary_tool(tmp_path):
     assert result.metadata["sample_paths"] == ["README.md", "src/main.py"]
 
 
+def test_dispatcher_executes_list_symbols_tool(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "app.py").write_text("class App:\n    def run(self):\n        pass\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+    tool_call = ToolCall(tool_call_id="tc-list-symbols", tool_name="list_symbols", args={"query": "App", "kind": "class"})
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("list_symbols"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-list-symbols",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert "app.py:1 class App" in result.stdout
+    assert result.metadata["symbol_count"] == 1
+    assert result.metadata["kinds"] == ["class"]
+
+
 def test_dispatcher_executes_artifact_tools(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()

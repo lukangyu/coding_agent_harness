@@ -99,6 +99,22 @@ def built_in_tools() -> list[Tool]:
             },
         ),
         _tool(
+            "list_symbols",
+            ToolKind.WORKSPACE,
+            "List workspace code symbols",
+            "workspace.list_symbols",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["function", "class", "method"]},
+                    "path": {"type": "string"},
+                    "max_symbols": {"type": "integer"},
+                },
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
             "apply_patch",
             ToolKind.EDIT,
             "Apply a patch",

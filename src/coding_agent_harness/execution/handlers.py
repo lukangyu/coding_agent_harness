@@ -13,6 +13,7 @@ from coding_agent_harness.execution.sandbox import SandboxPolicy, SandboxViolati
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
+from coding_agent_harness.workspace.symbols import SymbolIndex
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,28 @@ class WorkspaceHandlers:
                 "sample_paths": sample_paths,
                 "git_status": git_status,
                 "git_diff": git_diff,
+            },
+        )
+
+    def list_symbols(self, args: dict[str, Any]) -> RawToolResult:
+        try:
+            records = SymbolIndex(self.workspace_root).list_symbols(
+                query=args.get("query"),
+                kind=args.get("kind"),
+                path=args.get("path"),
+                max_symbols=int(args.get("max_symbols", 200)),
+            )
+        except ValueError as exc:
+            return RawToolResult(tool_name="list_symbols", ok=False, stderr=str(exc))
+        lines = [record.to_line() for record in records]
+        return RawToolResult(
+            tool_name="list_symbols",
+            ok=True,
+            stdout="\n".join(lines),
+            metadata={
+                "symbol_count": len(records),
+                "paths": sorted({record.path for record in records}),
+                "kinds": sorted({record.kind for record in records}),
             },
         )
 

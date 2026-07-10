@@ -677,6 +677,25 @@ def test_runtime_executes_workspace_summary_tool(tmp_path):
     assert "src/main.py" in summary.content
 
 
+def test_runtime_executes_list_symbols_tool(tmp_path):
+    (tmp_path / "app.py").write_text("class App:\n    def run(self):\n        pass\n", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "list_symbols", "args": {"kind": "method"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "indexed"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("find symbols")
+
+    assert result.status == "finished"
+    symbols = next(obs for obs in result.observations if obs.tool_name == "list_symbols")
+    assert "app.py:2 method App.run" in symbols.content
+    assert symbols.metadata["symbol_count"] == 1
+    assert symbols.metadata["kinds"] == ["method"]
+
+
 def test_runtime_executes_update_plan_tool_and_appends_plan_observation(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,

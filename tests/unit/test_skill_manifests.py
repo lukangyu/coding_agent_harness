@@ -15,6 +15,7 @@ def test_built_in_skill_manifests_expose_deterministic_tool_sets():
         "git_diff_summary",
         "git_status",
         "list_files",
+        "list_symbols",
         "read_file",
         "rg_search",
         "workspace_summary",

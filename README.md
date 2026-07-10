@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -84,6 +84,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - Real OpenAI/Anthropic API adapters are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for future adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
+- Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.

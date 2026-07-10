@@ -179,6 +179,9 @@
 - Added design draft for host-process execution sandbox policy.
 - Implemented `SandboxPolicy`/`SandboxViolation` and connected workspace handlers to return sandbox-classified failed tool results for path, command, and timeout violations.
 - Verification after execution sandbox policy work: `make test` passed with 181 tests.
+- Added design draft for a lightweight workspace symbol index.
+- Implemented Python AST `SymbolIndex` and exposed `list_symbols` through the unified tool chain and workspace navigation skill.
+- Verification after workspace symbol index work: `make test` passed with 187 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

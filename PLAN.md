@@ -30,6 +30,7 @@ src/coding_agent_harness/
   execution/dispatcher.py
   execution/handlers.py
   execution/sandbox.py
+  workspace/symbols.py
   tool_result/processor.py
   artifact/store.py
   context/ledger.py
@@ -1343,6 +1344,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Added `ApprovalSubmitted` ingress normalization and same-thread/new-run approval resume.
 - [x] Added workspace service tools: `list_files`, `rg_search`, `git_status`, and `git_diff_summary`.
 - [x] Add `workspace_summary` as a compact model-facing workspace observation tool.
+- [x] Add `list_symbols` backed by a lightweight Python AST symbol index.
 - [x] Added edit tools: `apply_patch`, file-backed checkpoints, `rollback_to_checkpoint`, and conflict reporting.
 - [x] Extend `apply_patch` to accept deterministic unified-diff input in the same tool contract, with atomic preflight, checkpoint metadata, and conflict reporting.
 - [x] Added artifact-backed large tool-result storage.
