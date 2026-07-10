@@ -71,7 +71,7 @@ Use these concepts consistently:
 - `Goal`: optional opt-in supervision mode, not the default for every run.
 - `WorkerThread`: implementation of subagent-style work.
 
-The runtime should have one core ReAct loop. Plan, Review, Research, Coding, and Plan-and-Execute behavior should be expressed through `AgentProfile`, capabilities, prompts, schemas, and policy presets.
+The runtime should have one core ReAct loop. Plan, Review, Research, Coding, and Plan-and-Execute behavior should be expressed through `AgentProfile`, tools, prompts, schemas, and policy presets.
 
 ## Important Module Boundaries
 
@@ -85,8 +85,8 @@ Preserve these boundaries when adding files:
 - `prompts/`: prompt templates, versions, hashes, rendering.
 - `context/`: append-only context ledger, blocks, projection, checkpoints, cache policy.
 - `model/`: model provider abstraction, protocol adapters, routing, streaming, usage metrics.
-- `decision/`: parse, validate, repair, and normalize model decisions into actions.
-- `capabilities/`: action/tool/skill schema registry.
+- `decision/`: parse, validate, repair, and normalize model decisions into `ToolCall` objects.
+- `tools/`: unified `Tool` abstraction, `ToolRegistry`, tool schemas, built-in tools, and skill/tool metadata.
 - `governance/`: visibility policy, execution policy, approvals, hook trust, guardrails.
 - `execution/`: approved command execution, sandbox, processes, checkpoints.
 - `tool_result/`: redact, classify, truncate, summarize, and project raw tool output.
