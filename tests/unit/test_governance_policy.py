@@ -1,7 +1,7 @@
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.core.contracts import ToolCall
-from coding_agent_harness.governance.policy import ExecutionPolicy, VisibilityPolicy
+from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookResult, VisibilityPolicy
 
 
 def test_hidden_tool_is_denied():
@@ -41,3 +41,45 @@ def test_visible_tool_menu_is_projected_from_profile():
     assert "finish" in visible_names
     assert "spawn_worker_thread" not in visible_names
     assert "spawn_worker_thread" in menu.hidden_tool_names
+
+
+def test_hook_chain_can_deny_tool_call():
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    resolved = registry.resolve(ToolCall(tool_call_id="tc-3", tool_name="read_file", args={"path": "README.md"}))
+    hook_chain = HookChain([lambda context: HookResult(hook_id="deny-read", result="deny", reason="blocked by hook")])
+
+    decision = ExecutionPolicy(visible_tool_names={"read_file"}, hook_chain=hook_chain).evaluate(resolved)
+
+    assert decision.decision == "denied"
+    assert decision.reason == "blocked by hook"
+    assert decision.hook_results[0]["hook_id"] == "deny-read"
+
+
+def test_hook_chain_can_require_approval():
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    resolved = registry.resolve(ToolCall(tool_call_id="tc-4", tool_name="read_file", args={"path": "README.md"}))
+    hook_chain = HookChain([lambda context: HookResult(hook_id="approve-read", result="require_approval", reason="needs review")])
+
+    decision = ExecutionPolicy(visible_tool_names={"read_file"}, hook_chain=hook_chain).evaluate(resolved)
+
+    assert decision.decision == "approval_required"
+    assert decision.reason == "needs review"
+
+
+def test_hook_chain_error_fails_closed_for_shell_tool():
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    resolved = registry.resolve(ToolCall(tool_call_id="tc-5", tool_name="run_command", args={"cmd": "echo hi"}))
+
+    def failing_hook(context):
+        raise RuntimeError("hook failed")
+
+    decision = ExecutionPolicy(visible_tool_names={"run_command"}, hook_chain=HookChain([failing_hook])).evaluate(resolved)
+
+    assert decision.decision == "denied"
+    assert "hook failed" in decision.reason

@@ -11,6 +11,7 @@ from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
+from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -29,6 +30,7 @@ class ToolExecutionResult:
     status: str
     observation: Observation | None = None
     final_message: str | None = None
+    approval: ApprovalRecord | None = None
 
 
 class ToolExecutionCoordinator:
@@ -41,6 +43,7 @@ class ToolExecutionCoordinator:
         processor: ToolResultProcessor,
         event_store: JsonlEventStore,
         thread_id: str,
+        approval_store: ApprovalStore | None = None,
     ) -> None:
         self.registry = registry
         self.policy = policy
@@ -48,6 +51,7 @@ class ToolExecutionCoordinator:
         self.processor = processor
         self.event_store = event_store
         self.thread_id = thread_id
+        self.approval_store = approval_store or ApprovalStore()
 
     def run(self, tool_call: ToolCall) -> ToolExecutionResult:
         try:
@@ -73,8 +77,21 @@ class ToolExecutionCoordinator:
             return ToolExecutionResult(status="denied")
 
         if decision.decision == "approval_required":
-            self._event("ApprovalRequired", {"tool_name": tool_call.tool_name, "reason": decision.reason})
-            return ToolExecutionResult(status="approval_required")
+            approval = self.approval_store.request_approval(
+                tool_call_id=tool_call.tool_call_id,
+                tool_name=tool_call.tool_name,
+                reason=decision.reason,
+            )
+            self._event(
+                "ApprovalRequired",
+                {
+                    "approval_id": approval.approval_id,
+                    "tool_call_id": approval.tool_call_id,
+                    "tool_name": tool_call.tool_name,
+                    "reason": decision.reason,
+                },
+            )
+            return ToolExecutionResult(status="approval_required", approval=approval)
 
         approved = ApprovedToolCall(tool_call=tool_call, tool=resolved.tool, policy_decision=decision)
         self._event("ToolExecutionStarted", {"tool_name": tool_call.tool_name})

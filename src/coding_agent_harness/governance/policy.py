@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any
 
 from coding_agent_harness.agent.profile import AgentProfile
@@ -47,10 +48,50 @@ class VisibilityPolicy:
         )
 
 
+@dataclass(frozen=True)
+class HookContext:
+    hook_point: str
+    resolved: ResolvedToolCall
+    decision_so_far: str
+
+
+@dataclass(frozen=True)
+class HookResult:
+    hook_id: str
+    result: str
+    reason: str = ""
+    warnings: list[str] = field(default_factory=list)
+    annotations: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "hook_id": self.hook_id,
+            "result": self.result,
+            "reason": self.reason,
+            "warnings": self.warnings,
+            "annotations": self.annotations,
+        }
+
+
+class HookChain:
+    def __init__(self, hooks: list[Callable[[HookContext], HookResult]] | None = None) -> None:
+        self.hooks = hooks or []
+
+    def run(self, context: HookContext) -> list[HookResult]:
+        results: list[HookResult] = []
+        for index, hook in enumerate(self.hooks):
+            try:
+                results.append(hook(context))
+            except Exception as exc:
+                results.append(HookResult(hook_id=f"hook-{index}", result="error", reason=str(exc)))
+        return results
+
+
 class ExecutionPolicy:
-    def __init__(self, visible_tool_names: set[str], policy_version: str = "1") -> None:
+    def __init__(self, visible_tool_names: set[str], policy_version: str = "1", hook_chain: HookChain | None = None) -> None:
         self.visible_tool_names = visible_tool_names
         self.policy_version = policy_version
+        self.hook_chain = hook_chain or HookChain()
 
     def evaluate(self, resolved: ResolvedToolCall) -> PolicyDecision:
         tool = resolved.tool
@@ -64,15 +105,51 @@ class ExecutionPolicy:
         if tool.risk.requires_approval_by_default:
             return self._decision(call.tool_call_id, "approval_required", "tool requires approval by default")
 
-        return self._decision(call.tool_call_id, "approved", "approved by policy")
+        hook_results = self.hook_chain.run(HookContext(hook_point="before_tool_call", resolved=resolved, decision_so_far="approved"))
+        for hook_result in hook_results:
+            if hook_result.result == "deny":
+                return self._decision(
+                    call.tool_call_id,
+                    "denied",
+                    hook_result.reason,
+                    hook_results=[result.to_dict() for result in hook_results],
+                )
+            if hook_result.result == "require_approval":
+                return self._decision(
+                    call.tool_call_id,
+                    "approval_required",
+                    hook_result.reason,
+                    hook_results=[result.to_dict() for result in hook_results],
+                )
+            if hook_result.result == "error" and (tool.risk.shell_access or tool.risk.risk_level in {"high", "critical"}):
+                return self._decision(
+                    call.tool_call_id,
+                    "denied",
+                    f"hook failed closed: {hook_result.reason}",
+                    hook_results=[result.to_dict() for result in hook_results],
+                )
 
-    def _decision(self, tool_call_id: str, decision: str, reason: str) -> PolicyDecision:
+        return self._decision(
+            call.tool_call_id,
+            "approved",
+            "approved by policy",
+            hook_results=[result.to_dict() for result in hook_results],
+        )
+
+    def _decision(
+        self,
+        tool_call_id: str,
+        decision: str,
+        reason: str,
+        hook_results: list[dict[str, Any]] | None = None,
+    ) -> PolicyDecision:
         return PolicyDecision(
             decision_id=f"policy-{tool_call_id}",
             tool_call_id=tool_call_id,
             decision=decision,
             reason=reason,
             policy_version=self.policy_version,
+            hook_results=hook_results or [],
         )
 
     def _is_dangerous_command(self, cmd: str) -> bool:

@@ -5,6 +5,7 @@ from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
 from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
 
@@ -54,17 +55,22 @@ def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):
         processor=ToolResultProcessor(),
         event_store=events,
         thread_id="th-1",
+        approval_store=ApprovalStore(),
     )
 
     result = coordinator.run(ToolCall(tool_call_id="tc-2", tool_name="run_command", args={"cmd": "rm -rf /"}))
 
     assert result.status == "approval_required"
+    assert result.approval is not None
+    assert result.approval.tool_call_id == "tc-2"
     assert result.observation is None
-    assert [event.event_type for event in events.replay(thread_id="th-1")] == [
+    replayed = list(events.replay(thread_id="th-1"))
+    assert [event.event_type for event in replayed] == [
         "ToolCallResolved",
         "PolicyEvaluated",
         "ApprovalRequired",
     ]
+    assert replayed[-1].payload["approval_id"] == "approval-0001"
 
 
 def test_tool_execution_coordinator_short_circuits_invalid_args_before_policy(tmp_path):
