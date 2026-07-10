@@ -64,7 +64,7 @@ Cancellation is an ingress control request, not an agent-callable tool. A valid 
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
-Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
+Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response and decision diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
 
 Tool results are redacted before entering model-visible context. Large redacted results are truncated and stored as file-backed artifacts referenced by `ArtifactRef`.

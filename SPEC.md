@@ -297,7 +297,7 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 
 ### telemetry/

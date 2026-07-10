@@ -33,7 +33,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 7
+    assert report.checked_invariant_count == 8
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -296,6 +296,62 @@ def test_replay_invariants_fail_for_model_error_with_raw_message_payload(tmp_pat
     assert report.failures[0].invariant_id == "model_event_payload"
     assert report.failures[0].event_sequence == event.sequence
     assert "secret details" not in report.failures[0].message
+
+
+def test_replay_invariants_pass_for_slim_decision_events(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="InvalidDecisionReceived",
+        thread_id="th-1",
+        payload={"response_id": "response-1", "reason": "decision.tool_name is required"},
+    )
+    store.append(
+        event_type="DecisionRepaired",
+        thread_id="th-1",
+        payload={"response_id": "response-2", "repair_reason": "wrapped_top_level_tool_call"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.failed_invariant_count == 0
+
+
+def test_replay_invariants_fail_for_invalid_decision_with_raw_decision_payload(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="InvalidDecisionReceived",
+        thread_id="th-1",
+        payload={
+            "response_id": "response-1",
+            "reason": "decision.tool_name is required",
+            "decision": {"tool_name": "run_command", "args": {"cmd": "printf secret"}},
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "decision_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "printf secret" not in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_decision_repaired_missing_reason(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="DecisionRepaired",
+        thread_id="th-1",
+        payload={"response_id": "response-2"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "decision_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
 
 
 def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):

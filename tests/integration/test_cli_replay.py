@@ -57,7 +57,7 @@ def test_replay_check_command_reports_passing_invariants(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
-    assert payload["checked_invariant_count"] == 7
+    assert payload["checked_invariant_count"] == 8
     assert payload["failed_invariant_count"] == 0
     assert payload["failures"] == []
 

@@ -35,11 +35,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_model_request_order(events))
     failures.extend(_check_model_request_prepared_payload(events))
     failures.extend(_check_model_event_payload(events))
+    failures.extend(_check_decision_event_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=7,
+        checked_invariant_count=8,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -193,6 +194,54 @@ def _check_model_event_payload(events: list[EventEnvelope]) -> list[ReplayInvari
                     invariant_id="model_event_payload",
                     event_sequence=event.sequence,
                     message=f"invalid model event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _check_decision_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    forbidden_fields = {
+        "content",
+        "messages",
+        "raw_response",
+        "raw_decision",
+        "decision",
+        "tool_call",
+        "tool_call_id",
+        "tool_name",
+        "args",
+        "prompt",
+        "stdout",
+        "stderr",
+    }
+    for event in events:
+        if event.event_type == "InvalidDecisionReceived":
+            payload = event.payload
+            valid = (
+                isinstance(payload.get("response_id"), str)
+                and bool(payload.get("response_id"))
+                and isinstance(payload.get("reason"), str)
+                and bool(payload.get("reason"))
+                and forbidden_fields.isdisjoint(payload)
+            )
+        elif event.event_type == "DecisionRepaired":
+            payload = event.payload
+            valid = (
+                isinstance(payload.get("response_id"), str)
+                and bool(payload.get("response_id"))
+                and isinstance(payload.get("repair_reason"), str)
+                and bool(payload.get("repair_reason"))
+                and forbidden_fields.isdisjoint(payload)
+            )
+        else:
+            continue
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="decision_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid decision event payload at sequence {event.sequence}",
                 )
             )
     return failures
