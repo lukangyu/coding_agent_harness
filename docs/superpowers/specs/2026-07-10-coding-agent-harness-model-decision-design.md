@@ -63,7 +63,7 @@ decision/ validates agent semantics and returns ToolCall objects
 - parsing normalized model responses
 - validating model output against a decision schema
 - normalizing the result into a `ToolCall`
-- rejecting unknown or malformed calls
+- rejecting malformed calls before tool resolution
 - invoking a decision repair path if configured
 - producing invalid-decision observations when repair fails
 
@@ -87,7 +87,6 @@ run_id
 turn_id
 profile_id
 context_window
-visible_tool_schemas
 response_format
 model_preferences
 metadata
@@ -97,9 +96,9 @@ metadata
 
 Produced by `context/`. `model/` should not construct it.
 
-### visible_tool_schemas
+### tool schemas
 
-Produced from `ToolRegistry` and `VisibilityPolicy`. `model/` should not decide which tools are visible.
+Visible tool schemas are carried inside `ContextWindow.tool_schemas`. `ModelRequest` should not carry a second independent tool schema list.
 
 ### response_format
 
@@ -441,11 +440,11 @@ Model and decision behavior must be testable without real LLMs.
 Tests should cover:
 
 - mock provider returns scripted model responses
-- model request carries visible tool schemas
+- model request carries a `ContextWindow` whose `tool_schemas` are the visible tool schemas
 - model usage/cache metrics can be unknown without breaking
 - valid JSON response becomes a `ToolCall`
 - structured provider tool-call candidate becomes a `ToolCall`
-- unknown tool name becomes invalid or unresolved according to chosen boundary
+- well-formed unknown tool name reaches tool resolution as unresolved
 - multiple tool calls are rejected in MVP
 - invalid response triggers repair path
 - repair failure produces invalid-decision observation
@@ -476,17 +475,13 @@ The MVP may defer:
 - semantic validation beyond schema shape
 - model-based repair implementation
 
-## Open Questions For Adjacent Modules
+## Open Questions For Implementation Planning
 
-These details require later module discussions:
+These details require later implementation planning:
 
-- exact decision JSON schema
-- exact tool schema representation
-- whether unknown tool is a decision error or tool resolution error
-- how many repair attempts are allowed
-- whether text-only responses are allowed outside `finish`
-- how visible tool schemas are serialized into context/model requests
-- whether model response raw payload is stored as artifact
+- exact JSON schema validator
+- exact response preview length
+- exact mock script file format
 - provider credential flow
 
 ## Acceptance Criteria
