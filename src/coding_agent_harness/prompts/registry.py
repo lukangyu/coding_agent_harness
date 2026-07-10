@@ -17,22 +17,30 @@ class PromptTemplate:
 
 class PromptRegistry:
     def __init__(self) -> None:
-        self._templates: dict[str, PromptTemplate] = {}
+        self._templates: dict[tuple[str, str], PromptTemplate] = {}
 
     def load_directory(self, root: str | Path) -> "PromptRegistry":
         for path in sorted(Path(root).rglob("*.md")):
             template = self._load_file(path)
-            self._templates[template.template_id] = template
+            key = (template.template_id, template.version)
+            if key in self._templates:
+                raise ValueError(f"duplicate prompt template: {template.template_id}@{template.version}")
+            self._templates[key] = template
         return self
 
-    def get(self, template_id: str) -> PromptTemplate:
-        return self._templates[template_id]
+    def get(self, template_id: str, version: str | None = None) -> PromptTemplate:
+        if version is not None:
+            return self._templates[(template_id, version)]
+        candidates = [template for template in self._templates.values() if template.template_id == template_id]
+        if not candidates:
+            raise KeyError(template_id)
+        return max(candidates, key=lambda template: self._version_sort_key(template.version))
 
     def list(self, kind: str | None = None) -> list[PromptTemplate]:
         values = self._templates.values()
         if kind is not None:
             values = [template for template in values if template.kind == kind]
-        return sorted(values, key=lambda template: template.template_id)
+        return sorted(values, key=lambda template: (template.template_id, self._version_sort_key(template.version)))
 
     def _load_file(self, path: Path) -> PromptTemplate:
         text = path.read_text(encoding="utf-8")
@@ -55,3 +63,8 @@ class PromptRegistry:
             path=str(path),
             content_hash=hashlib.sha256(content.strip().encode("utf-8")).hexdigest(),
         )
+
+    def _version_sort_key(self, version: str) -> tuple[int, int | str]:
+        if version.isdigit():
+            return (0, int(version))
+        return (1, version)

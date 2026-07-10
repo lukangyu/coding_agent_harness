@@ -1350,6 +1350,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add deterministic replay invariant reports for tool lifecycle order and budget event payloads.
 - [x] Expose replay invariant checks through `coding-agent-harness replay --check`.
 - [x] Add append-only context summary checkpoints and projection support for compact cache-friendly windows.
+- [x] Add version-aware `PromptRegistry` lookup and duplicate `(template_id, version)` protection.
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
 - [x] Added sidecar telemetry spans for tool-chain stages.
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.

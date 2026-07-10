@@ -98,6 +98,9 @@
 - Added design draft for append-only context summary checkpoints in the existing `context/` module.
 - Implemented `append_summary_checkpoint` and projection support for dropping covered visible blocks from the model window.
 - Verification after context summary checkpoint work: `make test` passed with 126 tests.
+- Added design draft for version-aware prompt registry lookup.
+- Implemented multi-version `PromptRegistry` indexing, exact/latest lookup, deterministic listing, and duplicate version rejection.
+- Verification after prompt registry version work: `make test` passed with 129 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

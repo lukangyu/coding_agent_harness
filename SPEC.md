@@ -135,6 +135,7 @@ Stores versioned context templates, including:
 - goal prompts
 
 Prompt templates are repository artifacts with version and hash metadata.
+`PromptRegistry` supports multiple versions per template id, exact version lookup, latest-version lookup, deterministic listing, and duplicate `(template_id, version)` rejection.
 
 ### context/
 
