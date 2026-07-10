@@ -1352,6 +1352,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add a lightweight runtime state projection derived from events/results for CLI resume visibility.
 - [x] Inject `ConfigSnapshot` settings into runtime construction for max turns and visible tool policy.
 - [x] Add `update_plan` as a control tool backed by append-only plan observations.
+- [ ] Classify `run_command` observations in `tool_result/` for test/lint/typecheck/build feedback.
 
 Current verification command:
 

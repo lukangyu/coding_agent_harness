@@ -53,6 +53,7 @@
 - Added design draft for `update_plan` as the next control-tool capability, keeping plan state append-only and inside the unified tool lifecycle.
 - Implemented `update_plan` as a control tool with deterministic plan validation and append-only plan observations.
 - Verification after update-plan tool work: `make test` passed with 85 tests.
+- Added design draft for `run_command` result classification in `tool_result/`, keeping `run_command` as the single execution tool.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
