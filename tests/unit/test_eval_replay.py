@@ -1,0 +1,50 @@
+from coding_agent_harness.eval.replay import evaluate_replay_invariants
+from coding_agent_harness.events.store import JsonlEventStore
+
+
+def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(event_type="PolicyEvaluated", thread_id="th-1", payload={"tool_name": "read_file", "decision": "approved"})
+    store.append(event_type="ToolExecutionStarted", thread_id="th-1", payload={"tool_name": "read_file"})
+    store.append(
+        event_type="RunBudgetExceeded",
+        thread_id="th-1",
+        payload={"budget_type": "turns", "limit": 1, "turns_completed": 1, "reason": "max_turns reached"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.checked_invariant_count == 2
+    assert report.failed_invariant_count == 0
+    assert report.failures == []
+
+
+def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    started = store.append(event_type="ToolExecutionStarted", thread_id="th-1", payload={"tool_name": "run_command"})
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "tool_lifecycle_order"
+    assert report.failures[0].event_sequence == started.sequence
+    assert "before policy approval" in report.failures[0].message
+
+
+def test_replay_invariants_fail_for_malformed_budget_event(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    budget = store.append(
+        event_type="RunBudgetExceeded",
+        thread_id="th-1",
+        payload={"budget_type": "tokens", "limit": "one", "turns_completed": 2},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failed_invariant_count == 1
+    assert report.failures[0].invariant_id == "budget_exceeded_payload"
+    assert report.failures[0].event_sequence == budget.sequence
+    assert "invalid RunBudgetExceeded payload" in report.failures[0].message

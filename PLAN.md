@@ -1347,6 +1347,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `list_worker_threads` as a read-only worker management view scoped to the current parent thread.
 - [x] Harden worker-thread operations so send/read/close/merge reject sibling workers and primary threads.
 - [x] Emit `RunBudgetExceeded` when the runtime supervisor exhausts `max_turns`.
+- [x] Add deterministic replay invariant reports for tool lifecycle order and budget event payloads.
 - [x] Added opt-in goal-mode finish evaluation and `goal_feedback` context blocks.
 - [x] Added sidecar telemetry spans for tool-chain stages.
 - [x] Add `ask_user` as a runtime-managed control tool that pauses any ReAct run, persists a pending question, and resumes through `UserInputSubmitted`.

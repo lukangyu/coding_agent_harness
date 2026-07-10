@@ -280,6 +280,8 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
+MVP replay invariants include tool lifecycle order checks and `RunBudgetExceeded` payload validation. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
+
 ### telemetry/
 
 Records trace ids, spans, latency, tokens, cache fields, and unknown metrics explicitly.

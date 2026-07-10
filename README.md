@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 make test
 ```
 
-The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay, artifact handling, and telemetry.
+The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
 
 ## CLI
 
@@ -52,6 +52,8 @@ Clarification calls can pause for user input. A `UserInputSubmitted` input resum
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
+
+Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle or budget events.
 
 Large tool results are truncated before entering model-visible context. Full output is stored as a file-backed artifact and referenced by `ArtifactRef`.
 

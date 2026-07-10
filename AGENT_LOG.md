@@ -89,6 +89,9 @@
 - Added design draft for explicit runtime budget-exhaustion events.
 - Implemented `RunBudgetExceeded` emission when `max_turns` is exhausted in normal and goal-mode runs.
 - Verification after runtime budget event work: `make test` passed with 118 tests.
+- Added design draft for replay invariant evaluation in existing `eval/replay.py`.
+- Implemented deterministic replay invariant reports for tool lifecycle order and `RunBudgetExceeded` payload shape.
+- Verification after replay invariant work: `make test` passed with 121 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
