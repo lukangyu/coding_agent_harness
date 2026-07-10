@@ -93,3 +93,127 @@ def test_dispatcher_executes_workspace_service_tools(tmp_path):
     assert "README.md:1:hello agent" in execute("rg_search", {"query": "hello"})
     assert "not a git repository" in execute("git_status", {})
     assert "not a git repository" in execute("git_diff_summary", {})
+
+
+def test_dispatcher_applies_patch_with_checkpoint_metadata(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = workspace / "app.py"
+    target.write_text("print('old')\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+    tool_call = ToolCall(
+        tool_call_id="tc-apply-patch",
+        tool_name="apply_patch",
+        args={
+            "path": "app.py",
+            "old": "print('old')\n",
+            "new": "print('new')\n",
+        },
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("apply_patch"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-apply-patch",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert target.read_text(encoding="utf-8") == "print('new')\n"
+    assert result.metadata["changed_paths"] == ["app.py"]
+    assert result.metadata["checkpoint_id"].startswith("checkpoint-")
+
+
+def test_dispatcher_rolls_back_to_checkpoint(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = workspace / "app.py"
+    target.write_text("print('old')\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+
+    apply_call = ToolCall(
+        tool_call_id="tc-apply-patch",
+        tool_name="apply_patch",
+        args={"path": "app.py", "old": "old", "new": "new"},
+    )
+    applied = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=apply_call,
+            tool=registry.get("apply_patch"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-apply-patch",
+                tool_call_id=apply_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+    assert target.read_text(encoding="utf-8") == "print('new')\n"
+
+    rollback_call = ToolCall(
+        tool_call_id="tc-rollback",
+        tool_name="rollback_to_checkpoint",
+        args={"checkpoint_id": applied.metadata["checkpoint_id"]},
+    )
+    rolled_back = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=rollback_call,
+            tool=registry.get("rollback_to_checkpoint"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-rollback",
+                tool_call_id=rollback_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert rolled_back.ok is True
+    assert target.read_text(encoding="utf-8") == "print('old')\n"
+    assert rolled_back.metadata["restored_paths"] == ["app.py"]
+
+
+def test_dispatcher_reports_patch_conflict_without_changing_file(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    target = workspace / "app.py"
+    target.write_text("print('actual')\n", encoding="utf-8")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
+    tool_call = ToolCall(
+        tool_call_id="tc-conflict",
+        tool_name="apply_patch",
+        args={"path": "app.py", "old": "missing", "new": "new"},
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=tool_call,
+            tool=registry.get("apply_patch"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-conflict",
+                tool_call_id=tool_call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is False
+    assert "patch conflict" in result.stderr
+    assert target.read_text(encoding="utf-8") == "print('actual')\n"
+    assert result.metadata["changed_paths"] == []

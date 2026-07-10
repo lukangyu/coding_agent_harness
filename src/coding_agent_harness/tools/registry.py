@@ -87,7 +87,36 @@ def built_in_tools() -> list[Tool]:
         _tool("git_status", ToolKind.WORKSPACE, "Inspect git status", "workspace.git_status"),
         _tool("git_diff_summary", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
         _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
-        _tool("apply_patch", ToolKind.EDIT, "Apply a patch", "edit.apply_patch", workspace_write=True),
+        _tool(
+            "apply_patch",
+            ToolKind.EDIT,
+            "Apply a patch",
+            "edit.apply_patch",
+            workspace_write=True,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "old": {"type": "string"},
+                    "new": {"type": "string"},
+                },
+                "required": ["path", "old", "new"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "rollback_to_checkpoint",
+            ToolKind.EDIT,
+            "Roll back files to a previous checkpoint",
+            "edit.rollback_to_checkpoint",
+            workspace_write=True,
+            input_schema={
+                "type": "object",
+                "properties": {"checkpoint_id": {"type": "string"}},
+                "required": ["checkpoint_id"],
+                "additionalProperties": True,
+            },
+        ),
         _tool(
             "run_command",
             ToolKind.EXECUTION,

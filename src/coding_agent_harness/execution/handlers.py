@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ class WorkspaceHandlers:
     def __init__(self, workspace_root: str | Path, timeout_seconds: int = 30) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         self.timeout_seconds = timeout_seconds
+        self.checkpoint_root = self.workspace_root / ".coding-agent" / "checkpoints"
 
     def read_file(self, args: dict[str, Any]) -> RawToolResult:
         path = self._workspace_path(str(args["path"]))
@@ -79,6 +81,53 @@ class WorkspaceHandlers:
     def git_diff_summary(self, args: dict[str, Any]) -> RawToolResult:
         return self._git_summary(["git", "diff", "--stat"], "git_diff_summary", "no diff")
 
+    def apply_patch(self, args: dict[str, Any]) -> RawToolResult:
+        path = self._workspace_path(str(args["path"]))
+        old = str(args["old"])
+        new = str(args["new"])
+        original = path.read_text(encoding="utf-8") if path.exists() else ""
+        relative_path = str(path.relative_to(self.workspace_root))
+        if old not in original:
+            return RawToolResult(
+                tool_name="apply_patch",
+                ok=False,
+                stderr=f"patch conflict: old text not found in {relative_path}",
+                metadata={"changed_paths": []},
+            )
+        checkpoint_id = self._create_checkpoint("apply_patch", [relative_path])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(original.replace(old, new, 1), encoding="utf-8")
+        return RawToolResult(
+            tool_name="apply_patch",
+            ok=True,
+            stdout=f"patched {relative_path}",
+            metadata={"changed_paths": [relative_path], "checkpoint_id": checkpoint_id},
+        )
+
+    def rollback_to_checkpoint(self, args: dict[str, Any]) -> RawToolResult:
+        checkpoint_id = str(args["checkpoint_id"])
+        checkpoint_dir = self._checkpoint_path(checkpoint_id)
+        manifest_path = checkpoint_dir / "manifest.json"
+        if not manifest_path.exists():
+            return RawToolResult(tool_name="rollback_to_checkpoint", ok=False, stderr=f"unknown checkpoint: {checkpoint_id}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        restored_paths = []
+        for relative_path in manifest["paths"]:
+            target = self._workspace_path(relative_path)
+            snapshot = checkpoint_dir / "files" / relative_path
+            if snapshot.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(snapshot.read_text(encoding="utf-8"), encoding="utf-8")
+            elif target.exists():
+                target.unlink()
+            restored_paths.append(relative_path)
+        return RawToolResult(
+            tool_name="rollback_to_checkpoint",
+            ok=True,
+            stdout=f"rolled back {checkpoint_id}",
+            metadata={"checkpoint_id": checkpoint_id, "restored_paths": restored_paths},
+        )
+
     def run_command(self, args: dict[str, Any]) -> RawToolResult:
         completed = subprocess.run(
             str(args["cmd"]),
@@ -103,6 +152,29 @@ class WorkspaceHandlers:
         if candidate != self.workspace_root and self.workspace_root not in candidate.parents:
             raise ValueError(f"path escapes workspace: {path}")
         return candidate
+
+    def _create_checkpoint(self, reason: str, paths: list[str]) -> str:
+        self.checkpoint_root.mkdir(parents=True, exist_ok=True)
+        checkpoint_id = f"checkpoint-{len(list(self.checkpoint_root.iterdir())) + 1:04d}"
+        checkpoint_dir = self._checkpoint_path(checkpoint_id)
+        files_dir = checkpoint_dir / "files"
+        files_dir.mkdir(parents=True, exist_ok=False)
+        for relative_path in paths:
+            source = self._workspace_path(relative_path)
+            if source.exists():
+                snapshot = files_dir / relative_path
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                snapshot.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        (checkpoint_dir / "manifest.json").write_text(
+            json.dumps({"checkpoint_id": checkpoint_id, "reason": reason, "paths": paths}, sort_keys=True),
+            encoding="utf-8",
+        )
+        return checkpoint_id
+
+    def _checkpoint_path(self, checkpoint_id: str) -> Path:
+        if "/" in checkpoint_id or "\\" in checkpoint_id or checkpoint_id.startswith("."):
+            raise ValueError(f"invalid checkpoint id: {checkpoint_id}")
+        return self.checkpoint_root / checkpoint_id
 
     def _git_summary(self, command: list[str], tool_name: str, clean_message: str) -> RawToolResult:
         completed = subprocess.run(

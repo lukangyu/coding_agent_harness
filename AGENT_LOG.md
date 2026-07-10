@@ -20,6 +20,8 @@
 - Verification after approval resume work: `make test` passed with 45 tests.
 - Added MVP workspace service tool handlers for `list_files`, `rg_search`, `git_status`, and `git_diff_summary`, with compatibility aliases for the earlier names.
 - Verification after workspace service tool work: `make test` passed with 46 tests.
+- Added MVP edit tool support for `apply_patch`, file-backed checkpoints, `rollback_to_checkpoint`, and patch conflict reporting.
+- Verification after edit tool work: `make test` passed with 49 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
