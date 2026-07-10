@@ -188,6 +188,9 @@
 - Added design draft for a workspace-local model credential store as the safe boundary before real provider adapters.
 - Implemented `ModelCredentialStore` plus CLI `credentials set/status/clear`, keeping raw secrets out of config snapshots, events, observations, telemetry, and CLI status output.
 - Verification after model credential store work: `make test` passed with 199 tests.
+- Added design draft for a minimal OpenAI provider adapter in `model/`, keeping OpenAI request and response shapes out of `runtime/`.
+- Implemented `OpenAIModelProvider` with Responses API payload mapping, function-call normalization, safe provider errors, credential-store factory wiring, and fake-transport tests.
+- Verification after OpenAI provider adapter work: `make test` passed with 206 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

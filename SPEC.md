@@ -190,7 +190,7 @@ Defines provider-neutral model interfaces:
 - configured provider routing
 - usage and cache metrics
 
-Real providers are deferred until after the deterministic MVP. Runtime depends only on the `ModelProvider` port; OpenAI/Anthropic adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The MVP factory creates `MockModelProvider` for `provider="mock"` and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented.
+Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, fails closed for missing credentials or model configuration, and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented.
 
 Provider failures that raise `ModelError` are converted by runtime into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. The raw provider error message is not copied into event payloads; replay uses stable error code and provider id fields.
 
@@ -651,7 +651,7 @@ Resolved implementation decisions:
 Deferred decisions:
 
 - richer unified-diff patch metadata support for binary patches, renames, mode changes, and fuzzy matching
-- real provider API adapters and adapter-specific credential validation
+- additional real provider API adapters, streaming, retries, and adapter-specific credential validation
 - Docker sandboxing
 - vector/RAG long-term memory
 - Web UI and remote MCP integration

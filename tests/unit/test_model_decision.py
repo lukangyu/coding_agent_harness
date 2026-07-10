@@ -86,11 +86,11 @@ def test_model_provider_factory_creates_empty_deterministic_mock_when_script_omi
         provider.complete({"request_id": "req-empty"})
 
 
-def test_model_provider_factory_fails_closed_for_unconfigured_real_provider():
+def test_model_provider_factory_requires_credentials_for_openai_provider():
     with pytest.raises(ModelError) as exc:
         create_model_provider({"provider": "openai", "model": "gpt-5"})
 
-    assert exc.value.code == "provider_adapter_not_configured"
+    assert exc.value.code == "provider_credentials_missing"
     assert exc.value.provider_id == "openai"
 
 

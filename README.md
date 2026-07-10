@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 make test
 ```
 
-The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
+The tests use `MockModelProvider` or fake provider transports and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, OpenAI adapter normalization, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
 
 Built-in agent profiles can declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so skills influence the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
 
@@ -45,9 +45,9 @@ The CLI also injects configured `model.provider` and `model.model` values into r
 
 ## Credentials
 
-The MVP uses only the mock provider. No API keys are required for tests.
+The deterministic CLI script path uses the mock provider. No API keys are required for tests; the OpenAI adapter is available through `ModelProviderFactory` when host wiring supplies an explicit model id and credential store.
 
-`credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git. Future real provider adapters can read through this boundary without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
+`credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git. The minimal OpenAI provider adapter reads through this boundary when host wiring passes a `ModelCredentialStore`, without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
 
 ## Security Boundaries
 
@@ -81,14 +81,14 @@ Malformed model decisions become failed `decision` observations and `InvalidDeci
 
 The decision parser performs one bounded local repair: top-level `{tool_name, args}` payloads are wrapped into the canonical decision shape and recorded with `DecisionRepaired`.
 
-`ModelProviderFactory` creates the deterministic mock provider from normalized settings and fails closed for real providers whose adapters are not configured.
+`ModelProviderFactory` creates the deterministic mock provider from normalized settings, creates the minimal OpenAI provider when explicit credentials are available, and fails closed for providers whose adapters or credentials are not configured.
 Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
 Model calls write `model.complete` telemetry spans with safe request/provider/model identity metadata. Failed model calls include safe error metadata without the raw provider message.
 
 ## Known Limits
 
-- Real OpenAI/Anthropic API adapters are deferred.
-- Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for future adapters.
+- Anthropic and other real provider adapters are deferred. The OpenAI adapter is minimal, non-streaming, and uses fake transports in tests.
+- Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.

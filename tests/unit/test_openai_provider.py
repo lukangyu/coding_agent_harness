@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import pytest
+
+from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.factory import ModelProviderFactory
+from coding_agent_harness.model.openai_provider import OpenAIModelProvider
+from coding_agent_harness.model.provider import ModelError
+
+
+class RecordingTransport:
+    def __init__(self, response: dict):
+        self.response = response
+        self.calls = []
+
+    def post_json(self, url, *, headers, payload, timeout_seconds):
+        self.calls.append(
+            {
+                "url": url,
+                "headers": headers,
+                "payload": payload,
+                "timeout_seconds": timeout_seconds,
+            }
+        )
+        return self.response
+
+
+def test_openai_provider_sends_responses_payload_and_normalizes_function_call():
+    transport = RecordingTransport(
+        {
+            "id": "resp-1",
+            "output": [
+                {
+                    "type": "function_call",
+                    "name": "read_file",
+                    "arguments": '{"path": "README.md"}',
+                }
+            ],
+            "usage": {"input_tokens": 12, "output_tokens": 3, "total_tokens": 15},
+        }
+    )
+    provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
+
+    response = provider.complete(
+        {
+            "request_id": "req-1",
+            "messages": [{"role": "user", "content": "Read the README"}],
+            "tool_schemas": [
+                {
+                    "name": "read_file",
+                    "description": "Read a file",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {"path": {"type": "string"}},
+                        "required": ["path"],
+                    },
+                }
+            ],
+        }
+    )
+
+    call = transport.calls[0]
+    assert call["url"] == "https://api.openai.com/v1/responses"
+    assert call["headers"]["Authorization"] == "Bearer sk-test"
+    assert call["payload"]["model"] == "gpt-test"
+    assert call["payload"]["parallel_tool_calls"] is False
+    assert call["payload"]["input"][0]["content"][0]["text"] == "Read the README"
+    assert call["payload"]["tools"][0]["type"] == "function"
+    assert call["payload"]["tools"][0]["name"] == "read_file"
+    assert response.response_id == "resp-1"
+    assert response.request_id == "req-1"
+    assert response.content == {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}}
+    assert response.usage["total_tokens"] == 15
+
+
+def test_openai_provider_parses_json_output_text_as_decision():
+    transport = RecordingTransport(
+        {
+            "id": "resp-json",
+            "output_text": '{"decision":{"tool_name":"finish","args":{"message":"done"}}}',
+        }
+    )
+    provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
+
+    response = provider.complete({"request_id": "req-json", "messages": [], "tool_schemas": []})
+
+    assert response.content["decision"]["tool_name"] == "finish"
+    assert response.content["decision"]["args"]["message"] == "done"
+
+
+def test_openai_provider_maps_plain_output_text_to_finish_decision():
+    transport = RecordingTransport({"id": "resp-text", "output_text": "all done"})
+    provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
+
+    response = provider.complete({"request_id": "req-text", "messages": [], "tool_schemas": []})
+
+    assert response.content == {"decision": {"tool_name": "finish", "args": {"message": "all done"}}}
+
+
+def test_openai_provider_rejects_malformed_function_arguments():
+    transport = RecordingTransport(
+        {
+            "id": "resp-bad",
+            "output": [{"type": "function_call", "name": "read_file", "arguments": "{not-json"}],
+        }
+    )
+    provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
+
+    with pytest.raises(ModelError) as exc:
+        provider.complete({"request_id": "req-bad", "messages": [], "tool_schemas": []})
+
+    assert exc.value.code == "provider_response_invalid"
+    assert exc.value.provider_id == "openai"
+
+
+def test_factory_creates_openai_provider_from_credential_store(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store.set("openai", "sk-factory")
+
+    provider = ModelProviderFactory().create(
+        {"provider": "openai", "model": "gpt-test"},
+        credential_store=credential_store,
+    )
+
+    assert isinstance(provider, OpenAIModelProvider)
+
+
+def test_factory_fails_closed_when_openai_credentials_missing(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create({"provider": "openai", "model": "gpt-test"}, credential_store=credential_store)
+
+    assert exc.value.code == "provider_credentials_missing"
+    assert exc.value.provider_id == "openai"
+
+
+def test_factory_requires_explicit_openai_model_id(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store.set("openai", "sk-factory")
+
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create({"provider": "openai"}, credential_store=credential_store)
+
+    assert exc.value.code == "provider_configuration_invalid"
+    assert exc.value.provider_id == "openai"

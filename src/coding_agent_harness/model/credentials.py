@@ -54,6 +54,14 @@ class ModelCredentialStore:
         self._write(payload)
         return self.status(provider_id)
 
+    def get_secret(self, provider_id: str) -> str:
+        self._validate_provider_id(provider_id)
+        payload = self._read()
+        provider_payload = payload.get(provider_id)
+        if not isinstance(provider_payload, dict) or not provider_payload.get("secret"):
+            raise KeyError(provider_id)
+        return str(provider_payload["secret"])
+
     def _read(self) -> dict[str, Any]:
         if not self.path.exists():
             return {}
