@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tomllib
+from copy import deepcopy
+from pathlib import Path
+from typing import Any
+
+from coding_agent_harness.core.contracts import ConfigSnapshot
+
+
+class ConfigLoader:
+    def __init__(self, env: dict[str, str] | None = None) -> None:
+        self.env = env or {}
+
+    def load(self, workspace_root: str | Path, overrides: dict[str, Any] | None = None) -> ConfigSnapshot:
+        root = Path(workspace_root)
+        settings = self.default_settings()
+        settings_path = root / ".coding-agent" / "settings.toml"
+        if settings_path.exists():
+            settings = self._deep_merge(settings, tomllib.loads(settings_path.read_text(encoding="utf-8")))
+        if overrides:
+            settings = self._deep_merge(settings, overrides)
+
+        project_rules_path = root / ".coding-agent" / "project-rules.md"
+        project_rules = project_rules_path.read_text(encoding="utf-8") if project_rules_path.exists() else ""
+        settings_hash = self._hash(settings)
+        project_rules_hash = self._hash_text(project_rules)
+        combined_hash = self._hash({"settings": settings, "project_rules_hash": project_rules_hash})
+
+        return ConfigSnapshot(
+            config_snapshot_id=f"cfg-{combined_hash[:12]}",
+            workspace_root=str(root),
+            normalized_settings=settings,
+            combined_hash=combined_hash,
+            project_rules_hash=project_rules_hash,
+            settings_hash=settings_hash,
+        )
+
+    def default_settings(self) -> dict[str, Any]:
+        return {
+            "context": {
+                "token_estimator": "approx_char_div_4",
+                "max_tokens": 8000,
+            },
+            "governance": {
+                "default_policy": "workspace_safe",
+            },
+            "model": {
+                "provider": "mock",
+            },
+        }
+
+    def _deep_merge(self, base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+        merged = deepcopy(base)
+        for key, value in override.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = self._deep_merge(merged[key], value)
+            else:
+                merged[key] = value
+        return merged
+
+    def _hash(self, value: dict[str, Any]) -> str:
+        return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+    def _hash_text(self, value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
