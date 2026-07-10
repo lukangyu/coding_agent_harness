@@ -41,3 +41,34 @@ def test_runtime_state_projection_tracks_cancelled_run(tmp_path):
     assert snapshot.pending_approval_id is None
     assert snapshot.pending_question_id is None
     assert snapshot.final_message is None
+
+
+def test_runtime_state_projection_tracks_budget_exceeded(tmp_path):
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    events.append(event_type="UserMessageSubmitted", thread_id="thread-1", payload={"content_preview": "hello"})
+    events.append(event_type="ModelResponseReceived", thread_id="thread-1", payload={"response_id": "response-1"})
+    events.append(
+        event_type="RunBudgetExceeded",
+        thread_id="thread-1",
+        payload={"budget_type": "turns", "limit": 1, "turns_completed": 1, "reason": "max_turns reached"},
+    )
+
+    snapshot = RuntimeStateStore(tmp_path / "runtime-state.json").project(thread_id="thread-1", events=events.replay(thread_id="thread-1"))
+
+    assert snapshot.status == "budget_exceeded"
+    assert snapshot.pending_approval_id is None
+    assert snapshot.pending_question_id is None
+    assert snapshot.final_message is None
+
+
+def test_runtime_state_projection_tracks_model_error(tmp_path):
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    events.append(event_type="UserMessageSubmitted", thread_id="thread-1", payload={"content_preview": "hello"})
+    events.append(event_type="ModelErrorReceived", thread_id="thread-1", payload={"request_id": "model-request-0001", "code": "rate_limited"})
+
+    snapshot = RuntimeStateStore(tmp_path / "runtime-state.json").project(thread_id="thread-1", events=events.replay(thread_id="thread-1"))
+
+    assert snapshot.status == "model_error"
+    assert snapshot.pending_approval_id is None
+    assert snapshot.pending_question_id is None
+    assert snapshot.final_message is None

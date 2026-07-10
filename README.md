@@ -52,6 +52,7 @@ Worker-thread tools are scoped to the current parent thread. Sibling workers and
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
+The projection records terminal states including `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 

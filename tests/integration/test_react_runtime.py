@@ -350,6 +350,8 @@ def test_runtime_turns_model_error_into_failed_observation(tmp_path):
     assert "rate_limited" in observation.content
     assert any(event.event_type == "ModelErrorReceived" for event in result.events)
     assert any(block.source == "model" and block.block_type == "observation" for block in runtime.ledger.list())
+    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "model_error"
 
 
 def test_runtime_records_budget_exceeded_event(tmp_path):
@@ -373,6 +375,8 @@ def test_runtime_records_budget_exceeded_event(tmp_path):
         "turns_completed": 1,
         "reason": "max_turns reached",
     }
+    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    assert state["status"] == "budget_exceeded"
 
 
 def test_goal_mode_records_budget_exceeded_event_when_goal_stays_unsatisfied(tmp_path):

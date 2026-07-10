@@ -103,7 +103,7 @@ assemble context -> call model -> parse decision -> resolve tool -> govern -> ex
 
 MVP runtime is a sequential `TurnCoordinator`, not a distributed actor system.
 
-Runtime also writes a lightweight state projection. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state for the active thread: status, last event sequence, pending approval id, pending question id, and final message.
+Runtime also writes a lightweight state projection. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state for the active thread: status, last event sequence, pending approval id, pending question id, and final message. Terminal projection statuses include `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before returning `budget_exceeded` so replay and eval can distinguish a supervisor stop from an unclassified failure.
 

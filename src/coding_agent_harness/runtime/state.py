@@ -57,6 +57,16 @@ class RuntimeStateStore:
                 pending_approval_id = None
                 pending_question_id = None
                 final_message = None
+            elif event.event_type == "RunBudgetExceeded":
+                status = "budget_exceeded"
+                pending_approval_id = None
+                pending_question_id = None
+                final_message = None
+            elif event.event_type == "ModelErrorReceived":
+                status = "model_error"
+                pending_approval_id = None
+                pending_question_id = None
+                final_message = None
             elif event.event_type == "RunFinished":
                 status = "finished"
                 final_message = event.payload.get("message")

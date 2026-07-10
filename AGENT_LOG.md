@@ -122,6 +122,9 @@
 - Added design draft for deterministic bounded decision repair in the existing `decision/` module.
 - Implemented `DecisionParser.parse_result()` with repair metadata and runtime `DecisionRepaired` events for top-level `{tool_name, args}` payloads.
 - Verification after bounded decision repair work: `make test` passed with 144 tests.
+- Added design draft for terminal runtime state projection.
+- Implemented projection of `RunBudgetExceeded` and `ModelErrorReceived` to `budget_exceeded` and `model_error` state snapshots.
+- Verification after terminal state projection work: `make test` passed with 146 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
