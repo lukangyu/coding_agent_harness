@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread/memory/control tools, compact workspace summaries, feedback observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and telemetry sidecar spans.
+The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy, file-backed approval resume, workspace/edit/thread/memory/control tools, compact workspace summaries, classified command feedback observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and telemetry sidecar spans.
 
 ## Install
 

@@ -3,7 +3,7 @@ import pytest
 from coding_agent_harness.core.contracts import ApprovedToolCall, PolicyDecision, Tool, ToolCall, ToolKind, ToolRisk
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
-from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.execution.handlers import RawToolResult, ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.thread.store import ThreadStore
@@ -49,6 +49,56 @@ def test_tool_result_stores_full_large_output_as_artifact(tmp_path):
     assert artifact_ref.metadata["tool_name"] == "run_command"
     assert artifact_ref.metadata["original_chars"] == len(output)
     assert (tmp_path / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == output
+
+
+def test_tool_result_classifies_failed_test_command():
+    result = RawToolResult(
+        tool_name="run_command",
+        ok=False,
+        stdout="FAILED tests/test_app.py::test_main\n",
+        stderr="",
+        exit_code=1,
+        metadata={"purpose": "test"},
+    )
+
+    observation = ToolResultProcessor().process(result)
+
+    assert observation.ok is False
+    assert observation.metadata["classification"] == "test_failed"
+    assert observation.metadata["exit_code"] == 1
+    assert observation.metadata["purpose"] == "test"
+    assert observation.content.startswith("classification: test_failed\nexit_code: 1\npurpose: test\n\n")
+    assert "FAILED tests/test_app.py::test_main" in observation.content
+
+
+def test_tool_result_classifies_successful_typecheck_command():
+    result = RawToolResult(
+        tool_name="run_command",
+        ok=True,
+        stdout="Success: no issues found\n",
+        exit_code=0,
+        metadata={"purpose": "typecheck"},
+    )
+
+    observation = ToolResultProcessor().process(result)
+
+    assert observation.metadata["classification"] == "typecheck_passed"
+    assert observation.content.startswith("classification: typecheck_passed\nexit_code: 0\npurpose: typecheck\n\n")
+
+
+def test_tool_result_command_not_found_overrides_purpose_failure():
+    result = RawToolResult(
+        tool_name="run_command",
+        ok=False,
+        stderr="/bin/sh: 1: pytest: command not found\n",
+        exit_code=127,
+        metadata={"purpose": "test"},
+    )
+
+    observation = ToolResultProcessor().process(result)
+
+    assert observation.metadata["classification"] == "command_not_found"
+    assert observation.content.startswith("classification: command_not_found\nexit_code: 127\npurpose: test\n\n")
 
 
 def test_dispatcher_uses_handler_ref_instead_of_tool_name(tmp_path):

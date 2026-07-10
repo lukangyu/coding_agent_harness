@@ -16,6 +16,25 @@ class ToolResultProcessor:
             content = result.stdout if result.stdout else result.stderr
         else:
             content = "\n".join(part for part in (result.stdout, result.stderr) if part)
+        if result.tool_name == "run_command":
+            classification = self._classify_command_result(result, content)
+            purpose = result.metadata.get("purpose")
+            header = [
+                f"classification: {classification}",
+                f"exit_code: {result.exit_code}",
+                f"purpose: {purpose}",
+                "",
+                "",
+            ]
+            observation = self.process_stdout(result.tool_name, "\n".join(header) + content, ok=result.ok)
+            observation.metadata.update(
+                {
+                    "classification": classification,
+                    "exit_code": result.exit_code,
+                    "purpose": purpose,
+                }
+            )
+            return observation
         return self.process_stdout(result.tool_name, content, ok=result.ok)
 
     def process_stdout(self, tool_name: str, stdout: str, ok: bool = True) -> Observation:
@@ -38,3 +57,20 @@ class ToolResultProcessor:
             truncated=truncated,
             artifact_refs=artifact_refs,
         )
+
+    def _classify_command_result(self, result: RawToolResult, content: str) -> str:
+        lower_content = content.lower()
+        if result.metadata.get("classification") == "timeout" or "timed out" in lower_content or "timeout" in lower_content:
+            return "timeout"
+        if "command not found" in lower_content or "not found" in lower_content and result.exit_code == 127:
+            return "command_not_found"
+        if "permission denied" in lower_content:
+            return "permission_denied"
+
+        purpose = result.metadata.get("purpose")
+        if purpose in {"test", "lint", "typecheck", "build"}:
+            suffix = "passed" if result.ok else "failed"
+            return f"{purpose}_{suffix}"
+        if result.ok:
+            return "command_succeeded"
+        return "command_failed"

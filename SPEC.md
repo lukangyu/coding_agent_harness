@@ -229,6 +229,8 @@ Transforms raw tool output into model-safe observations:
 - summarize
 - reference large output through artifacts
 
+`run_command` observations include deterministic classification metadata and a compact header for command, test, lint, typecheck, and build feedback.
+
 ### workspace/
 
 Provides file-tree, search, git status, diff summary, and workspace diagnostics behind tools.
@@ -461,7 +463,7 @@ MVP tools:
 
 There is no separate `read_file_range` in the MVP; `read_file` reads a bounded workspace file through the unified tool path.
 
-There is no separate `run_tests`; test, lint, typecheck, and build feedback use `run_command(..., purpose="test|lint|typecheck|build")`.
+There is no separate `run_tests`; test, lint, typecheck, and build feedback use `run_command(..., purpose="test|lint|typecheck|build")` and are classified by `tool_result/`.
 
 ### Objective Feedback Signals
 

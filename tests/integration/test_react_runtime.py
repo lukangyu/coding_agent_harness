@@ -300,3 +300,21 @@ def test_runtime_executes_update_plan_tool_and_appends_plan_observation(tmp_path
     observation = next(obs for obs in result.observations if obs.tool_name == "update_plan")
     assert "[in_progress] Add tests" in observation.content
     assert any(block.source == "tool_result" and block.block_type == "observation" and "Implement control tool" in block.content for block in runtime.ledger.list())
+
+
+def test_runtime_classifies_failed_test_command_observation(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "run_command", "args": {"cmd": "python -c 'import sys; print(\"failed test\"); sys.exit(1)'", "purpose": "test"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "classified"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("run tests")
+
+    assert result.status == "finished"
+    observation = next(obs for obs in result.observations if obs.tool_name == "run_command")
+    assert observation.metadata["classification"] == "test_failed"
+    assert observation.content.startswith("classification: test_failed")
+    assert any(block.source == "tool_result" and "classification: test_failed" in block.content for block in runtime.ledger.list())
