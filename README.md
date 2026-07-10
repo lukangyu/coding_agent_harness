@@ -55,6 +55,7 @@ Runtime writes a lightweight current-state projection to `.coding-agent/runtime-
 The projection records terminal states including `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 Before each model call, runtime projects the append-only context ledger into model request messages and includes only the visible tool schemas in the provider-neutral request.
+Model request messages carry stable block identity, content hashes, and an explicit safe subset of structured block metadata such as classifications, success state, truncation state, edit summaries, checkpoints, artifact summaries, goal ids, question ids, and summary coverage fields. Arbitrary block metadata is not copied into message metadata.
 The event log records a slim `ModelRequestPrepared` diagnostic event with cache and count fields, not prompt text.
 Tool observations appended to the context ledger preserve structured metadata such as classifications, edit summaries, success state, truncation state, and artifact reference summaries.
 

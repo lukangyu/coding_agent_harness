@@ -7,7 +7,7 @@ from typing import Any
 
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
-from coding_agent_harness.context.ledger import ContextLedger
+from coding_agent_harness.context.ledger import ContextBlock, ContextLedger
 from coding_agent_harness.context.projection import ContextWindowProjection
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
@@ -783,12 +783,7 @@ class ReActRuntime:
             {
                 "role": "context",
                 "content": block.content,
-                "metadata": {
-                    "block_id": block.block_id,
-                    "source": block.source,
-                    "block_type": block.block_type,
-                    "sequence": block.sequence,
-                },
+                "metadata": self._context_block_message_metadata(block),
             }
             for block in context_window.blocks
         ]
@@ -815,6 +810,32 @@ class ReActRuntime:
             "selected_blocks": context_window.get("selected_blocks") if isinstance(context_window, dict) else None,
             "tool_schema_count": len(model_request.tool_schemas),
         }
+
+    def _context_block_message_metadata(self, block: ContextBlock) -> dict[str, Any]:
+        metadata = {
+            "block_id": block.block_id,
+            "source": block.source,
+            "block_type": block.block_type,
+            "sequence": block.sequence,
+            "content_hash": block.content_hash,
+        }
+        allowed_block_metadata = {
+            "ok",
+            "truncated",
+            "classification",
+            "edit_summary",
+            "changed_paths",
+            "checkpoint_id",
+            "artifact_refs",
+            "goal_id",
+            "question_id",
+            "covers_through_sequence",
+            "covered_block_ids",
+        }
+        for key in sorted(allowed_block_metadata):
+            if key in block.metadata:
+                metadata[key] = block.metadata[key]
+        return metadata
 
     def _visible_tool_schemas(self) -> list[dict[str, Any]]:
         visible_tools = [tool for tool in self.registry.list_all() if tool.name in self.visible_tool_names]

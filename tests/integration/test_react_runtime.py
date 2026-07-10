@@ -373,6 +373,60 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert "tool_schemas" not in prepared_event.payload
 
 
+def test_runtime_passes_safe_context_block_metadata_to_model_messages(tmp_path):
+    class RecordingProvider:
+        def __init__(self):
+            self.requests = []
+            self.responses = [
+                {
+                    "decision": {
+                        "tool_name": "run_command",
+                        "args": {
+                            "cmd": "python -c 'import sys; print(\"failed test\"); sys.exit(1)'",
+                            "purpose": "test",
+                        },
+                    }
+                },
+                {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+            ]
+
+        def complete(self, request):
+            self.requests.append(request)
+            content = self.responses[len(self.requests) - 1]
+            return ModelResponse(
+                response_id=f"response-{len(self.requests)}",
+                request_id=request["request_id"],
+                content=content,
+            )
+
+    provider = RecordingProvider()
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish", "run_command"},
+    )
+
+    result = runtime.run_user_message("run tests")
+
+    assert result.status == "finished"
+    second_request = provider.requests[1]
+    observation_message = next(
+        message
+        for message in second_request["messages"]
+        if message["metadata"]["source"] == "tool_result" and message["metadata"]["block_type"] == "observation"
+    )
+    metadata = observation_message["metadata"]
+    assert metadata["classification"] == "test_failed"
+    assert metadata["ok"] is False
+    assert metadata["truncated"] is False
+    assert metadata["content_hash"]
+    assert "cmd" not in metadata
+    assert "stdout" not in metadata
+    assert "stderr" not in metadata
+    assert "question" not in metadata
+
+
 def test_runtime_turns_model_error_into_failed_observation(tmp_path):
     class FailingProvider:
         def complete(self, request):

@@ -146,6 +146,9 @@
 - Added design draft for preserving tool observation metadata in append-only context.
 - Implemented runtime helper for appending tool observations with metadata, success state, truncation state, and artifact reference summaries.
 - Verification after tool observation ledger metadata work: `make test` passed with 153 tests.
+- Added design draft for safe context block metadata in model request messages.
+- Implemented runtime projection of block identity, content hashes, and allowlisted block metadata into provider-neutral model request messages without expanding replay event payloads.
+- Verification after model request block metadata work: `make test` passed with 154 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
