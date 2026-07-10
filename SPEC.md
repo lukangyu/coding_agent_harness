@@ -467,6 +467,7 @@ MVP tools:
 - `list_artifacts`
 - `spawn_worker_thread`
 - `send_worker_message`
+- `list_worker_threads`
 - `close_worker_thread`
 - `get_worker_messages`
 - `merge_worker_result`

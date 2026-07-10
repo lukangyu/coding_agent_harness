@@ -139,6 +139,24 @@ def test_runtime_merges_worker_thread_result(tmp_path):
     assert "found docs" in parent_messages[-1].content
 
 
+def test_runtime_lists_worker_threads(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research", "title": "Research docs"}}},
+            {"decision": {"tool_name": "list_worker_threads", "args": {}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "listed"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("spawn and list worker")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "list_worker_threads")
+    assert observation.metadata["worker_count"] == 1
+    assert observation.metadata["workers"][0]["thread_id"] == "runtime-thread-0002"
+    assert "runtime-thread-0002 ready research Research docs" in observation.content
+
+
 def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,

@@ -49,6 +49,8 @@ class ExecutionDispatcher:
             return self._thread_handlers().spawn_worker_thread(args)
         if handler_ref == "thread.send_message":
             return self._thread_handlers().send_worker_message(args)
+        if handler_ref == "thread.list_workers":
+            return self._thread_handlers().list_worker_threads(args)
         if handler_ref == "thread.get_messages":
             return self._thread_handlers().get_worker_messages(args)
         if handler_ref == "thread.close_worker":

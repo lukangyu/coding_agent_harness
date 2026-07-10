@@ -80,6 +80,9 @@
 - Added design draft for post-tool HookChain execution in the existing governance/runtime responsibility chain.
 - Implemented `after_tool_call` hook execution with observation metadata annotations and `PostHookEvaluated` events.
 - Verification after post-tool hook work: `make test` passed with 112 tests.
+- Added design draft for `list_worker_threads` as a read-only worker management tool in the existing thread tool path.
+- Implemented `list_worker_threads` with parent-thread scoping, status filtering, dispatcher routing, and runtime coverage.
+- Verification after worker listing work: `make test` passed with 114 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

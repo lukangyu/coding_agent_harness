@@ -206,6 +206,17 @@ def built_in_tools() -> list[Tool]:
             },
         ),
         _tool(
+            "list_worker_threads",
+            ToolKind.THREAD,
+            "List worker threads owned by the current thread",
+            "thread.list_workers",
+            input_schema={
+                "type": "object",
+                "properties": {"status": {"type": "string"}},
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
             "close_worker_thread",
             ToolKind.THREAD,
             "Close a worker thread",

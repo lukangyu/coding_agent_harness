@@ -37,7 +37,9 @@ class ToolResultProcessor:
             return observation
         if result.tool_name in {"write_file", "apply_patch", "rollback_to_checkpoint"}:
             return self._process_edit_result(result, content)
-        return self.process_stdout(result.tool_name, content, ok=result.ok)
+        observation = self.process_stdout(result.tool_name, content, ok=result.ok)
+        observation.metadata.update(result.metadata)
+        return observation
 
     def process_stdout(self, tool_name: str, stdout: str, ok: bool = True) -> Observation:
         truncated = len(stdout) > self.max_chars

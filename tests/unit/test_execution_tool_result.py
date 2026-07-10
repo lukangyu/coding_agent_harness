@@ -649,6 +649,12 @@ def test_dispatcher_manages_worker_thread_tools(tmp_path):
     assert spawned["tool_scope"] == "workspace_readonly"
     assert thread_store.get_thread(worker_thread_id).thread_kind == "worker"
 
+    listed = execute("list_worker_threads", {})
+    assert listed["parent_thread_id"] == parent.thread_id
+    assert listed["worker_count"] == 1
+    assert listed["workers"][0]["thread_id"] == worker_thread_id
+    assert listed["workers"][0]["status"] == "ready"
+
     sent = execute("send_worker_message", {"worker_thread_id": worker_thread_id, "content": "inspect docs"})
     assert sent["message_id"] == "test-message-0001"
 
@@ -674,6 +680,43 @@ def test_dispatcher_manages_worker_thread_tools(tmp_path):
     closed = execute("close_worker_thread", {"worker_thread_id": worker_thread_id})
     assert closed["status"] == "closed"
     assert thread_store.get_thread(worker_thread_id).status == "closed"
+
+    ready_workers = execute("list_worker_threads", {"status": "ready"})
+    assert ready_workers["worker_count"] == 0
+
+
+def test_list_worker_threads_only_returns_current_parent_workers(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    sibling_parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Sibling")
+    current_worker = thread_store.create_worker_thread(parent_thread_id=parent.thread_id, profile_id="research", title="Current worker")
+    thread_store.create_worker_thread(parent_thread_id=sibling_parent.thread_id, profile_id="research", title="Sibling worker")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(thread_store=thread_store, ids=ids, current_thread_id=parent.thread_id),
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=ToolCall(tool_call_id="tc-list-workers", tool_name="list_worker_threads", args={}),
+            tool=registry.get("list_worker_threads"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-list-workers",
+                tool_call_id="tc-list-workers",
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert result.metadata["worker_count"] == 1
+    assert result.metadata["workers"][0]["thread_id"] == current_worker.thread_id
+    assert "Sibling worker" not in result.stdout
 
 
 def test_dispatcher_merge_worker_result_requires_messages(tmp_path):

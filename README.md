@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and telemetry sidecar spans.
+The harness implements its own ReAct runtime, context projection, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, and telemetry sidecar spans.
 
 ## Install
 
@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 make test
 ```
 
-The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker threads, goal supervision, event replay, artifact handling, and telemetry.
+The tests use `MockModelProvider` and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay, artifact handling, and telemetry.
 
 ## CLI
 

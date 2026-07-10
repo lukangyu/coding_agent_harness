@@ -516,6 +516,40 @@ class ThreadHandlers:
             metadata={"worker_thread_id": worker_thread_id, "messages": messages},
         )
 
+    def list_worker_threads(self, args: dict[str, Any]) -> RawToolResult:
+        status_filter = args.get("status")
+        workers = []
+        for thread in self.thread_store.list_threads():
+            if thread.thread_kind != "worker" or thread.parent_thread_id != self.current_thread_id:
+                continue
+            if status_filter is not None and thread.status != str(status_filter):
+                continue
+            workers.append(
+                {
+                    "thread_id": thread.thread_id,
+                    "session_id": thread.session_id,
+                    "profile_id": thread.profile_id,
+                    "title": thread.title,
+                    "status": thread.status,
+                    "created_at": thread.created_at,
+                    "updated_at": thread.updated_at,
+                }
+            )
+        lines = [
+            f"{worker['thread_id']} {worker['status']} {worker['profile_id']} {worker['title']}"
+            for worker in workers
+        ]
+        return RawToolResult(
+            tool_name="list_worker_threads",
+            ok=True,
+            stdout="\n".join(lines) if lines else "0 workers",
+            metadata={
+                "parent_thread_id": self.current_thread_id,
+                "worker_count": len(workers),
+                "workers": workers,
+            },
+        )
+
     def close_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
         updated = self.thread_store.update_thread_status(worker_thread_id, "closed")
