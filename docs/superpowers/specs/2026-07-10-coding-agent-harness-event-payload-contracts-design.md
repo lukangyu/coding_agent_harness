@@ -858,6 +858,20 @@ truncated
 artifact_ref
 ```
 
+### WorkspaceFilesListed
+
+Recommended payload:
+
+```text
+tool_call_id
+path
+pattern
+returned_count
+total_count
+truncated
+listing_hash
+```
+
 ### WorkspaceSearchCompleted
 
 Recommended payload:
