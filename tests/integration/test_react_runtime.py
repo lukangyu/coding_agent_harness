@@ -50,3 +50,21 @@ def test_runtime_stores_large_tool_observation_as_artifact(tmp_path):
     assert artifact_ref.path.startswith(str(tmp_path / ".coding-agent" / "artifacts"))
     assert artifact_ref.metadata["original_chars"] == len(large_content)
     assert (tmp_path / ".coding-agent" / "artifacts" / artifact_ref.artifact_id / "content").read_text(encoding="utf-8") == large_content
+
+
+def test_runtime_executes_worker_thread_tool(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research", "title": "Research docs"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "spawned"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("spawn worker")
+
+    assert result.status == "finished"
+    assert any(obs.tool_name == "spawn_worker_thread" for obs in result.observations)
+    worker_threads = [thread for thread in runtime.thread_store.list_threads() if thread.thread_kind == "worker"]
+    assert len(worker_threads) == 1
+    assert worker_threads[0].parent_thread_id == runtime.thread_id

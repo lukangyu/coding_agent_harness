@@ -3,7 +3,9 @@ import pytest
 from coding_agent_harness.core.contracts import ApprovedToolCall, PolicyDecision, Tool, ToolCall, ToolKind, ToolRisk
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
-from coding_agent_harness.execution.handlers import WorkspaceHandlers
+from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
+from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
@@ -234,3 +236,51 @@ def test_dispatcher_reports_patch_conflict_without_changing_file(tmp_path):
     assert "patch conflict" in result.stderr
     assert target.read_text(encoding="utf-8") == "print('actual')\n"
     assert result.metadata["changed_paths"] == []
+
+
+def test_dispatcher_manages_worker_thread_tools(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(thread_store=thread_store, ids=ids, current_thread_id=parent.thread_id),
+    )
+
+    def execute(tool_name: str, args: dict) -> dict:
+        tool_call = ToolCall(tool_call_id=f"tc-{tool_name}", tool_name=tool_name, args=args)
+        result = dispatcher.execute(
+            ApprovedToolCall(
+                tool_call=tool_call,
+                tool=registry.get(tool_name),
+                policy_decision=PolicyDecision(
+                    decision_id=f"pd-{tool_name}",
+                    tool_call_id=tool_call.tool_call_id,
+                    decision="approved",
+                    reason="test",
+                ),
+            )
+        )
+        assert result.ok is True
+        return result.metadata
+
+    spawned = execute("spawn_worker_thread", {"profile_id": "research", "title": "Research task"})
+    worker_thread_id = spawned["worker_thread_id"]
+    assert spawned["parent_thread_id"] == parent.thread_id
+    assert spawned["session_id"] == parent.session_id
+    assert spawned["tool_scope"] == "workspace_readonly"
+    assert thread_store.get_thread(worker_thread_id).thread_kind == "worker"
+
+    sent = execute("send_worker_message", {"worker_thread_id": worker_thread_id, "content": "inspect docs"})
+    assert sent["message_id"] == "test-message-0001"
+
+    messages = execute("get_worker_messages", {"worker_thread_id": worker_thread_id})
+    assert messages["messages"][0]["content"] == "inspect docs"
+    assert messages["messages"][0]["source_thread_id"] == parent.thread_id
+
+    closed = execute("close_worker_thread", {"worker_thread_id": worker_thread_id})
+    assert closed["status"] == "closed"
+    assert thread_store.get_thread(worker_thread_id).status == "closed"

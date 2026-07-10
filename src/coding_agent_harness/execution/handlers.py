@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.thread.store import ThreadStore
+
 
 @dataclass(frozen=True)
 class RawToolResult:
@@ -218,3 +221,62 @@ class WorkspaceHandlers:
                     if len(matches) >= max_results:
                         break
         return "\n".join(matches)
+
+
+class ThreadHandlers:
+    def __init__(self, *, thread_store: ThreadStore, ids: DeterministicIdProvider, current_thread_id: str) -> None:
+        self.thread_store = thread_store
+        self.ids = ids
+        self.current_thread_id = current_thread_id
+
+    def spawn_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
+        profile_id = str(args.get("profile_id", "research"))
+        title = str(args.get("title", "Worker"))
+        tool_scope = str(args.get("tool_scope", "workspace_readonly"))
+        worker = self.thread_store.create_worker_thread(
+            parent_thread_id=self.current_thread_id,
+            profile_id=profile_id,
+            title=title,
+        )
+        worker_task_id = self.ids.new_id("worker-task")
+        metadata = {
+            "worker_thread_id": worker.thread_id,
+            "worker_task_id": worker_task_id,
+            "parent_thread_id": worker.parent_thread_id,
+            "session_id": worker.session_id,
+            "profile_id": worker.profile_id,
+            "tool_scope": tool_scope,
+            "budget": {"max_turns": int(args.get("max_turns", 5))},
+            "status": worker.status,
+        }
+        return RawToolResult(tool_name="spawn_worker_thread", ok=True, stdout=f"spawned {worker.thread_id}", metadata=metadata)
+
+    def send_worker_message(self, args: dict[str, Any]) -> RawToolResult:
+        worker_thread_id = str(args["worker_thread_id"])
+        message = self.thread_store.append_message(
+            source_thread_id=self.current_thread_id,
+            target_thread_id=worker_thread_id,
+            content=str(args["content"]),
+            message_type=str(args.get("message_type", "task")),
+        )
+        return RawToolResult(tool_name="send_worker_message", ok=True, stdout=f"sent {message.message_id}", metadata=message.to_dict())
+
+    def get_worker_messages(self, args: dict[str, Any]) -> RawToolResult:
+        worker_thread_id = str(args["worker_thread_id"])
+        messages = [message.to_dict() for message in self.thread_store.list_messages(worker_thread_id)]
+        return RawToolResult(
+            tool_name="get_worker_messages",
+            ok=True,
+            stdout=f"{len(messages)} messages",
+            metadata={"worker_thread_id": worker_thread_id, "messages": messages},
+        )
+
+    def close_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
+        worker_thread_id = str(args["worker_thread_id"])
+        updated = self.thread_store.update_thread_status(worker_thread_id, "closed")
+        return RawToolResult(
+            tool_name="close_worker_thread",
+            ok=True,
+            stdout=f"closed {worker_thread_id}",
+            metadata={"worker_thread_id": worker_thread_id, "status": updated.status},
+        )

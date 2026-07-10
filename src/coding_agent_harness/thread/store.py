@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 
 from coding_agent_harness.ids import DeterministicIdProvider
@@ -19,10 +19,26 @@ class ThreadRecord:
     updated_at: str = ""
 
 
+@dataclass(frozen=True)
+class ThreadMessage:
+    message_id: str
+    session_id: str
+    thread_id: str
+    source_thread_id: str
+    target_thread_id: str
+    message_type: str
+    content: str
+    created_at: str
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
 class ThreadStore:
     def __init__(self, ids: DeterministicIdProvider) -> None:
         self.ids = ids
         self._threads: dict[str, ThreadRecord] = {}
+        self._messages: dict[str, list[ThreadMessage]] = {}
 
     def create_thread(
         self,
@@ -60,11 +76,40 @@ class ThreadStore:
     def get_thread(self, thread_id: str) -> ThreadRecord:
         return self._threads[thread_id]
 
+    def list_threads(self) -> list[ThreadRecord]:
+        return [self._threads[thread_id] for thread_id in sorted(self._threads)]
+
     def update_thread_status(self, thread_id: str, status: str) -> ThreadRecord:
         thread = self.get_thread(thread_id)
         updated = replace(thread, status=status, updated_at=_now())
         self._threads[thread_id] = updated
         return updated
+
+    def append_message(
+        self,
+        *,
+        source_thread_id: str,
+        target_thread_id: str,
+        content: str,
+        message_type: str = "task",
+    ) -> ThreadMessage:
+        target = self.get_thread(target_thread_id)
+        message = ThreadMessage(
+            message_id=self.ids.new_id("message"),
+            session_id=target.session_id,
+            thread_id=target.thread_id,
+            source_thread_id=source_thread_id,
+            target_thread_id=target_thread_id,
+            message_type=message_type,
+            content=content,
+            created_at=_now(),
+        )
+        self._messages.setdefault(target_thread_id, []).append(message)
+        return message
+
+    def list_messages(self, thread_id: str) -> list[ThreadMessage]:
+        self.get_thread(thread_id)
+        return list(self._messages.get(thread_id, []))
 
 
 def _now() -> str:

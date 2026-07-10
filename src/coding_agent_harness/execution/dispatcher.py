@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from coding_agent_harness.core.contracts import ApprovedToolCall
-from coding_agent_harness.execution.handlers import RawToolResult, WorkspaceHandlers
+from coding_agent_harness.execution.handlers import RawToolResult, ThreadHandlers, WorkspaceHandlers
 
 
 class ExecutionDispatcher:
-    def __init__(self, handlers: WorkspaceHandlers) -> None:
+    def __init__(self, handlers: WorkspaceHandlers, thread_handlers: ThreadHandlers | None = None) -> None:
         self.handlers = handlers
+        self.thread_handlers = thread_handlers
 
     def execute(self, approved: ApprovedToolCall) -> RawToolResult:
         handler_ref = approved.tool.handler_ref
@@ -27,8 +28,21 @@ class ExecutionDispatcher:
             return self.handlers.apply_patch(args)
         if handler_ref == "edit.rollback_to_checkpoint":
             return self.handlers.rollback_to_checkpoint(args)
+        if handler_ref == "thread.spawn_worker":
+            return self._thread_handlers().spawn_worker_thread(args)
+        if handler_ref == "thread.send_message":
+            return self._thread_handlers().send_worker_message(args)
+        if handler_ref == "thread.get_messages":
+            return self._thread_handlers().get_worker_messages(args)
+        if handler_ref == "thread.close_worker":
+            return self._thread_handlers().close_worker_thread(args)
         if handler_ref == "execution.run_command":
             return self.handlers.run_command(args)
         if handler_ref == "control.finish":
             return RawToolResult(tool_name="finish", ok=True, stdout=str(args.get("message", "")))
         raise KeyError(f"no handler for ref: {handler_ref}")
+
+    def _thread_handlers(self) -> ThreadHandlers:
+        if self.thread_handlers is None:
+            raise KeyError("thread handlers are not configured")
+        return self.thread_handlers

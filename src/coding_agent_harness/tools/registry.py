@@ -134,10 +134,55 @@ def built_in_tools() -> list[Tool]:
         _tool("finish", ToolKind.CONTROL, "Finish the run", "control.finish", can_end_run=True),
         _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
         _tool("search_memory", ToolKind.MEMORY, "Search memory", "memory.search"),
-        _tool("spawn_worker_thread", ToolKind.THREAD, "Spawn a worker thread", "thread.spawn_worker", can_spawn_work=True),
-        _tool("send_worker_message", ToolKind.THREAD, "Send a message to a worker thread", "thread.send_message"),
-        _tool("close_worker_thread", ToolKind.THREAD, "Close a worker thread", "thread.close_worker"),
-        _tool("get_worker_messages", ToolKind.THREAD, "Read worker thread messages", "thread.get_messages"),
+        _tool(
+            "spawn_worker_thread",
+            ToolKind.THREAD,
+            "Spawn a worker thread",
+            "thread.spawn_worker",
+            can_spawn_work=True,
+            input_schema={
+                "type": "object",
+                "properties": {"profile_id": {"type": "string"}, "title": {"type": "string"}, "tool_scope": {"type": "string"}},
+                "required": ["profile_id"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "send_worker_message",
+            ToolKind.THREAD,
+            "Send a message to a worker thread",
+            "thread.send_message",
+            input_schema={
+                "type": "object",
+                "properties": {"worker_thread_id": {"type": "string"}, "content": {"type": "string"}, "message_type": {"type": "string"}},
+                "required": ["worker_thread_id", "content"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "close_worker_thread",
+            ToolKind.THREAD,
+            "Close a worker thread",
+            "thread.close_worker",
+            input_schema={
+                "type": "object",
+                "properties": {"worker_thread_id": {"type": "string"}},
+                "required": ["worker_thread_id"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "get_worker_messages",
+            ToolKind.THREAD,
+            "Read worker thread messages",
+            "thread.get_messages",
+            input_schema={
+                "type": "object",
+                "properties": {"worker_thread_id": {"type": "string"}},
+                "required": ["worker_thread_id"],
+                "additionalProperties": True,
+            },
+        ),
     ]
 
 

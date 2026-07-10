@@ -24,6 +24,8 @@
 - Verification after edit tool work: `make test` passed with 49 tests.
 - Added artifact-backed large tool-result handling through `ToolResultProcessor` and `FileArtifactStore`.
 - Verification after artifact-backed result work: `make test` passed with 51 tests.
+- Added MVP worker-thread tool handling for spawn, message send/read, and close through `ThreadHandlers` and `ThreadStore`.
+- Verification after worker-thread tool work: `make test` passed with 53 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

@@ -94,7 +94,7 @@ These are not missing design concepts. They are designed but not fully implement
 7. Workspace service tools: `list_files`, `rg_search`, `git_status`, `git_diff_summary`. MVP handlers are implemented behind the unified `Tool` abstraction; `search_workspace` and `git_diff` remain compatibility aliases.
 8. Edit service tools: `apply_patch`, rollback/checkpoint, conflict detection. MVP file-backed checkpoints and old/new patch replacement are implemented; richer unified-diff support remains future work.
 9. Artifact-backed large tool results. MVP `ToolResultProcessor` stores truncated full outputs in `FileArtifactStore` and returns `ArtifactRef` values on the model-facing `Observation`.
-10. Worker-thread tool handlers and message contracts.
+10. Worker-thread tool handlers and message contracts. MVP `spawn_worker_thread`, `send_worker_message`, `get_worker_messages`, and `close_worker_thread` handlers are implemented through the unified Tool path and backed by `ThreadStore`.
 11. Goal-mode finish evaluation.
 12. Telemetry spans for every tool-chain stage.
 13. Real provider adapters after deterministic MVP remains green.

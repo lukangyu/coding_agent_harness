@@ -11,10 +11,12 @@ from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, P
 from coding_agent_harness.decision.parser import DecisionParser
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
-from coding_agent_harness.execution.handlers import WorkspaceHandlers
+from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.model.mock_provider import MockModelProvider
+from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 
 
@@ -183,9 +185,16 @@ class ReActRuntime:
         self.max_turns = max_turns
         self.parser = DecisionParser()
         self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
-        self.dispatcher = ExecutionDispatcher(WorkspaceHandlers(self.workspace_root))
+        self.ids = DeterministicIdProvider(prefix="runtime")
+        self.thread_store = ThreadStore(self.ids)
+        self.primary_thread = self.thread_store.create_thread(session_id="runtime-session", profile_id="coding", title="Main")
+        self.thread_id = self.primary_thread.thread_id
+        self.dispatcher = ExecutionDispatcher(
+            WorkspaceHandlers(self.workspace_root),
+            thread_handlers=ThreadHandlers(thread_store=self.thread_store, ids=self.ids, current_thread_id=self.thread_id),
+        )
         self.processor = ToolResultProcessor(artifact_store=FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts"))
-        self.ledger = ContextLedger(thread_id="test-thread")
+        self.ledger = ContextLedger(thread_id=self.thread_id)
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.tool_execution = ToolExecutionCoordinator(
             registry=self.registry,
@@ -193,7 +202,7 @@ class ReActRuntime:
             dispatcher=self.dispatcher,
             processor=self.processor,
             event_store=self.events,
-            thread_id="test-thread",
+            thread_id=self.thread_id,
         )
 
     @classmethod
@@ -247,4 +256,4 @@ class ReActRuntime:
         return RunResult(status=status, final_message=final_message, observations=observations, events=list(self.events.replay()))
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
-        return self.events.append(event_type=event_type, thread_id="test-thread", payload=payload, producer="runtime")
+        return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
