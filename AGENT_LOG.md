@@ -50,6 +50,7 @@
 - Verification after config runtime injection work: `make test` passed with 79 tests.
 - Added `workspace_summary` as a compact model-facing observation tool for file counts, representative paths, git status, and git diff summary.
 - Verification after workspace summary tool work: `make test` passed with 81 tests.
+- Added design draft for `update_plan` as the next control-tool capability, keeping plan state append-only and inside the unified tool lifecycle.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
