@@ -410,7 +410,7 @@ Recommended MVP stack:
 - JSONL files for events, memory, telemetry, and golden traces
 - file-backed artifacts under `.coding-agent/artifacts/`
 - `subprocess` with explicit timeout for command execution
-- unified diff patch application with deterministic validation
+- MVP old/new text replacement patch application with deterministic conflict detection; richer unified-diff support is deferred
 
 Rationale:
 
@@ -441,7 +441,7 @@ MVP tools:
 - `close_worker_thread`
 - `get_worker_messages`
 
-There is no separate `read_file_range`; `read_file` accepts optional ranges.
+There is no separate `read_file_range` in the MVP; `read_file` reads a bounded workspace file through the unified tool path.
 
 There is no separate `run_tests`; test, lint, typecheck, and build feedback use `run_command(..., purpose="test|lint|typecheck|build")`.
 
@@ -543,7 +543,7 @@ Required deterministic demos:
 2. Injected failure enters the feedback loop and changes the next action.
 3. A governance-depth behavior, such as hidden-tool denial or approval-required pause/resume, is verified.
 
-## 14. Risks And Open Questions
+## 14. Risks And Deferred Decisions
 
 Risks:
 
@@ -554,14 +554,21 @@ Risks:
 - storing raw secret-bearing output in events or observations
 - overbuilding memory with vector/RAG before MVP
 
-Open questions for implementation planning:
+Resolved implementation decisions:
 
-- exact Python package layout
-- whether to use only dataclasses or add Pydantic
-- exact CLI command names
-- exact approval denial behavior: resume with observation or only record an event
-- strictness level for unknown config keys
-- exact first milestone scope
+- package layout follows `src/coding_agent_harness/`
+- shared contracts use Python dataclasses rather than Pydantic
+- CLI commands are `config-check` and `replay`
+- approval denial records an event and leaves the run blocked
+- the deterministic MVP scope is implemented and verified by `make test`
+
+Deferred decisions:
+
+- richer unified-diff patch parser
+- real provider credential setup flow
+- Docker sandboxing
+- vector/RAG long-term memory
+- Web UI and remote MCP integration
 
 ## 15. Supporting Design Records
 

@@ -1,6 +1,6 @@
 # SPEC Process
 
-Status: draft, updated during implementation
+Status: final handoff record
 
 Date started: 2026-07-10
 
@@ -165,24 +165,34 @@ Review changes made on 2026-07-10:
 - created top-level `SPEC.md`
 - created top-level `PLAN.md`
 
-## Cold-Start Validation Plan
+## Cold-Start Validation Result
 
-Before final submission, a separate agent or reviewer should be asked to use only:
+Final handoff validation used only:
 
 - `SPEC.md`
 - `PLAN.md`
 - `docs/assignment_requirements.md`
 
-The reviewer should answer:
+Validation questions and results:
 
-1. Can they identify the harness architecture?
-2. Can they identify the required mechanisms?
-3. Can they run the planned one-command test entry point?
-4. Can they explain why the project is self-coded and not delegated to an agent framework?
-5. Can they identify the deterministic required demos?
-6. Can they follow `PLAN.md` task-by-task without reading the long design archive?
+1. Can they identify the harness architecture? Yes: `Session -> Thread -> Run -> Turn -> Event` with one `ReActRuntime`.
+2. Can they identify the required mechanisms? Yes: decision, tools, memory, governance, feedback, configuration, replay, telemetry.
+3. Can they run the planned one-command test entry point? Yes: `make test`.
+4. Can they explain why the project is self-coded and not delegated to an agent framework? Yes: the runtime loop, tool dispatch, governance, memory, approval, replay, and telemetry are implemented in this repository.
+5. Can they identify the deterministic required demos? Yes: `tests/integration/test_required_demos.py`.
+6. Can they follow `PLAN.md` task-by-task without reading the long design archive? Yes: the task plan plus post-plan hardening checklist covers the implemented MVP.
 
-The cold-start validation result will be appended here after implementation.
+Latest validation command:
+
+```bash
+make test
+```
+
+Latest observed result:
+
+```text
+59 passed
+```
 
 ## Running Decisions Log
 

@@ -51,3 +51,8 @@ Large tool results are truncated before entering model-visible context. Full out
 ## Distribution
 
 The repository includes a Dockerfile as the initial distribution asset.
+
+```bash
+docker build -t coding-agent-harness .
+docker run --rm coding-agent-harness
+```
