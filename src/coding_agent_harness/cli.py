@@ -13,7 +13,15 @@ from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
+from coding_agent_harness.model.factory import ModelProviderFactory
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
+
+
+class CliBootstrapError(RuntimeError):
+    def __init__(self, *, code: str, provider_id: str | None = None) -> None:
+        super().__init__(code)
+        self.code = code
+        self.provider_id = provider_id
 
 
 def main() -> int:
@@ -123,12 +131,12 @@ def main() -> int:
             return 0
         return 2
     if args.command == "run":
-        runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
+        runtime = _runtime_from_workspace(Path(args.workspace), Path(args.model_script))
         result = runtime.run_user_message(args.message)
         _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     if args.command == "goal":
-        runtime = _runtime_from_script(Path(args.workspace), Path(args.model_script))
+        runtime = _runtime_from_workspace(Path(args.workspace), Path(args.model_script))
         goal_spec = GoalSpec(goal_id=args.goal_id, objective=args.objective, success_criteria=list(args.criteria))
         result = runtime.run_goal_message(args.message, goal_spec=goal_spec)
         _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
@@ -155,7 +163,7 @@ def main() -> int:
         return 0
     if args.command == "answer":
         workspace = Path(args.workspace)
-        runtime = _runtime_from_script(workspace, Path(args.model_script))
+        runtime = _runtime_from_workspace(workspace, Path(args.model_script))
         submission = UserInputSubmitted.normalize(
             {
                 "request_id": "cli-user-input",
@@ -188,17 +196,52 @@ def main() -> int:
     return 2
 
 
-def _runtime_from_script(workspace: Path, model_script_path: Path) -> ReActRuntime:
-    script = json.loads(model_script_path.read_text(encoding="utf-8"))
-    if not isinstance(script, list):
-        raise ValueError("model script must be a JSON array")
+def _load_model_script(path: Path, *, provider_id: str) -> list[dict]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise CliBootstrapError(code="model_script_not_found", provider_id=provider_id) from exc
+    except OSError as exc:
+        raise CliBootstrapError(code="model_script_invalid", provider_id=provider_id) from exc
+    try:
+        script = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CliBootstrapError(code="model_script_invalid", provider_id=provider_id) from exc
+    if not isinstance(script, list) or not all(isinstance(item, dict) for item in script):
+        raise CliBootstrapError(code="model_script_invalid", provider_id=provider_id)
+    return script
+
+
+def _runtime_from_workspace(
+    workspace: Path,
+    model_script_path: Path | None,
+    provider_factory: ModelProviderFactory | None = None,
+) -> ReActRuntime:
     snapshot = ConfigLoader().load(workspace)
-    return ReActRuntime.for_test(
+    settings = dict(snapshot.normalized_settings.get("model", {}))
+    provider_id = _model_provider_id(snapshot)
+    factory = provider_factory or ModelProviderFactory()
+    if provider_id == "mock":
+        if model_script_path is None:
+            raise CliBootstrapError(code="model_script_required", provider_id=provider_id)
+        model = factory.create(
+            settings,
+            model_script=_load_model_script(model_script_path, provider_id=provider_id),
+        )
+    else:
+        if model_script_path is not None:
+            raise CliBootstrapError(code="model_script_not_allowed", provider_id=provider_id)
+        model = factory.create(settings, credential_store=_credential_store(workspace))
+
+    registry = ReActRuntime.default_registry()
+    visible_tool_names = _visible_tool_names(snapshot) or {tool.name for tool in registry.list_all()}
+    return ReActRuntime(
         workspace_root=workspace,
-        model_script=script,
-        visible_tool_names=_visible_tool_names(snapshot),
+        model=model,
+        registry=registry,
+        visible_tool_names=visible_tool_names,
         max_turns=_max_turns(snapshot),
-        model_provider_id=_model_provider_id(snapshot),
+        model_provider_id=provider_id,
         model_id=_model_id(snapshot),
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),

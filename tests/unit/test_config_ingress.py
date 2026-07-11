@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from coding_agent_harness.cli import _runtime_from_script
+from coding_agent_harness.cli import CliBootstrapError, _runtime_from_workspace
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.ingress.requests import (
     ApprovalSubmitted,
@@ -10,6 +12,26 @@ from coding_agent_harness.ingress.requests import (
     UserInputSubmitted,
     UserMessageSubmitted,
 )
+from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.mock_provider import MockModelProvider
+
+
+class RecordingProviderFactory:
+    def __init__(self):
+        self.calls = []
+        self.provider = MockModelProvider(
+            [{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]
+        )
+
+    def create(self, settings, *, model_script=None, credential_store=None):
+        self.calls.append(
+            {
+                "settings": settings,
+                "model_script": model_script,
+                "credential_store": credential_store,
+            }
+        )
+        return self.provider
 
 
 def test_config_defaults_are_deterministic(tmp_path):
@@ -60,23 +82,115 @@ def test_settings_toml_configures_runtime_and_visible_tools(tmp_path):
     assert snapshot.normalized_settings["model"]["model"] == "scripted"
 
 
-def test_cli_runtime_uses_configured_model_identity(tmp_path):
+def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
     (config_dir / "settings.toml").write_text(
+        '[runtime]\nmax_turns = 2\n\n[tools]\nvisible = ["finish"]\n\n'
         '[model]\nprovider = "mock"\nmodel = "scripted-from-config"\n',
         encoding="utf-8",
     )
     script_path = tmp_path / "model-script.json"
-    script_path.write_text(
-        '[{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]',
-        encoding="utf-8",
-    )
+    script = [{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]
+    script_path.write_text(json.dumps(script), encoding="utf-8")
+    factory = RecordingProviderFactory()
 
-    runtime = _runtime_from_script(tmp_path, script_path)
+    runtime = _runtime_from_workspace(tmp_path, script_path, provider_factory=factory)
 
+    assert factory.calls == [
+        {
+            "settings": {"provider": "mock", "model": "scripted-from-config"},
+            "model_script": script,
+            "credential_store": None,
+        }
+    ]
+    assert runtime.model is factory.provider
     assert runtime.model_provider_id == "mock"
     assert runtime.model_id == "scripted-from-config"
+    assert runtime.visible_tool_names == {"finish"}
+    assert runtime.max_turns == 2
+
+
+def test_cli_runtime_requires_script_for_mock_provider(tmp_path):
+    factory = RecordingProviderFactory()
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _runtime_from_workspace(tmp_path, None, provider_factory=factory)
+
+    assert exc.value.code == "model_script_required"
+    assert exc.value.provider_id == "mock"
+    assert factory.calls == []
+
+
+def test_cli_runtime_rejects_script_for_real_provider_before_factory_call(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai"\nmodel = "gpt-test"\n',
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text("[]", encoding="utf-8")
+    factory = RecordingProviderFactory()
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _runtime_from_workspace(tmp_path, script_path, provider_factory=factory)
+
+    assert exc.value.code == "model_script_not_allowed"
+    assert exc.value.provider_id == "openai"
+    assert factory.calls == []
+
+
+def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai"\nmodel = "gpt-test"\n',
+        encoding="utf-8",
+    )
+    factory = RecordingProviderFactory()
+
+    runtime = _runtime_from_workspace(tmp_path, None, provider_factory=factory)
+
+    call = factory.calls[0]
+    assert call["settings"] == {"provider": "openai", "model": "gpt-test"}
+    assert call["model_script"] is None
+    assert isinstance(call["credential_store"], ModelCredentialStore)
+    assert call["credential_store"].path == tmp_path / ".coding-agent" / "credentials.json"
+    assert runtime.model is factory.provider
+    assert runtime.model_provider_id == "openai"
+    assert runtime.model_id == "gpt-test"
+    assert runtime.visible_tool_names == {tool.name for tool in runtime.registry.list_all()}
+
+
+@pytest.mark.parametrize(
+    "file_content, expected_code",
+    [
+        ("{not-json", "model_script_invalid"),
+        ('{"decision": {}}', "model_script_invalid"),
+    ],
+)
+def test_cli_runtime_rejects_invalid_model_script(tmp_path, file_content, expected_code):
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text(file_content, encoding="utf-8")
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _runtime_from_workspace(tmp_path, script_path, provider_factory=RecordingProviderFactory())
+
+    assert exc.value.code == expected_code
+    assert exc.value.provider_id == "mock"
+
+
+def test_cli_runtime_reports_missing_model_script(tmp_path):
+    with pytest.raises(CliBootstrapError) as exc:
+        _runtime_from_workspace(
+            tmp_path,
+            tmp_path / "missing-model-script.json",
+            provider_factory=RecordingProviderFactory(),
+        )
+
+    assert exc.value.code == "model_script_not_found"
+    assert exc.value.provider_id == "mock"
 
 
 def test_run_request_requires_explicit_goal_flag():
