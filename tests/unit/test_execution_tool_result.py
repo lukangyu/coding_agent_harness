@@ -1,4 +1,5 @@
 import pytest
+from types import SimpleNamespace
 
 from coding_agent_harness.core.contracts import ApprovedToolCall, PolicyDecision, Tool, ToolCall, ToolKind, ToolRisk
 from coding_agent_harness.artifact.store import FileArtifactStore
@@ -801,6 +802,209 @@ def test_dispatcher_manages_worker_thread_tools(tmp_path):
 
     ready_workers = execute("list_worker_threads", {"status": "ready"})
     assert ready_workers["worker_count"] == 0
+
+
+def test_dispatcher_runs_worker_with_bounded_state_and_outbound_result(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    thread_store = ThreadStore(ids)
+    parent = thread_store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    worker = thread_store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Research",
+    )
+
+    class StubWorkerExecutor:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, *, worker_thread_id, task, max_turns):
+            self.calls.append((worker_thread_id, task, max_turns))
+            return SimpleNamespace(
+                status="finished",
+                final_message="Found the configuration",
+                approval_id=None,
+                question_id=None,
+            )
+
+    executor = StubWorkerExecutor()
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        thread_handlers=ThreadHandlers(
+            thread_store=thread_store,
+            ids=ids,
+            current_thread_id=parent.thread_id,
+            worker_executor=executor,
+            max_worker_turns=4,
+        ),
+    )
+    call = ToolCall(
+        tool_call_id="tc-run-worker",
+        tool_name="run_worker_thread",
+        args={"worker_thread_id": worker.thread_id, "task": "Inspect config", "max_turns": 3},
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=call,
+            tool=registry.get("run_worker_thread"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-run-worker",
+                tool_call_id=call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is True
+    assert result.stdout == "Found the configuration"
+    assert result.metadata["classification"] == "worker_completed"
+    assert executor.calls == [(worker.thread_id, "Inspect config", 3)]
+    assert thread_store.get_thread(worker.thread_id).status == "completed"
+    conversation = thread_store.list_conversation(worker.thread_id)
+    assert [(item.source_thread_id, item.target_thread_id, item.message_type) for item in conversation] == [
+        (parent.thread_id, worker.thread_id, "task"),
+        (worker.thread_id, parent.thread_id, "result"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "outcome_status, expected_status, expected_classification",
+    [
+        ("budget_exceeded", "blocked", "worker_budget_exceeded"),
+        ("input_required", "blocked", "worker_input_required"),
+        ("blocked", "blocked", "worker_blocked"),
+        ("model_error", "failed", "worker_model_error"),
+    ],
+)
+def test_worker_run_maps_failure_status_and_persists_failure_message(
+    tmp_path,
+    outcome_status,
+    expected_status,
+    expected_classification,
+):
+    ids = DeterministicIdProvider(prefix="test")
+    store = ThreadStore(ids)
+    parent = store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    worker = store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Research",
+    )
+
+    class StubWorkerExecutor:
+        def execute(self, **kwargs):
+            return SimpleNamespace(
+                status=outcome_status,
+                final_message=None,
+                approval_id="approval-1" if outcome_status == "blocked" else None,
+                question_id="question-1" if outcome_status == "input_required" else None,
+            )
+
+    handler = ThreadHandlers(
+        thread_store=store,
+        ids=ids,
+        current_thread_id=parent.thread_id,
+        worker_executor=StubWorkerExecutor(),
+        max_worker_turns=5,
+    )
+
+    result = handler.run_worker_thread(
+        {"worker_thread_id": worker.thread_id, "task": "Inspect config"}
+    )
+
+    assert result.ok is False
+    assert result.metadata["classification"] == expected_classification
+    assert store.get_thread(worker.thread_id).status == expected_status
+    assert store.list_messages(parent.thread_id)[-1].message_type == "failure"
+    assert store.list_messages(parent.thread_id)[-1].source_thread_id == worker.thread_id
+
+
+@pytest.mark.parametrize(
+    "args, worker_status, error_text",
+    [
+        ({"task": "Inspect", "max_turns": 1}, "ready", "unknown worker thread"),
+        ({"task": "   ", "max_turns": 1}, "ready", "task must be non-empty"),
+        ({"task": "Inspect", "max_turns": 0}, "ready", "max_turns must be between 1 and 4"),
+        ({"task": "Inspect", "max_turns": 5}, "ready", "max_turns must be between 1 and 4"),
+        ({"task": "Inspect", "max_turns": 1}, "closed", "worker thread is not runnable"),
+        ({"task": "Inspect", "max_turns": 1}, "running", "worker thread is not runnable"),
+    ],
+)
+def test_worker_run_rejects_invalid_target_task_status_or_budget_without_side_effects(
+    tmp_path,
+    args,
+    worker_status,
+    error_text,
+):
+    ids = DeterministicIdProvider(prefix="test")
+    store = ThreadStore(ids)
+    parent = store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    worker = store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Research",
+    )
+    store.update_thread_status(worker.thread_id, worker_status)
+
+    class UnexpectedExecutor:
+        def execute(self, **kwargs):
+            raise AssertionError("executor must not run")
+
+    handler = ThreadHandlers(
+        thread_store=store,
+        ids=ids,
+        current_thread_id=parent.thread_id,
+        worker_executor=UnexpectedExecutor(),
+        max_worker_turns=4,
+    )
+    worker_id = "missing" if "unknown" in error_text else worker.thread_id
+
+    result = handler.run_worker_thread({"worker_thread_id": worker_id, **args})
+
+    assert result.ok is False
+    assert error_text in result.stderr
+    assert store.list_conversation(worker.thread_id) == []
+    assert store.get_thread(worker.thread_id).status == worker_status
+
+
+def test_worker_message_tools_read_real_bidirectional_conversation(tmp_path):
+    ids = DeterministicIdProvider(prefix="test")
+    store = ThreadStore(ids)
+    parent = store.create_thread(session_id="session-1", profile_id="coding", title="Main")
+    worker = store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Research",
+    )
+    store.append_message(
+        source_thread_id=parent.thread_id,
+        target_thread_id=worker.thread_id,
+        content="inspect",
+        message_type="task",
+    )
+    store.append_message(
+        source_thread_id=worker.thread_id,
+        target_thread_id=parent.thread_id,
+        content="done",
+        message_type="result",
+    )
+    handler = ThreadHandlers(
+        thread_store=store,
+        ids=ids,
+        current_thread_id=parent.thread_id,
+    )
+
+    messages = handler.get_worker_messages({"worker_thread_id": worker.thread_id})
+    merged = handler.merge_worker_result({"worker_thread_id": worker.thread_id})
+
+    assert [item["content"] for item in messages.metadata["messages"]] == ["inspect", "done"]
+    assert merged.metadata["merged_message_count"] == 2
+    assert "done" in merged.stdout
 
 
 def test_list_worker_threads_only_returns_current_parent_workers(tmp_path):

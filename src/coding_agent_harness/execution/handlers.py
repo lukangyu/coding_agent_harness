@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.sandbox import SandboxPolicy, SandboxViolation
@@ -24,6 +24,17 @@ class RawToolResult:
     stderr: str = ""
     exit_code: int | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class WorkerExecutor(Protocol):
+    def execute(
+        self,
+        *,
+        worker_thread_id: str,
+        task: str,
+        max_turns: int,
+    ) -> Any:
+        ...
 
 
 class ControlHandlers:
@@ -506,10 +517,22 @@ class WorkspaceHandlers:
 
 
 class ThreadHandlers:
-    def __init__(self, *, thread_store: ThreadStore, ids: DeterministicIdProvider, current_thread_id: str) -> None:
+    RUNNABLE_WORKER_STATUSES = {"ready", "completed", "blocked"}
+
+    def __init__(
+        self,
+        *,
+        thread_store: ThreadStore,
+        ids: DeterministicIdProvider,
+        current_thread_id: str,
+        worker_executor: WorkerExecutor | None = None,
+        max_worker_turns: int = 5,
+    ) -> None:
         self.thread_store = thread_store
         self.ids = ids
         self.current_thread_id = current_thread_id
+        self.worker_executor = worker_executor
+        self.max_worker_turns = max_worker_turns
 
     def spawn_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
         profile_id = str(args.get("profile_id", "research"))
@@ -546,12 +569,88 @@ class ThreadHandlers:
         )
         return RawToolResult(tool_name="send_worker_message", ok=True, stdout=f"sent {message.message_id}", metadata=message.to_dict())
 
+    def run_worker_thread(self, args: dict[str, Any]) -> RawToolResult:
+        worker_thread_id = str(args.get("worker_thread_id", ""))
+        error = self._owned_worker_error(worker_thread_id, "run_worker_thread")
+        if error is not None:
+            return error
+        worker = self.thread_store.get_thread(worker_thread_id)
+        if worker.status not in self.RUNNABLE_WORKER_STATUSES:
+            return RawToolResult(
+                tool_name="run_worker_thread",
+                ok=False,
+                stderr=f"worker thread is not runnable: {worker_thread_id} ({worker.status})",
+                metadata={"worker_thread_id": worker_thread_id, "status": worker.status},
+            )
+        task = str(args.get("task", "")).strip()
+        if not task:
+            return RawToolResult(
+                tool_name="run_worker_thread",
+                ok=False,
+                stderr="worker task must be non-empty",
+                metadata={"worker_thread_id": worker_thread_id},
+            )
+        max_turns = args.get("max_turns", min(5, self.max_worker_turns))
+        if (
+            not isinstance(max_turns, int)
+            or isinstance(max_turns, bool)
+            or max_turns < 1
+            or max_turns > self.max_worker_turns
+        ):
+            return RawToolResult(
+                tool_name="run_worker_thread",
+                ok=False,
+                stderr=f"worker max_turns must be between 1 and {self.max_worker_turns}",
+                metadata={"worker_thread_id": worker_thread_id},
+            )
+        if self.worker_executor is None:
+            return RawToolResult(
+                tool_name="run_worker_thread",
+                ok=False,
+                stderr="worker executor is not configured",
+                metadata={"worker_thread_id": worker_thread_id},
+            )
+
+        task_message = self.thread_store.append_message(
+            source_thread_id=self.current_thread_id,
+            target_thread_id=worker_thread_id,
+            content=task,
+            message_type="task",
+        )
+        self.thread_store.update_thread_status(worker_thread_id, "running")
+        try:
+            outcome = self.worker_executor.execute(
+                worker_thread_id=worker_thread_id,
+                task=task,
+                max_turns=max_turns,
+            )
+        except Exception as exc:
+            return self._complete_worker_run(
+                worker_thread_id=worker_thread_id,
+                task_message_id=task_message.message_id,
+                status="worker_error",
+                content=f"worker execution failed: {type(exc).__name__}",
+                approval_id=None,
+                question_id=None,
+            )
+
+        status = str(outcome.status)
+        content = str(outcome.final_message or self._worker_status_message(status))
+        return self._complete_worker_run(
+            worker_thread_id=worker_thread_id,
+            task_message_id=task_message.message_id,
+            status=status,
+            content=content,
+            approval_id=outcome.approval_id,
+            question_id=outcome.question_id,
+        )
+
     def get_worker_messages(self, args: dict[str, Any]) -> RawToolResult:
         worker_thread_id = str(args["worker_thread_id"])
         error = self._owned_worker_error(worker_thread_id, "get_worker_messages")
         if error is not None:
             return error
-        messages = [message.to_dict() for message in self.thread_store.list_messages(worker_thread_id)]
+        messages = [message.to_dict() for message in self.thread_store.list_conversation(worker_thread_id)]
         return RawToolResult(
             tool_name="get_worker_messages",
             ok=True,
@@ -612,7 +711,7 @@ class ThreadHandlers:
         if error is not None:
             return error
         max_messages = int(args.get("max_messages", 20))
-        messages = self.thread_store.list_messages(worker_thread_id)[-max_messages:]
+        messages = self.thread_store.list_conversation(worker_thread_id)[-max_messages:]
         if not messages:
             return RawToolResult(
                 tool_name="merge_worker_result",
@@ -640,6 +739,63 @@ class ThreadHandlers:
                 "source_message_ids": [message.message_id for message in messages],
             },
         )
+
+    def _complete_worker_run(
+        self,
+        *,
+        worker_thread_id: str,
+        task_message_id: str,
+        status: str,
+        content: str,
+        approval_id: str | None,
+        question_id: str | None,
+    ) -> RawToolResult:
+        status_map = {
+            "finished": ("completed", True, "worker_completed"),
+            "budget_exceeded": ("blocked", False, "worker_budget_exceeded"),
+            "input_required": ("blocked", False, "worker_input_required"),
+            "blocked": ("blocked", False, "worker_blocked"),
+            "model_error": ("failed", False, "worker_model_error"),
+        }
+        thread_status, ok, classification = status_map.get(
+            status,
+            ("failed", False, "worker_failed"),
+        )
+        self.thread_store.update_thread_status(worker_thread_id, thread_status)
+        result_message = self.thread_store.append_message(
+            source_thread_id=worker_thread_id,
+            target_thread_id=self.current_thread_id,
+            content=content,
+            message_type="result" if ok else "failure",
+        )
+        metadata = {
+            "worker_thread_id": worker_thread_id,
+            "task_message_id": task_message_id,
+            "result_message_id": result_message.message_id,
+            "worker_run_status": status,
+            "status": thread_status,
+            "classification": classification,
+        }
+        if approval_id is not None:
+            metadata["approval_id"] = approval_id
+        if question_id is not None:
+            metadata["question_id"] = question_id
+        return RawToolResult(
+            tool_name="run_worker_thread",
+            ok=ok,
+            stdout=content if ok else "",
+            stderr="" if ok else content,
+            metadata=metadata,
+        )
+
+    def _worker_status_message(self, status: str) -> str:
+        messages = {
+            "budget_exceeded": "worker exceeded its turn budget",
+            "input_required": "worker requires user input",
+            "blocked": "worker execution is blocked",
+            "model_error": "worker model call failed",
+        }
+        return messages.get(status, f"worker ended with status: {status}")
 
     def _owned_worker_error(self, worker_thread_id: str, tool_name: str) -> RawToolResult | None:
         try:

@@ -49,6 +49,8 @@ class ExecutionDispatcher:
             return self.handlers.rollback_to_checkpoint(args)
         if handler_ref == "thread.spawn_worker":
             return self._thread_handlers().spawn_worker_thread(args)
+        if handler_ref == "thread.run_worker":
+            return self._thread_handlers().run_worker_thread(args)
         if handler_ref == "thread.send_message":
             return self._thread_handlers().send_worker_message(args)
         if handler_ref == "thread.list_workers":
