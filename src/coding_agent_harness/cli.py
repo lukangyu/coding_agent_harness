@@ -149,6 +149,7 @@ def main() -> int:
     approve.add_argument("--decision", choices=["approved", "denied", "cancelled"], required=True)
     approve.add_argument("--thread-id")
     approve.add_argument("--message")
+    approve.add_argument("--model-script")
 
     answer = subparsers.add_parser("answer")
     answer.add_argument("--workspace", required=True)
@@ -289,15 +290,16 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 0
     if args.command == "approve":
         workspace = Path(args.workspace)
+        model_script_path = Path(args.model_script) if args.model_script is not None else None
         requested_thread_id = _pending_control_thread_id(
             explicit_thread_id=args.thread_id,
             stored_thread_id=_approval_thread_id(workspace, args.approval_id),
         )
         runtime = _runtime_from_workspace(
             workspace,
-            None,
+            model_script_path,
             requested_thread_id=requested_thread_id,
-            allow_empty_mock_script=True,
+            allow_empty_mock_script=model_script_path is None,
         )
         submission = ApprovalSubmitted.normalize(
             {

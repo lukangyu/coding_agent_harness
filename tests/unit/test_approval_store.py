@@ -112,6 +112,26 @@ def test_approval_store_persists_thread_target_identity(tmp_path):
     assert reloaded.run_id == "run-1"
 
 
+def test_approval_store_persists_and_updates_resume_metadata(tmp_path):
+    path = tmp_path / "approvals.jsonl"
+    store = ApprovalStore(path)
+    request = store.request_approval(
+        tool_call_id="tc-1",
+        tool_name="run_command",
+        reason="needs approval",
+        metadata={"origin": "goal"},
+    )
+
+    updated = store.update_metadata(
+        request.approval_id,
+        {"goal_spec": {"goal_id": "goal-1", "objective": "verify"}},
+    )
+    reloaded = ApprovalStore(path).get(request.approval_id)
+
+    assert updated.metadata["origin"] == "goal"
+    assert reloaded.metadata["goal_spec"]["goal_id"] == "goal-1"
+
+
 def test_approval_store_loads_legacy_record_without_target_identity(tmp_path):
     path = tmp_path / "approvals.jsonl"
     path.write_text(

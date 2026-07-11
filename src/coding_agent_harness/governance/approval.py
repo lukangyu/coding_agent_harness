@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,7 @@ class ApprovalRecord:
     session_id: str | None = None
     thread_id: str | None = None
     run_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class ApprovalStore:
@@ -56,6 +57,7 @@ class ApprovalStore:
         session_id: str | None = None,
         thread_id: str | None = None,
         run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> ApprovalRecord:
         self._counter += 1
         record = ApprovalRecord(
@@ -67,6 +69,7 @@ class ApprovalStore:
             session_id=session_id,
             thread_id=thread_id,
             run_id=run_id,
+            metadata=dict(metadata or {}),
         )
         self._records[record.approval_id] = record
         self._persist(record)
@@ -92,6 +95,13 @@ class ApprovalStore:
             expected_status="approved",
             status="consumed",
         )
+
+    def update_metadata(self, approval_id: str, metadata: dict[str, Any]) -> ApprovalRecord:
+        record = self.get(approval_id)
+        updated = replace(record, metadata={**record.metadata, **metadata})
+        self._records[approval_id] = updated
+        self._persist(updated)
+        return updated
 
     def _transition(
         self,
@@ -152,4 +162,5 @@ class ApprovalStore:
             session_id=payload.get("session_id"),
             thread_id=payload.get("thread_id"),
             run_id=payload.get("run_id"),
+            metadata=dict(payload.get("metadata", {})),
         )

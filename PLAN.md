@@ -681,6 +681,36 @@ scrolled to `max_scroll_y` after rendering.
 **Dependencies:** C15, C20, C22. **Parallel:** no; backend history kinds and
 application rendering must change under one ordering contract.
 
+### Current Task C25: Tool-Native Human Resume And Markdown
+
+**Goal:** Continue ReAct automatically after approval or user input by returning
+human decisions through the original Tool exchange, and render Agent answers as
+Markdown in TUI.
+
+**Files:** `governance/approval.py`, `runtime/react_runtime.py`, `cli.py`,
+`tui/app.py`, approval/runtime/CLI/TUI tests, `SPEC.md`, `PLAN.md`, `README.md`,
+`AGENT_LOG.md`.
+
+**Implementation notes:** Persist optional GoalSpec metadata on ApprovalRecord.
+For approval, consume and execute the stored ToolCall, append its correlated
+ToolResult, then re-enter the one ReAct loop in the newly allocated Run. For
+denial, append a correlated failed `approval_denied` result without execution
+and continue. Treat `ask_user` identically: the submitted answer is the
+correlated ToolResult, not an ordinary user Context block. Preserve at-most-once
+execution. Render only Agent final/live answer content via Rich Markdown;
+Thinking and Tool surfaces remain literal.
+
+**Failing test first:** prove approved and denied calls both reach a subsequent
+model request with a native correlated Tool exchange; prove ask-user answers do
+the same; prove Goal metadata survives approval; prove Markdown headings and
+emphasis render without literal syntax while Tool output remains literal.
+
+**Verification:** focused approval/runtime/CLI/TUI tests plus `make test`, then
+manual TUI approval smoke verification.
+
+**Dependencies:** C9, C15, C22, C24. **Parallel:** Runtime resume semantics and
+Markdown rendering may split after tests fix their interfaces.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.

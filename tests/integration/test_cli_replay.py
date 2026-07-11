@@ -1210,6 +1210,12 @@ def test_approve_command_records_approval_submission(tmp_path):
     assert blocked_payload["status"] == "blocked"
     assert blocked_payload["approval_id"] == "approval-0001"
 
+    continuation_script = tmp_path / "continuation.json"
+    continuation_script.write_text(
+        json.dumps([{"final_message": "continued after approval"}]),
+        encoding="utf-8",
+    )
+
     result = subprocess.run(
         [
             sys.executable,
@@ -1222,6 +1228,8 @@ def test_approve_command_records_approval_submission(tmp_path):
             "approval-0001",
             "--decision",
             "approved",
+            "--model-script",
+            str(continuation_script),
         ],
         text=True,
         capture_output=True,
@@ -1230,7 +1238,8 @@ def test_approve_command_records_approval_submission(tmp_path):
 
     assert result.returncode == 0
     payload = json.loads(result.stdout)
-    assert payload["status"] == "resumed"
+    assert payload["status"] == "finished"
+    assert payload["final_message"] == "continued after approval"
     assert payload["session_id"] == blocked_payload["session_id"]
     assert payload["thread_id"] == blocked_payload["thread_id"]
     assert (tmp_path / "approved.txt").read_text(encoding="utf-8") == "approved"

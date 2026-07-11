@@ -204,6 +204,29 @@ async def test_tui_renders_conversation_first_shell_without_sidebars():
 
 
 @pytest.mark.asyncio
+async def test_tui_renders_agent_answers_as_markdown_but_keeps_tools_literal():
+    backend = FakeBackend()
+    backend.current = replace(
+        backend.current,
+        history=(
+            TuiHistoryEntry("assistant", "Agent", "# Heading\n\n**important**"),
+            TuiHistoryEntry("tool_result", "run_command", "# literal tool output", ok=True),
+        ),
+    )
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        rendered = "\n".join(line.text for line in app.query_one("#history-log").lines)
+
+        assert "Heading" in rendered
+        assert "# Heading" not in rendered
+        assert "important" in rendered
+        assert "**important**" not in rendered
+        assert "# literal tool output" in rendered
+
+
+@pytest.mark.asyncio
 async def test_tui_submits_run_and_refreshes_history():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)

@@ -487,3 +487,16 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   and `scroll_y == max_scroll_y` on long histories.
 - Final verification after chronological TUI work: focused TUI tests passed
   with 25 tests and `make test` passed with 634 tests.
+- Added Current Task C25 after approval and `ask_user` testing exposed two
+  parallel resume semantics: approval execution returned without re-entering
+  ReAct, while user answers were appended as unrelated user context.
+- Unified human resume around ToolCall/ToolResult correlation. Approved calls
+  execute once, denied calls return `approval_denied`, and `ask_user` answers
+  return `user_answer`; each path preserves optional Goal metadata and resumes
+  the same ReAct loop in a new Run.
+- Limited Rich Markdown rendering to persisted and streaming Agent answer text.
+  Thinking, ToolCall arguments, and ToolResult previews remain literal and keep
+  their existing ordering, truncation, and auto-scroll behavior.
+- Final verification after tool-native human resume and Markdown rendering:
+  focused runtime, CLI, and TUI tests passed with 143 tests; `make test` passed
+  with 638 tests.

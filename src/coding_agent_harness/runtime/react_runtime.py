@@ -843,17 +843,46 @@ class ReActRuntime:
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
+        if approval_record.tool_call is None:
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "reason": "approval_missing_tool_call",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+
+        if submission.decision != "approved" and approval_record.status != "pending":
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "current_status": approval_record.status,
+                    "reason": "approval_already_granted",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+
+        resume_reason = (
+            "approval_granted" if submission.decision == "approved" else "approval_denied"
+        )
+        run_id = self._allocate_run()
+        self._event(
+            "ThreadResumed",
+            {
+                "resume_reason": resume_reason,
+                "approval_id": submission.approval_id,
+                "resume_run_id": run_id,
+            },
+        )
+        self._emit_run_started(
+            resume_reason=resume_reason,
+            correlation={"approval_id": submission.approval_id},
+        )
+        resumed_tool_call = replace(approval_record.tool_call, run_id=run_id)
+
         if submission.decision != "approved":
-            if approval_record.status != "pending":
-                self._event(
-                    "ApprovalRejected",
-                    {
-                        "approval_id": submission.approval_id,
-                        "current_status": approval_record.status,
-                        "reason": "approval_already_granted",
-                    },
-                )
-                return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
             self.tool_execution.approval_store.deny(
                 submission.approval_id,
                 reason=submission.message or submission.decision,
@@ -866,29 +895,33 @@ class ReActRuntime:
                     "message_preview": (submission.message or "")[:80],
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+            observation = Observation(
+                tool_name=approval_record.tool_name,
+                content="Tool execution denied by user.",
+                ok=False,
+                metadata={
+                    "classification": "approval_denied",
+                    "approval_id": submission.approval_id,
+                },
+            )
+            self._append_tool_exchange(resumed_tool_call, observation)
+            self._emit_tool_result_progress(observation)
+            return self._run_loop(
+                goal_spec=self._goal_spec_from_metadata(approval_record.metadata),
+                observations=[observation],
+            )
 
         if approval_record.status == "pending":
             self.tool_execution.approval_store.grant(submission.approval_id)
-        run_id = self._allocate_run()
-        self._event(
-            "ThreadResumed",
-            {
-                "resume_reason": "approval_granted",
-                "approval_id": submission.approval_id,
-                "resume_run_id": run_id,
-            },
-        )
-        self._emit_run_started(
-            resume_reason="approval_granted",
-            correlation={"approval_id": submission.approval_id},
-        )
         tool_result = self.tool_execution.resume_approval(submission.approval_id, run_id=run_id)
-        observations = [tool_result.observation] if tool_result.observation is not None else []
-        if tool_result.observation is not None:
-            self._append_tool_observation(tool_result.observation)
-        status = "finished" if tool_result.status == "finished" else "resumed"
-        return self._finish_result(RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=self._thread_events()))
+        if tool_result.observation is None:
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+        self._append_tool_exchange(resumed_tool_call, tool_result.observation)
+        self._emit_tool_result_progress(tool_result.observation)
+        return self._run_loop(
+            goal_spec=self._goal_spec_from_metadata(approval_record.metadata),
+            observations=[tool_result.observation],
+        )
 
     def submit_user_input(self, submission: UserInputSubmitted) -> RunResult:
         if submission.thread_id is not None and submission.thread_id != self.thread_id:
@@ -941,12 +974,15 @@ class ReActRuntime:
             submission.answer,
         )
 
-        self.ledger.append(
-            source="user",
-            block_type="user_input",
-            content=submission.answer,
-            metadata={"question_id": record.question_id, "question": record.question},
-        )
+        if record.tool_call is None:
+            self._event(
+                "UserInputRejected",
+                {
+                    "question_id": submission.question_id,
+                    "reason": "input_missing_tool_call",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
         run_id = self._allocate_run()
         self._event(
             "ThreadResumed",
@@ -960,8 +996,20 @@ class ReActRuntime:
             resume_reason="user_input_submitted",
             correlation={"question_id": submission.question_id},
         )
+        observation = Observation(
+            tool_name=record.tool_call.tool_name,
+            content=submission.answer,
+            ok=True,
+            metadata={
+                "classification": "user_answer",
+                "question_id": record.question_id,
+            },
+        )
+        resumed_tool_call = replace(record.tool_call, run_id=run_id)
+        self._append_tool_exchange(resumed_tool_call, observation)
+        self._emit_tool_result_progress(observation)
         goal_spec = self._goal_spec_from_pending_input(record)
-        return self._run_loop(goal_spec=goal_spec, observations=[])
+        return self._run_loop(goal_spec=goal_spec, observations=[observation])
 
     def _run_message(self, content: str, *, goal_spec: GoalSpec | None) -> RunResult:
         observations: list[Observation] = []
@@ -1199,15 +1247,7 @@ class ReActRuntime:
                 if question_id is not None and goal_spec is not None:
                     self.tool_execution.user_input_store.update_metadata(
                         question_id,
-                        {
-                            "goal_spec": {
-                                "goal_id": goal_spec.goal_id,
-                                "objective": goal_spec.objective,
-                                "success_criteria": list(goal_spec.success_criteria),
-                                "blocked_threshold": goal_spec.blocked_threshold,
-                                "schema_version": goal_spec.schema_version,
-                            }
-                        },
+                        {"goal_spec": self._goal_spec_payload(goal_spec)},
                     )
                 return self._finish_result(RunResult(
                     status="input_required",
@@ -1220,6 +1260,11 @@ class ReActRuntime:
             if tool_result.status in {"denied", "approval_required"}:
                 status = "blocked"
                 approval_id = tool_result.approval.approval_id if tool_result.approval is not None else None
+                if approval_id is not None and goal_spec is not None:
+                    self.tool_execution.approval_store.update_metadata(
+                        approval_id,
+                        {"goal_spec": self._goal_spec_payload(goal_spec)},
+                    )
                 return self._finish_result(RunResult(
                     status=status,
                     final_message=final_message,
@@ -1832,7 +1877,21 @@ class ReActRuntime:
         return result
 
     def _goal_spec_from_pending_input(self, record: UserInputRecord) -> GoalSpec | None:
-        payload = record.metadata.get("goal_spec")
+        return self._goal_spec_from_metadata(record.metadata)
+
+    @staticmethod
+    def _goal_spec_payload(goal_spec: GoalSpec) -> dict[str, Any]:
+        return {
+            "goal_id": goal_spec.goal_id,
+            "objective": goal_spec.objective,
+            "success_criteria": list(goal_spec.success_criteria),
+            "blocked_threshold": goal_spec.blocked_threshold,
+            "schema_version": goal_spec.schema_version,
+        }
+
+    @staticmethod
+    def _goal_spec_from_metadata(metadata: dict[str, Any]) -> GoalSpec | None:
+        payload = metadata.get("goal_spec")
         if not isinstance(payload, dict):
             return None
         return GoalSpec(

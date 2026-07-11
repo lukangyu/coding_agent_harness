@@ -63,7 +63,10 @@ def test_backend_goal_mode_is_explicit_and_evidence_driven(tmp_path):
 def test_backend_resumes_pending_approval_and_user_input(tmp_path):
     approval_script = _write_script(
         tmp_path,
-        [{"tool_name": "run_command", "args": {"cmd": "rm -rf /"}}],
+        [
+            {"tool_name": "run_command", "args": {"cmd": "rm -rf /"}},
+            {"tool_name": "finish", "args": {"message": "dangerous command declined"}},
+        ],
     )
     backend = WorkspaceTuiBackend(tmp_path, model_script_path=approval_script)
     thread_id = backend.snapshot().active_thread_id
@@ -75,7 +78,8 @@ def test_backend_resumes_pending_approval_and_user_input(tmp_path):
     assert pending.pending_approval is not None
     assert pending.pending_approval.tool_name == "run_command"
     denied = backend.submit_approval(blocked.approval_id, "denied")
-    assert denied.status == "blocked"
+    assert denied.status == "finished"
+    assert denied.final_message == "dangerous command declined"
     assert backend.snapshot(thread_id).pending_approval is None
 
     question_workspace = tmp_path / "question"

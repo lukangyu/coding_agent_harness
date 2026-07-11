@@ -381,7 +381,7 @@ coding-agent-harness answer --workspace . --question-id question-0001 --answer "
 coding-agent-harness cancel --workspace . --reason "user stopped the run"
 ```
 
-普通 Run 复用当前 Primary Thread 及其持久化 Context。风险调用会返回 `approval_id`；`approve` 从工作区记录中恢复原 ToolCall。`ask_user` 会返回 `question_id`；`answer` 将回答追加到所属 Thread 后继续同一工作轨迹。
+普通 Run 复用当前 Primary Thread 及其持久化 Context。风险调用会返回 `approval_id`；`approve` 从工作区记录中恢复原 ToolCall，将批准后的执行结果或拒绝结果作为关联 ToolResult 返回给模型，并自动继续 ReAct。`ask_user` 会返回 `question_id`；`answer` 作为该 ToolCall 的 ToolResult 返回，而不是额外的 user message。TUI 使用 Markdown 渲染 Agent 最终答案和实时回答文本，Thinking、ToolCall 与 ToolResult 保持纯文本。
 
 ## 配置
 

@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from rich.markdown import Markdown
 from rich.text import Text
 from textual import events, work
 from textual.app import App, ComposeResult
@@ -232,12 +233,14 @@ class HarnessTuiApp(App[None]):
             welcome.append("\n\nType a message below. Use /help for local commands.", style="dim")
             history.write(welcome)
         for entry in snapshot.history:
+            if entry.kind == "assistant":
+                history.write(Markdown(entry.content))
+                history.write(Text(""))
+                continue
             line = Text()
             if entry.kind == "user":
                 line.append("› ", style="bold #8fc7bd")
                 line.append(entry.content, style="bold")
-            elif entry.kind == "assistant":
-                line.append(entry.content, style="#e2e7e5")
             elif entry.kind == "tool_call":
                 line.append(f"Tool call · {entry.label}\n", style="bold #7fa79e")
                 line.append(self._indent(entry.content), style="#899590")
@@ -257,12 +260,14 @@ class HarnessTuiApp(App[None]):
         for message in self._local_messages:
             history.write(Text(message, style="#9fbcb5"))
         for entry in self._live_timeline:
+            if entry.kind == "text":
+                history.write(Markdown(entry.content))
+                history.write(Text(""))
+                continue
             live = Text()
             if entry.kind == "reasoning":
                 live.append("Thinking\n", style="bold #9488b3")
                 live.append(self._indent(entry.content), style="dim #8f9694")
-            elif entry.kind == "text":
-                live.append(entry.content, style="#e2e7e5")
             elif entry.kind == "tool_call":
                 live.append(f"Tool call · {entry.label}\n", style="bold #7fa79e")
                 live.append(self._indent(entry.content), style="#899590")

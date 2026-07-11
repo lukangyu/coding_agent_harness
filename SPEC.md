@@ -352,6 +352,11 @@ results use the same 1,200-character preview limit and explicit
 `[preview truncated]` marker. Every timeline redraw or append scrolls the
 conversation view to its newest message.
 
+Agent final answers and live answer-text entries render through Rich Markdown,
+including headings, lists, emphasis, tables, links, and fenced code. User
+messages, Thinking, ToolCall JSON, and Tool results remain literal text so
+commands, logs, and source snippets are not reinterpreted as Markdown.
+
 The factory fails closed for missing credentials or invalid model/protocol/URL
 configuration, and fails closed with `provider_adapter_not_configured` for real
 providers whose adapters are not implemented. When `[model.retry]` is
@@ -424,7 +429,7 @@ Workspace Hooks are declarative governance rules compiled from ordered `[[govern
 
 Configured Hooks execute through the existing `HookChain`. Built-in dangerous-command and visibility rules run first and cannot be weakened by an allow Hook. Post Hooks receive only the bounded Observation after result processing and place static annotations under `observation.metadata.hook_annotations[hook_id]`. Primary and Worker runtimes share the compiled chain; Worker visibility remains a strict ceiling.
 
-Approval records follow one deterministic state machine: `pending -> approved -> consumed` or `pending -> denied`. Grant and denial accept only pending records. An approved record is consumed immediately before Tool dispatch, so a repeated approval submission cannot execute the stored ToolCall again. A persisted approved record may be resumed once after a crash before consumption; consumed and denied records produce bounded `ApprovalRejected` events without allocating another Run. This provides at-most-once dispatch under the existing one-writer-per-workspace assumption.
+Approval records follow one deterministic state machine: `pending -> approved -> consumed` or `pending -> denied`. Grant and denial accept only pending records. An approved record is consumed immediately before Tool dispatch, so a repeated approval submission cannot execute the stored ToolCall again. After approval, the original Tool executes, its correlated ToolResult is appended, and the same Thread enters a new Run that automatically continues ReAct. A denial does not execute the Tool; it appends a correlated failed `approval_denied` ToolResult and likewise continues ReAct so the model can choose a safer alternative. Persisted approval records retain optional GoalSpec resume metadata. Terminal replay of consumed or denied records is rejected without a second side effect. This provides at-most-once dispatch under the existing one-writer-per-workspace assumption.
 
 Every visible `run_command` passes through an injected `CommandRiskStrategy` before workspace Hooks. The built-in classifier requires approval for destructive/privileged/process-control commands, network and publish operations, protected secret paths, active shell composition, dynamic interpreter snippets, malformed quoting, feedback commands without an explicit purpose, and unknown executables. It automatically allows understood read-only command shapes and purpose-tagged test/lint/typecheck/build shapes. Assessments contain only decision, stable reason code, and risk class; they never retain command text. An allow Hook cannot override an approval-required assessment.
 
@@ -750,7 +755,7 @@ MVP tools:
 - `update_plan`
 - `finish`
 
-`ask_user` is a control tool, not a goal-mode special case. Any visible profile may use it when the current ReAct turn needs user clarification. The runtime turns the tool call into an `input_required` pause with a `question_id`; `UserInputSubmitted` resumes the same thread with a new run id and appends the answer to context before continuing.
+`ask_user` is a normal control Tool, not a goal-mode special case. Any visible profile may use it when the current ReAct turn needs user clarification. Runtime persists the pending ToolCall and returns `input_required` with a `question_id`. `UserInputSubmitted` becomes the correlated successful ToolResult for that `ask_user` call, then resumes the same Thread under a new Run. The answer is not injected as an unrelated user message. GoalSpec metadata survives the pause.
 `update_plan` is a control tool for maintaining a compact task plan through the unified tool chain. It appends plan observations to context instead of creating a second planning runtime or mutable hidden plan store.
 - `write_memory`
 - `search_memory`

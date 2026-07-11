@@ -499,9 +499,10 @@ def test_runtime_resumes_persisted_approval_on_original_context(tmp_path):
     first_runtime = persistent_runtime_target(tmp_path, provider=first_provider)
     blocked = first_runtime.run_user_message("run approved command")
 
+    second_provider = SequencedRecordingProvider([{"final_message": "continued"}])
     second_runtime = persistent_runtime_target(
         tmp_path,
-        provider=SequencedRecordingProvider([]),
+        provider=second_provider,
         thread_id=first_runtime.thread_id,
     )
     resumed = second_runtime.submit_approval(
@@ -515,11 +516,21 @@ def test_runtime_resumes_persisted_approval_on_original_context(tmp_path):
         )
     )
 
-    assert resumed.status == "resumed"
+    assert resumed.status == "finished"
+    assert resumed.final_message == "continued"
     assert (tmp_path / "approved-persistent.txt").read_text(encoding="utf-8") == "approved"
     observations = [block for block in second_runtime.ledger.list() if block.block_type == "observation"]
     assert observations
     assert observations[-1].source == "tool_result"
+    exchange = [
+        message
+        for message in second_provider.requests[0]["messages"]
+        if message["role"] in {"assistant_tool_call", "tool_observation"}
+    ]
+    assert [message["role"] for message in exchange[-2:]] == [
+        "assistant_tool_call",
+        "tool_observation",
+    ]
 
     third_runtime = persistent_runtime_target(
         tmp_path,
@@ -1944,7 +1955,10 @@ def test_goal_mode_records_budget_exceeded_event_when_goal_stays_unsatisfied(tmp
 
 
 def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
-    runtime = ReActRuntime.for_test(workspace_root=tmp_path, model_script=[])
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[{"final_message": "continued after approval"}],
+    )
 
     def require_approval(_context: HookContext) -> HookResult:
         return HookResult(hook_id="manual-review", result="require_approval", reason="manual approval required")
@@ -1973,7 +1987,8 @@ def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
     )
     result = runtime.submit_approval(submission)
 
-    assert result.status == "resumed"
+    assert result.status == "finished"
+    assert result.final_message == "continued after approval"
     assert (tmp_path / "resumed.txt").read_text(encoding="utf-8") == "resumed"
     event_types = [event.event_type for event in result.events]
     assert "ApprovalSubmitted" in event_types
@@ -1984,6 +1999,80 @@ def test_runtime_approval_submission_resumes_same_thread_with_new_run(tmp_path):
     assert approval_granted.payload["tool_call_id"] == "tc-approval-ingress"
     assert approval_granted.payload["resume_run_id"].startswith("runtime-run-")
     assert all(event.thread_id == runtime.thread_id for event in result.events)
+
+
+def test_runtime_denied_approval_returns_failed_tool_result_and_continues(tmp_path):
+    command = "printf denied > should-not-exist.txt # rm -rf /"
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "run_command", "args": {"cmd": command}}},
+            {"final_message": "chose a safer alternative"},
+        ],
+    )
+    blocked = runtime.run_user_message("try risky command")
+
+    resumed = runtime.submit_approval(
+        ApprovalSubmitted.normalize(
+            {
+                "request_id": "deny-approval",
+                "approval_id": blocked.approval_id,
+                "thread_id": runtime.thread_id,
+                "decision": "denied",
+            }
+        )
+    )
+
+    assert resumed.status == "finished"
+    assert resumed.final_message == "chose a safer alternative"
+    assert not (tmp_path / "should-not-exist.txt").exists()
+    denied = next(
+        block
+        for block in runtime.ledger.list()
+        if block.metadata.get("classification") == "approval_denied"
+    )
+    assert denied.metadata["ok"] is False
+    assert denied.metadata["tool_name"] == "run_command"
+
+
+def test_goal_approval_resume_preserves_goal_supervision(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "run_command",
+                    "args": {
+                        "cmd": "printf 'tests pass' # rm -rf /",
+                        "purpose": "test",
+                    },
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "verified"}}},
+        ],
+    )
+    goal = GoalSpec(
+        goal_id="goal-approval",
+        objective="verify tests",
+        success_criteria=["fact:classification:test_passed"],
+    )
+    blocked = runtime.run_goal_message("run verification", goal_spec=goal)
+    approval = runtime.tool_execution.approval_store.get(blocked.approval_id)
+
+    resumed = runtime.submit_approval(
+        ApprovalSubmitted.normalize(
+            {
+                "request_id": "approve-goal",
+                "approval_id": blocked.approval_id,
+                "thread_id": runtime.thread_id,
+                "decision": "approved",
+            }
+        )
+    )
+
+    assert approval.metadata["goal_spec"]["goal_id"] == goal.goal_id
+    assert resumed.status == "finished"
+    assert resumed.final_message == "verified"
 
 
 def test_runtime_ask_user_pauses_and_resumes_with_answer_context(tmp_path):
@@ -2017,7 +2106,17 @@ def test_runtime_ask_user_pauses_and_resumes_with_answer_context(tmp_path):
 
     assert resumed.status == "finished"
     assert resumed.final_message == "Use pytest"
-    assert any(block.block_type == "user_input" and block.content == "Use pytest" for block in runtime.ledger.list())
+    assert not any(block.block_type == "user_input" for block in runtime.ledger.list())
+    answer_result = next(
+        block
+        for block in runtime.ledger.list()
+        if block.block_type == "observation"
+        and block.metadata.get("tool_name") == "ask_user"
+    )
+    ask_call = runtime.ledger.list()[runtime.ledger.list().index(answer_result) - 1]
+    assert ask_call.block_type == "model_tool_call"
+    assert ask_call.metadata["tool_call_id"] == answer_result.metadata["tool_call_id"]
+    assert answer_result.content == "Use pytest"
     resumed_event_types = [event.event_type for event in resumed.events]
     assert "UserInputSubmitted" in resumed_event_types
     assert "ThreadResumed" in resumed_event_types
