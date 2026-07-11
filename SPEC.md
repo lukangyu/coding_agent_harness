@@ -79,7 +79,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
-Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, model provider metadata, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model provider and model ids into runtime construction so provider-neutral `ModelRequest` records reflect the active model identity. Compression remains disabled until host wiring explicitly supplies both `CompressionPolicy` and `ModelContextCompressor`.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model identity and context options into runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
 
 ### session/ and thread/
 
@@ -159,8 +159,8 @@ Stores versioned context templates, including:
 - subagent prompts
 - goal prompts
 
-Prompt templates are repository artifacts with version and hash metadata.
-`PromptRegistry` supports multiple versions per template id, exact version lookup, latest-version lookup, deterministic listing, and duplicate `(template_id, version)` rejection.
+Prompt templates are package-owned artifacts with version and hash metadata, included in the Python distribution rather than resolved from the current working directory.
+`PromptRegistry` supports built-in loading, external-directory loading, multiple versions per template id, exact version lookup, latest-version lookup, deterministic listing, and duplicate `(template_id, version)` rejection.
 
 ### context/
 
@@ -673,6 +673,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-documentation-readiness-review.md`
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-consistency-review.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-cli-context-compression-wiring-design.md`
 
 Detailed module records live under:
 

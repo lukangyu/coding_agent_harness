@@ -228,7 +228,7 @@ prompt_id = "builtin.compression.context-summary"
 prompt_version = "1"
 ```
 
-The default remains disabled until host wiring supplies a compressor. Tests may enable it explicitly with a mock provider.
+The default remains disabled. CLI host wiring now constructs the policy and compressor when `enabled=true`; tests may enable it with a mock provider.
 
 Validation rules:
 

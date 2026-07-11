@@ -1408,6 +1408,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add a minimal non-streaming `OpenAIModelProvider` behind the provider-neutral `model/` port.
 - [x] Route CLI `run`, `goal`, and `answer` through provider-aware runtime assembly with config-only provider selection, conditional mock scripts, workspace credentials, safe setup errors, and OpenAI role normalization.
 - [x] Add explicitly enabled automatic context compression with stable-prefix policy, versioned prompt, append-only checkpoints, safe failure fallback, and replay invariants.
+- [x] Package built-in prompt artifacts and assemble configured context window/compression dependencies through the shared CLI runtime path.
 - [x] Reuse deterministic tool-result secret redaction before persisting model-generated summary checkpoints.
 - [x] Add host-process `SandboxPolicy` for execution path, command, and timeout checks before local handlers run.
 

@@ -77,7 +77,24 @@ Model request messages carry stable block identity, content hashes, and an expli
 The event log records a slim `ModelRequestPrepared` diagnostic event with provider/model identity, cache, and count fields, not prompt text.
 Tool observations appended to the context ledger preserve structured metadata such as classifications, edit summaries, success state, truncation state, and artifact reference summaries.
 
-Automatic context compression is disabled by default. Host code can explicitly provide `CompressionPolicy` and `ModelContextCompressor` to `ReActRuntime`. Above the configured threshold, the runtime summarizes a stable old prefix, applies deterministic secret-like redaction, appends a `summary_checkpoint`, places it before recent blocks in the projected window, and reuses it on later turns. Failed compression records safe `ContextCompressionFailed` and `model.compress` diagnostics and continues the normal model request.
+Automatic context compression is disabled by default. Enable it for CLI-created runtimes with:
+
+```toml
+[context]
+max_tokens = 4000
+
+[context.compression]
+enabled = true
+trigger_ratio = 0.8
+target_ratio = 0.5
+min_blocks = 2
+prompt_id = "builtin.compression.context-summary"
+prompt_version = "1"
+```
+
+The CLI validates these settings before model execution and constructs the policy and compressor over the same configured provider used by normal turns. Above the threshold, runtime summarizes a stable old prefix, applies deterministic secret-like redaction, appends a `summary_checkpoint`, places it before recent blocks in the projected window, and reuses it on later turns. Failed compression records safe `ContextCompressionFailed` and `model.compress` diagnostics and continues the normal model request.
+
+For deterministic mock runs, a turn that triggers compression consumes `{"summary":"..."}` from the script immediately before that turn's normal `{"decision":...}` response. Built-in system, profile, and compression prompts are shipped as Python package data and resolve independently of the current working directory.
 
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 
@@ -107,7 +124,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
-- Automatic compression must be explicitly wired by the host. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
+- Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 
 ## Distribution

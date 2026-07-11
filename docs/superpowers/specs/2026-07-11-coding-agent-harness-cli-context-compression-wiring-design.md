@@ -1,6 +1,6 @@
 # Coding Agent Harness CLI Context Compression Wiring Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 

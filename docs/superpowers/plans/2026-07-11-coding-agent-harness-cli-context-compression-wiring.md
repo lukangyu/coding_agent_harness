@@ -28,51 +28,51 @@ Remove the superseded top-level `prompts/**/*.md` copies after package-owned loa
 
 ## Task 1: Package-Owned Built-In Prompts
 
-- [ ] Add failing tests that `PromptRegistry.load_builtin()` loads `builtin.system.base`, `builtin.profile.coding`, and exact `builtin.compression.context-summary@1` independently of CWD.
-- [ ] Confirm the focused prompt registry tests fail because `load_builtin()` does not exist.
-- [ ] Move canonical prompt Markdown files under `src/coding_agent_harness/prompts/templates/`.
-- [ ] Implement `PromptRegistry.load_builtin()` by loading the package-relative templates directory.
-- [ ] Add setuptools package-data configuration for `prompts/templates/**/*.md`.
-- [ ] Build a wheel and inspect it to prove all three Markdown templates are included.
-- [ ] Run `pytest tests/unit/test_prompt_registry.py -q`, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: package built-in prompts`.
+- [x] Add failing tests that `PromptRegistry.load_builtin()` loads `builtin.system.base`, `builtin.profile.coding`, and exact `builtin.compression.context-summary@1` independently of CWD.
+- [x] Confirm the focused prompt registry tests fail because `load_builtin()` does not exist.
+- [x] Move canonical prompt Markdown files under `src/coding_agent_harness/prompts/templates/`.
+- [x] Implement `PromptRegistry.load_builtin()` by loading the package-relative templates directory.
+- [x] Add setuptools package-data configuration for `prompts/templates/**/*.md`.
+- [x] Build a wheel and inspect it to prove all three Markdown templates are included.
+- [x] Run `pytest tests/unit/test_prompt_registry.py -q`, `make test`, and `git diff --check`.
+- [x] Commit as `feat: package built-in prompts`.
 
 ## Task 2: Context Configuration Translation
 
-- [ ] Add failing unit tests for a CLI-local context assembly helper.
-- [ ] Prove disabled compression returns configured `context_max_tokens` with no policy/compressor.
-- [ ] Prove enabled compression constructs `CompressionPolicy` from the snapshot and a `ModelContextCompressor` using the already selected model and exact prompt version.
-- [ ] Add parameterized invalid configuration tests for table/type/range failures.
-- [ ] Add missing-prompt and wrong-kind prompt tests with stable bootstrap codes.
-- [ ] Confirm tests fail because the assembly helper does not exist.
-- [ ] Implement `_context_runtime_options(snapshot, model, provider_id, prompt_registry=None)` in `cli.py`.
-- [ ] Translate expected failures to safe `CliBootstrapError` codes without raw values or prompt content.
-- [ ] Run `pytest tests/unit/test_config_ingress.py tests/unit/test_prompt_registry.py -q`, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: assemble context compression settings`.
+- [x] Add failing unit tests for a CLI-local context assembly helper.
+- [x] Prove disabled compression returns configured `context_max_tokens` with no policy/compressor.
+- [x] Prove enabled compression constructs `CompressionPolicy` from the snapshot and a `ModelContextCompressor` using the already selected model and exact prompt version.
+- [x] Add parameterized invalid configuration tests for table/type/range failures.
+- [x] Add missing-prompt and wrong-kind prompt tests with stable bootstrap codes.
+- [x] Confirm tests fail because the assembly helper does not exist.
+- [x] Implement `_context_runtime_options(snapshot, model, provider_id, prompt_registry=None)` in `cli.py`.
+- [x] Translate expected failures to safe `CliBootstrapError` codes without raw values or prompt content.
+- [x] Run `pytest tests/unit/test_config_ingress.py tests/unit/test_prompt_registry.py -q`, `make test`, and `git diff --check`.
+- [x] Commit as `feat: assemble context compression settings`.
 
 ## Task 3: Shared CLI Runtime Wiring
 
-- [ ] Extend runtime assembly tests to prove `_runtime_from_workspace()` passes context max tokens and enabled compression dependencies.
-- [ ] Add a deterministic integration test that builds through `_runtime_from_workspace()`, seeds old context, consumes a summary response before a finish decision, and records a summary checkpoint.
-- [ ] Add a subprocess test proving invalid compression config returns safe JSON and exit code `2` without traceback or secret disclosure.
-- [ ] Confirm the new tests fail because runtime construction ignores context options.
-- [ ] Pass the helper result into the existing direct `ReActRuntime` constructor.
-- [ ] Do not change `run`, `goal`, or `answer`; they already share `_runtime_from_workspace()`.
-- [ ] Run targeted CLI/config/runtime tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: enable configured CLI context compression`.
+- [x] Extend runtime assembly tests to prove `_runtime_from_workspace()` passes context max tokens and enabled compression dependencies.
+- [x] Add a deterministic integration test that builds through `_runtime_from_workspace()`, seeds old context, consumes a summary response before a finish decision, and records a summary checkpoint.
+- [x] Add a subprocess test proving invalid compression config returns safe JSON and exit code `2` without traceback or secret disclosure.
+- [x] Confirm the new tests fail because runtime construction ignores context options.
+- [x] Pass the helper result into the existing direct `ReActRuntime` constructor.
+- [x] Do not change `run`, `goal`, or `answer`; they already share `_runtime_from_workspace()`.
+- [x] Run targeted CLI/config/runtime tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: enable configured CLI context compression`.
 
 ## Task 4: Documentation And Final Verification
 
-- [ ] Mark the design implemented only after behavior tests pass.
-- [ ] Update the original compression design to record completed CLI host wiring.
-- [ ] Update `SPEC.md`, `PLAN.md`, and `README.md` with enablement, validation, mock script ordering, package-owned prompts, and remaining limits.
-- [ ] Record TDD evidence and the exact final `make test` count in `AGENT_LOG.md`.
-- [ ] Mark every completed plan checkbox.
-- [ ] Run focused tests for prompts, config assembly, CLI, compression runtime, and distribution.
-- [ ] Run `make test`, `git diff --check`, and an incomplete-marker scan.
-- [ ] Rebuild and inspect the wheel after all edits.
-- [ ] Commit as `docs: record CLI context compression wiring`.
-- [ ] Confirm a clean worktree and review the focused commit sequence.
+- [x] Mark the design implemented only after behavior tests pass.
+- [x] Update the original compression design to record completed CLI host wiring.
+- [x] Update `SPEC.md`, `PLAN.md`, and `README.md` with enablement, validation, mock script ordering, package-owned prompts, and remaining limits.
+- [x] Record TDD evidence and the exact final `make test` count in `AGENT_LOG.md`.
+- [x] Mark every completed plan checkbox.
+- [x] Run focused tests for prompts, config assembly, CLI, compression runtime, and distribution.
+- [x] Run `make test`, `git diff --check`, and an incomplete-marker scan.
+- [x] Rebuild and inspect the wheel after all edits.
+- [x] Commit as `docs: record CLI context compression wiring`.
+- [x] Confirm a clean worktree and review the focused commit sequence.
 
 ## Verification Commands
 

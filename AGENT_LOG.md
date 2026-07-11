@@ -201,6 +201,11 @@
 - Replaced script-only CLI assembly with one provider-aware path for `run`, `goal`, and `answer`; mock mode requires scripts, OpenAI mode uses workspace credentials, and conflicting inputs fail before provider construction.
 - Added stable JSON setup errors with exit code `2` and process tests proving stored credentials are not disclosed. All provider construction and OpenAI transport tests remain network-free.
 - Verification after provider-aware CLI wiring: `make test` passed with 255 tests.
+- Added and accepted the CLI context compression wiring design, assigning package loading to `prompts/` and settings translation to the existing CLI composition root.
+- Moved built-in prompt artifacts into package data, added CWD-independent `PromptRegistry.load_builtin()`, and verified all three Markdown templates inside a built wheel.
+- Added fail-closed context/compression settings translation with exact prompt version and kind validation over the already selected provider.
+- Wired `context.max_tokens` and optional compression dependencies into the shared `run`/`goal`/`answer` runtime path, with deterministic checkpoint and safe CLI error tests.
+- Verification after CLI context compression wiring: `make test` passed with 274 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
