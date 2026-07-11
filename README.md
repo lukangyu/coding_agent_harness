@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, persisted Session/Thread lifecycle, per-Thread append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, persisted Session/Thread lifecycle, per-Thread append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, bounded WorkerThread ReAct execution and result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -78,6 +78,8 @@ Built-in profiles use the same ReAct runtime:
 - `plan`: workspace, control, and artifact tools
 - `review`: workspace, control, and artifact tools
 - `research`: workspace, control, artifact, and scratchpad-memory tools
+
+The Coding profile can delegate through `spawn_worker_thread` followed by `run_worker_thread`. A worker executes synchronously with its own profile, append-only context, events, state, and turn budget, then returns a bounded observation to the parent. Worker tools cannot exceed the parent's configured visible-tool ceiling and cannot recursively manage other workers. `get_worker_messages` and `merge_worker_result` read both inbound tasks and outbound worker results.
 
 System and profile prompts are exact versioned package artifacts. Runtime appends them once as pinned `system` and `developer` context before user messages. Compression never summarizes or replaces this prefix. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
 
@@ -164,6 +166,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
+- Worker execution is synchronous. Concurrent/background workers, nested workers, cancellation propagation, and direct CLI continuation of worker approval or user-input pauses are deferred.
 - Session, Thread, and Context persistence uses append-only workspace-local files and assumes one writer per workspace. File locking, transactional cross-file recovery, and compaction are deferred.
 - Profiles are selected per Thread at creation time; mid-Thread profile switching is intentionally unsupported.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.

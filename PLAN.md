@@ -1418,6 +1418,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Resume runtime run/request/tool correlation and filter result events by active Thread.
 - [x] Correlate pending approvals and user inputs to Session/Thread/Run targets.
 - [x] Add CLI Session/Thread lifecycle commands and cross-process target-aware runtime assembly.
+- [x] Add `run_worker_thread` through the unified Tool/skill/governance/dispatcher chain.
+- [x] Execute bounded WorkerThread tasks through the existing ReActRuntime with separate profile, context, events, state, and run ids.
+- [x] Enforce parent ownership, worker status/budget rules, parent tool ceilings, and no nested worker management.
+- [x] Persist Worker-to-parent result/failure messages and project bounded feedback into the parent loop.
 
 Current verification command:
 

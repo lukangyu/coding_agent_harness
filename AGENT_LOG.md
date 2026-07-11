@@ -226,6 +226,17 @@
   - `08e0dcb` resume persistent thread runtime
   - `31ed26e` correlate pending controls to threads
   - `da70cdc` manage persistent CLI threads
+- Added and accepted the Worker ReAct execution design and plan, preserving one runtime and one Tool abstraction.
+- Added `run_worker_thread` to the worker skill, bidirectional Thread conversation queries, deterministic worker ownership/status/budget transitions, and bounded result messages.
+- Added `runtime/worker.py` as a thin adapter that invokes the existing `ReActRuntime` on a WorkerThread target rather than implementing another agent loop.
+- Composed immutable worker profiles, pinned prompts, per-Worker context/state/events, continued run ids, parent visibility ceilings, and hidden nested-worker tools.
+- Persisted terminal `finish` messages in ContextLedger so resumed primary and Worker Threads retain their prior final responses.
+- Verified parent-to-worker-to-parent execution, nested-worker denial, budget feedback, replay invariants, and cross-runtime Worker context continuation with mock providers.
+- Final verification after Worker ReAct execution: `make test` passed with 356 tests.
+- Worker ReAct execution commits:
+  - `9098786` define worker execution contracts
+  - `bf4819e` coordinate worker execution state
+  - `5cf0cc5` execute worker react threads
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

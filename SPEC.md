@@ -532,6 +532,7 @@ MVP tools:
 - `read_artifact`
 - `list_artifacts`
 - `spawn_worker_thread`
+- `run_worker_thread`
 - `send_worker_message`
 - `list_worker_threads`
 - `close_worker_thread`
@@ -539,6 +540,8 @@ MVP tools:
 - `merge_worker_result`
 
 Worker-thread tools must only operate on worker threads owned by the current parent thread. Sibling workers, primary threads, and unknown thread ids produce failed observations without mutating messages, statuses, or parent context.
+
+`run_worker_thread` synchronously executes a bounded task through the same `ReActRuntime` on the WorkerThread's immutable profile, persisted context, state, and event stream. Its visible tools are `worker profile tools ∩ parent visible-tool ceiling`, with all Thread-management tools removed to prevent recursive workers. Completion or failure is written as a Worker-to-parent `ThreadMessage` and returned as a bounded parent observation. Worker runs may be resumed explicitly and continue their own run/request ids. Async workers, nested workers, and direct worker approval/user-input continuation are deferred.
 
 There is no separate `read_file_range` in the MVP; `read_file` reads a bounded workspace file through the unified tool path.
 
