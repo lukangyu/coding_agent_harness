@@ -1,6 +1,6 @@
 # Coding Agent Harness One-Shot Approval Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 

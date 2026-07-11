@@ -159,7 +159,7 @@ Governance runs before execution. Hidden tools are denied. Dangerous shell comma
 
 Agent-facing `read_file`, `list_files`, and `rg_search` cannot read or expose `.coding-agent/credentials.json`; canonical checks also reject symlink aliases. Denial is recorded as a bounded `protected_path` sandbox observation without credential content. Credential setup/status/clear remain host CLI operations.
 
-Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
+Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes. Records move only through `pending -> approved -> consumed` or `pending -> denied`; dispatch consumes approval before side effects, and duplicate or terminal submissions are rejected without creating another Tool execution.
 
 Worker-thread tools are scoped to the current parent thread. Sibling workers and primary threads cannot be messaged, closed, read, or merged through another parent.
 
@@ -227,6 +227,7 @@ Provider-neutral `ModelError` failures become failed `model` observations and `M
 - Worker execution is synchronous. Concurrent/background workers, nested workers, cancellation propagation, and direct CLI continuation of worker approval or user-input pauses are deferred.
 - Workspace Hook config supports only bounded declarative built-in effects. Dynamic Python/shell Hooks, signed plugins, trust sandboxes, Hook subprocess timeouts, and hot reload are deferred.
 - Session, Thread, and Context persistence uses append-only workspace-local files and assumes one writer per workspace. File locking, transactional cross-file recovery, and compaction are deferred.
+- Approval consumption provides at-most-once dispatch only under that one-writer assumption. Concurrent CLI writers are not locked, and a crash after consumption may lose an uncertain Tool result rather than retry the side effect.
 - Profiles are selected per Thread at creation time; mid-Thread profile switching is intentionally unsupported.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.

@@ -1444,6 +1444,8 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add deterministic Mock provider failure injection and retry payload replay validation, bringing the suite to 15 invariants.
 - [x] Deny canonical credential-store reads and omit the protected path from Agent-facing workspace listing/search tools.
 - [x] Prove direct, symlink-alias, ripgrep/fallback, and ReAct ContextLedger protection with deterministic tests.
+- [x] Add one-way `pending -> approved -> consumed` / `pending -> denied` approval transitions.
+- [x] Consume approved ToolCalls before dispatch and reject duplicate Runtime/CLI approval submissions without a second side effect.
 
 Current verification command:
 

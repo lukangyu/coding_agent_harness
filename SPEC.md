@@ -260,12 +260,14 @@ Owns deterministic safety and permission mechanisms:
 - visibility policy
 - execution policy
 - risk classification
-- approval required / denied / approved
+- approval required / denied / approved / consumed
 - deterministic local hook chain for pre-tool policy decisions and post-tool observation annotations
 
 Workspace Hooks are declarative governance rules compiled from ordered `[[governance.hooks]]` records. A Hook has a unique id/version, `before_tool_call` or `after_tool_call` point, registered Tool names, and an allowed built-in effect. Pre effects are `allow`, `warn`, `deny`, or `require_approval`; post effects are `warn` or static `annotate`. Unknown fields, tools, effects, duplicates, invalid types, or oversized content fail runtime assembly with `hook_configuration_invalid`.
 
 Configured Hooks execute through the existing `HookChain`. Built-in dangerous-command and visibility rules run first and cannot be weakened by an allow Hook. Post Hooks receive only the bounded Observation after result processing and place static annotations under `observation.metadata.hook_annotations[hook_id]`. Primary and Worker runtimes share the compiled chain; Worker visibility remains a strict ceiling.
+
+Approval records follow one deterministic state machine: `pending -> approved -> consumed` or `pending -> denied`. Grant and denial accept only pending records. An approved record is consumed immediately before Tool dispatch, so a repeated approval submission cannot execute the stored ToolCall again. A persisted approved record may be resumed once after a crash before consumption; consumed and denied records produce bounded `ApprovalRejected` events without allocating another Run. This provides at-most-once dispatch under the existing one-writer-per-workspace assumption.
 
 `PreHookEvaluated` and `PostHookEvaluated` events contain only Tool name, Hook ids, result classifications, and the canonical Hook-set hash. Hook reasons and annotations are not copied into events. Arbitrary Python imports, shell commands, network Hooks, dynamic plugin discovery, and untrusted Hook execution are not supported by workspace config.
 - hidden-tool protection
@@ -406,6 +408,7 @@ Governance must intercept risky behavior before execution:
 - deny credential-file reads unless explicitly allowed
 - deny destructive commands by deterministic pattern and risk rules
 - record policy decisions as events
+- consume each approved ToolCall once and reject terminal approval replay
 
 Execution sandbox policy must reject path escapes, invalid commands, and invalid timeout values as failed tool results with `sandbox_violation` metadata. Docker/process isolation remains a future replacement for the host-process sandbox policy.
 
@@ -486,7 +489,7 @@ Core persistent or replay-relevant records:
 - `Tool`
 - `ToolCall`
 - `PolicyDecision`
-- `ApprovalRequest`
+- `ApprovalRecord`
 - `ApprovedToolCall`
 - `RawToolResult`
 - `Observation`
@@ -678,6 +681,7 @@ The project is acceptable when:
 - CI includes a `.gitlab-ci.yml` job named `unit-test`
 - README documents installation, tests, credentials, limits, and security boundaries
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
+- repeated approval submissions cannot dispatch the same stored ToolCall twice
 
 Required deterministic demos:
 
@@ -728,6 +732,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-evidence-goal-governor-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-retry-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-protected-workspace-read-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-one-shot-approval-design.md`
 
 Detailed module records live under:
 

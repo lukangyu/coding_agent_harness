@@ -310,6 +310,11 @@
 - Added canonical `SandboxPolicy` protected-read classification and applied it to `read_file`, `list_files`, and both `rg_search` implementations.
 - Documented that credential storage is owner-restricted plaintext and that direct workspace path rules do not sandbox the host shell command runner.
 - Final verification after protected workspace reads: `make test` passed with 504 tests; wheel and CLI ContextLedger disclosure smoke tests passed.
+- Added the one-shot approval state-machine design and TDD plan in the existing governance approval module.
+- Confirmed Store contract failure first, then confirmed three Runtime/CLI duplicate-execution failures after the Store became strict.
+- Implemented typed one-way approval transitions and pre-dispatch consumption, preserving one recovery from an approved-but-not-consumed record.
+- Added unit, Runtime, and cross-process CLI tests proving duplicate submissions create only one `ToolExecutionStarted` event and one side effect.
+- Final verification after one-shot approvals: `make test` passed with 506 tests; duplicate CLI, replay, and wheel smoke tests passed.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
