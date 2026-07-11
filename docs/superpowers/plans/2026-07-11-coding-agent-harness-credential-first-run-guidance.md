@@ -28,7 +28,7 @@ Parallel: no; CLI schema and docs must match exactly.
 
 Verification: `pytest tests/unit/test_model_credentials.py tests/unit/test_distribution_assets.py tests/integration/test_cli_replay.py -q`.
 
-- [ ] Confirm guidance tests fail first.
-- [ ] Implement safe remediation and complete setup/update/status/clear docs.
+- [x] Confirm guidance tests fail first.
+- [x] Implement safe remediation and complete setup/update/status/clear docs.
 - [ ] Run focused/full tests and commit.
 - [ ] Audit a clean worktree.

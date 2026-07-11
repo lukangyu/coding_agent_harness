@@ -182,21 +182,35 @@ System, profile, and seven built-in Skill prompts are exact versioned package ar
 
 Profile identity is stored on `ThreadRecord` and remains fixed for that Thread. Use `thread create --profile ID` to start another trajectory with a different profile; changing workspace `agent.profile` affects only subsequently created default Threads.
 
-## Credentials
+## First-Run Credential Setup
 
 No API keys are required for deterministic scripts or tests. To run the configured OpenAI adapter, first select it in workspace config, then store a credential, and invoke the same command without `--model-script`:
 
 ```bash
 mkdir -p .coding-agent
 printf '[model]\nprovider = "openai"\nmodel = "gpt-5.2"\n' > .coding-agent/settings.toml
-printf "%s" "$OPENAI_API_KEY" | python -m coding_agent_harness.cli credentials set --workspace . --provider openai --secret-stdin
-python -m coding_agent_harness.cli run --workspace . --message "inspect README and report risks"
-python -m coding_agent_harness.cli goal --workspace . --message "make the requested change" --objective "tests pass" --criteria "make test passes"
+printf "%s" "$OPENAI_API_KEY" | coding-agent-harness credentials set --workspace . --provider openai --secret-stdin
+coding-agent-harness run --workspace . --message "inspect README and report risks"
+coding-agent-harness goal --workspace . --message "make the requested change" --objective "tests pass" --criteria "make test passes"
 ```
 
 `credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git and written with best-effort owner-only `0600` permissions. It is still a plaintext local file, not an encrypted keychain; local users or processes with sufficient filesystem access can read it. The minimal OpenAI provider adapter reads through this boundary when host wiring passes a `ModelCredentialStore`, without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
 
-Expected provider setup failures exit with code `2` and write stable JSON to stderr, for example `{"error":{"code":"provider_credentials_missing","provider_id":"openai"}}`. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
+Use `credentials status` to check configuration without revealing the value:
+
+```bash
+coding-agent-harness credentials status --workspace . --provider openai
+```
+
+Run `credentials set` again to update the stored value. Remove it explicitly when no longer needed:
+
+```bash
+coding-agent-harness credentials clear --workspace . --provider openai
+```
+
+This owner-restricted JSON store is a plaintext fallback, not an OS keychain or encrypted secret service. `--secret-stdin` keeps the value out of command arguments, but it may still be observable to sufficiently privileged local processes and remains on disk until cleared.
+
+Expected provider setup failures exit with code `2` and write stable JSON to stderr. A missing OpenAI credential includes a content-free setup command with a literal `WORKSPACE` placeholder; it never includes the actual path or secret. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
 
 ## Security Boundaries
 

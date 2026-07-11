@@ -53,3 +53,14 @@ def test_readme_contains_complete_mock_and_container_quick_start():
     assert "docker build -t coding-agent-harness ." in readme
     assert '-v "$PWD:/workspace"' in readme
     assert "config-check --workspace /workspace" in readme
+
+
+def test_readme_contains_complete_first_run_credential_flow():
+    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "## First-Run Credential Setup" in readme
+    assert "--secret-stdin" in readme
+    assert "credentials status" in readme
+    assert "credentials clear" in readme
+    assert "Run `credentials set` again to update" in readme
+    assert "plaintext fallback" in readme

@@ -659,7 +659,11 @@ def test_openai_run_without_credentials_returns_safe_error(tmp_path):
 
     assert result.returncode == 2
     assert json.loads(result.stderr) == {
-        "error": {"code": "provider_credentials_missing", "provider_id": "openai"}
+        "error": {
+            "code": "provider_credentials_missing",
+            "provider_id": "openai",
+            "setup_command": "coding-agent-harness credentials set --workspace WORKSPACE --provider openai --secret-stdin",
+        }
     }
     assert "Traceback" not in result.stderr
 

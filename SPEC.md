@@ -430,6 +430,12 @@ MVP deterministic tests use `MockModelProvider` and require no credentials.
 
 The CLI exposes `credentials set --secret-stdin`, `credentials status`, and `credentials clear`. CLI output must never print secret values. Provider bootstrap errors must also omit credential values, raw exception messages, model scripts, provider payloads, and model-visible context.
 
+On the first OpenAI run without a configured secret, CLI returns stable
+`provider_credentials_missing` JSON with a safe installed-CLI setup command
+using literal `WORKSPACE` and `--secret-stdin`. The setup flow documents set,
+value-free status, update by setting again, and clear. No actual workspace path
+or secret is copied into remediation output.
+
 The current store is a Git-ignored plaintext JSON file with best-effort owner-only `0600` permissions, not an encrypted secret store. Local users or processes with sufficient filesystem access remain in the credential threat model.
 
 Future real provider support must still include:

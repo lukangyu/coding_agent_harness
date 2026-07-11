@@ -1,6 +1,6 @@
 # Coding Agent Harness Credential First-Run Guidance Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 
