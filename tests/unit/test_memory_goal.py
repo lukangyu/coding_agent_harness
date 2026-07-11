@@ -1,3 +1,4 @@
+from coding_agent_harness.core.contracts import Observation
 from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 import json
 
@@ -163,8 +164,16 @@ def test_goal_governor_evaluates_finish_attempt():
     spec = GoalSpec(goal_id="g-1", objective="make tests pass", success_criteria=["tests pass"])
 
     not_done = governor.evaluate_finish(goal_spec=spec, final_message="not yet")
-    done = governor.evaluate_finish(goal_spec=spec, final_message="tests pass")
+    self_reported = governor.evaluate_finish(goal_spec=spec, final_message="tests pass")
+    done = governor.evaluate_finish(
+        goal_spec=spec,
+        final_message="done",
+        observations=[
+            Observation(tool_name="run_command", content="tests pass", ok=True)
+        ],
+    )
 
     assert not_done.status == "not_satisfied_continue"
     assert "tests pass" in not_done.feedback
+    assert self_reported.status == "not_satisfied_continue"
     assert done.status == "satisfied"

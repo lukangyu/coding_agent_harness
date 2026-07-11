@@ -5,7 +5,7 @@ from coding_agent_harness.goal.evaluator import (
     GoalEvidenceEvaluator,
     GoalEvidenceItem,
 )
-from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
+from coding_agent_harness.goal.governor import GoalDecision, GoalGovernor, GoalSpec, GoalSpecError
 
 __all__ = [
     "DeterministicGoalEvidenceEvaluator",
@@ -13,6 +13,8 @@ __all__ = [
     "GoalEvidenceEvaluation",
     "GoalEvidenceEvaluator",
     "GoalEvidenceItem",
+    "GoalDecision",
     "GoalGovernor",
     "GoalSpec",
+    "GoalSpecError",
 ]

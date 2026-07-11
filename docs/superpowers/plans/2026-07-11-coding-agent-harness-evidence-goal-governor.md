@@ -16,14 +16,14 @@
 
 ## Task 2: Goal Decision And Stagnation Policy
 
-- [ ] Add failing GoalSpec validation and rich GoalDecision tests.
-- [ ] Add failing tests proving final-message claims are insufficient, partial progress is reported, and no-progress blocks at threshold.
-- [ ] Add failing tests proving criterion progress resets repeat count.
-- [ ] Confirm red tests.
-- [ ] Extend existing `GoalGovernor` with evaluator injection, bounded feedback, progress signatures, and repeat policy.
-- [ ] Preserve explicit opt-in behavior and compatible string criteria.
-- [ ] Run Governor tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: govern goal evidence progress`.
+- [x] Add failing GoalSpec validation and rich GoalDecision tests.
+- [x] Add failing tests proving final-message claims are insufficient, partial progress is reported, and no-progress blocks at threshold.
+- [x] Add failing tests proving criterion progress resets repeat count.
+- [x] Confirm red tests.
+- [x] Extend existing `GoalGovernor` with evaluator injection, bounded feedback, progress signatures, and repeat policy.
+- [x] Preserve explicit opt-in behavior and compatible string criteria.
+- [x] Run Governor tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: govern goal evidence progress`.
 
 ## Task 3: Append-Only Runtime Integration
 
