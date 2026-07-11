@@ -39,6 +39,14 @@ class PromptRegistry:
             raise KeyError(template_id)
         return max(candidates, key=lambda template: self._version_sort_key(template.version))
 
+    def resolve_ref(self, prompt_ref: str) -> PromptTemplate:
+        if not isinstance(prompt_ref, str) or "@" not in prompt_ref:
+            raise ValueError("invalid prompt reference")
+        template_id, version = prompt_ref.rsplit("@", 1)
+        if not template_id.strip() or not version.strip():
+            raise ValueError("invalid prompt reference")
+        return self.get(template_id, version=version)
+
     def list(self, kind: str | None = None) -> list[PromptTemplate]:
         values = self._templates.values()
         if kind is not None:

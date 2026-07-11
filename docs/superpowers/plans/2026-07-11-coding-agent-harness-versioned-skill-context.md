@@ -6,13 +6,13 @@
 
 ## Task 1: Prompt References And Skill Context
 
-- [ ] Add failing tests for exact prompt-ref parsing, malformed references, and exact-version lookup.
-- [ ] Add failing tests for deterministic SkillContext content/order/hashes and Tool-only manifests.
-- [ ] Confirm red tests.
-- [ ] Add `PromptRegistry.resolve_ref` and `SkillContext`/`SkillRegistry.build_context` in existing modules.
-- [ ] Preserve existing Tool-name projection and fail-closed unknown Skill behavior.
-- [ ] Run prompt/Skill tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: resolve versioned skill context`.
+- [x] Add failing tests for exact prompt-ref parsing, malformed references, and exact-version lookup.
+- [x] Add failing tests for deterministic SkillContext content/order/hashes and Tool-only manifests.
+- [x] Confirm red tests.
+- [x] Add `PromptRegistry.resolve_ref` and `SkillContext`/`SkillRegistry.build_context` in existing modules.
+- [x] Preserve existing Tool-name projection and fail-closed unknown Skill behavior.
+- [x] Run prompt/Skill tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: resolve versioned skill context`.
 
 ## Task 2: Built-In Skill Templates And Host Assembly
 

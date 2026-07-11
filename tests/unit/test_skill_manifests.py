@@ -3,7 +3,15 @@ from __future__ import annotations
 import pytest
 
 from coding_agent_harness.agent.profile import AgentProfileRegistry, built_in_profiles
+from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry, built_in_skill_manifests
+
+
+def _write_skill_prompt(path, *, template_id: str, version: str, content: str, kind: str = "skill") -> None:
+    path.write_text(
+        f"---\ntemplate_id: {template_id}\nversion: {version}\nkind: {kind}\n---\n{content}\n",
+        encoding="utf-8",
+    )
 
 
 def test_built_in_skill_manifests_expose_deterministic_tool_sets():
@@ -82,3 +90,66 @@ def test_profile_registry_rejects_duplicates_and_unknown_ids():
         registry.register(profile)
     with pytest.raises(KeyError, match="unknown agent profile"):
         registry.get("missing")
+
+
+def test_skill_registry_builds_deterministic_versioned_context_in_profile_order(tmp_path):
+    _write_skill_prompt(
+        tmp_path / "alpha.md",
+        template_id="test:skills/alpha",
+        version="1",
+        content="Use alpha carefully.",
+    )
+    _write_skill_prompt(
+        tmp_path / "beta.md",
+        template_id="test:skills/beta",
+        version="2",
+        content="Use beta precisely.",
+    )
+    prompts = PromptRegistry().load_directory(tmp_path)
+    skills = SkillRegistry.from_manifests(
+        [
+            SkillManifest("alpha", "Alpha", ("read_file",), prompt_ref="test:skills/alpha@1"),
+            SkillManifest("beta", "Beta", ("finish",), prompt_ref="test:skills/beta@2"),
+        ]
+    )
+
+    context = skills.build_context(("beta", "alpha"), prompts)
+
+    assert context is not None
+    assert context.skill_ids == ("beta", "alpha")
+    assert context.prompt_refs == ("test:skills/beta@2", "test:skills/alpha@1")
+    assert context.content == (
+        "# Active Skills\n\n"
+        "## beta\nUse beta precisely.\n\n"
+        "## alpha\nUse alpha carefully."
+    )
+    assert list(context.prompt_hashes) == ["beta", "alpha"]
+    assert len(context.prompt_hashes["beta"]) == 64
+    assert len(context.content_hash) == 64
+    with pytest.raises(TypeError):
+        context.prompt_hashes["beta"] = "tampered"
+
+
+def test_skill_registry_returns_no_context_for_tool_only_manifests(tmp_path):
+    skills = SkillRegistry.from_manifests(
+        [SkillManifest("tool-only", "No prompt", ("finish",), prompt_ref=None)]
+    )
+
+    assert skills.build_context(("tool-only",), PromptRegistry().load_directory(tmp_path)) is None
+
+
+def test_skill_registry_rejects_non_skill_prompt_kind(tmp_path):
+    _write_skill_prompt(
+        tmp_path / "wrong.md",
+        template_id="test:skills/wrong",
+        version="1",
+        content="wrong kind",
+        kind="profile",
+    )
+    prompts = PromptRegistry().load_directory(tmp_path)
+    skills = SkillRegistry.from_manifests(
+        [SkillManifest("wrong", "Wrong", ("finish",), prompt_ref="test:skills/wrong@1")]
+    )
+
+    with pytest.raises(ValueError, match="skill prompt must have kind skill"):
+        skills.build_context(("wrong",), prompts)

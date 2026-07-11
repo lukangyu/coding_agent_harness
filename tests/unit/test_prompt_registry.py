@@ -66,3 +66,42 @@ def test_prompt_registry_lists_all_versions_in_deterministic_order(tmp_path):
         ("profile.coding", "10"),
         ("profile.review", "2"),
     ]
+
+
+def test_prompt_registry_resolves_exact_versioned_reference_with_punctuation(tmp_path):
+    _write_prompt(
+        tmp_path / "skill-v1.md",
+        template_id="builtin:skills/workspace_navigation",
+        version="1",
+        kind="skill",
+        content="version one",
+    )
+    _write_prompt(
+        tmp_path / "skill-v2.md",
+        template_id="builtin:skills/workspace_navigation",
+        version="2",
+        kind="skill",
+        content="version two",
+    )
+    registry = PromptRegistry().load_directory(tmp_path)
+
+    resolved = registry.resolve_ref("builtin:skills/workspace_navigation@1")
+
+    assert resolved.version == "1"
+    assert resolved.content == "version one"
+
+
+@pytest.mark.parametrize(
+    "prompt_ref",
+    [
+        "",
+        "missing-version",
+        "@1",
+        "builtin:skills/workspace_navigation@",
+    ],
+)
+def test_prompt_registry_rejects_malformed_reference(tmp_path, prompt_ref):
+    registry = PromptRegistry().load_directory(tmp_path)
+
+    with pytest.raises(ValueError, match="invalid prompt reference"):
+        registry.resolve_ref(prompt_ref)

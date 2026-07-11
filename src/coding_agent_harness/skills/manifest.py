@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from coding_agent_harness.prompts.registry import PromptRegistry
 
 
 @dataclass(frozen=True)
@@ -15,6 +21,15 @@ class SkillManifest:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tool_names", tuple(sorted(dict.fromkeys(self.tool_names))))
+
+
+@dataclass(frozen=True)
+class SkillContext:
+    skill_ids: tuple[str, ...]
+    content: str
+    prompt_refs: tuple[str, ...]
+    prompt_hashes: Mapping[str, str]
+    content_hash: str
 
 
 class SkillRegistry:
@@ -48,6 +63,38 @@ class SkillRegistry:
         for skill_id in skill_ids:
             tool_names.update(self.get(skill_id).tool_names)
         return tuple(sorted(tool_names))
+
+    def build_context(
+        self,
+        skill_ids: tuple[str, ...],
+        prompt_registry: PromptRegistry,
+    ) -> SkillContext | None:
+        resolved: list[tuple[SkillManifest, str, str]] = []
+        for skill_id in skill_ids:
+            manifest = self.get(skill_id)
+            if manifest.prompt_ref is None:
+                continue
+            prompt = prompt_registry.resolve_ref(manifest.prompt_ref)
+            if prompt.kind != "skill":
+                raise ValueError("skill prompt must have kind skill")
+            resolved.append((manifest, prompt.content, prompt.content_hash))
+
+        if not resolved:
+            return None
+
+        content = "# Active Skills\n\n" + "\n\n".join(
+            f"## {manifest.skill_id}\n{prompt_content}"
+            for manifest, prompt_content, _ in resolved
+        )
+        return SkillContext(
+            skill_ids=tuple(manifest.skill_id for manifest, _, _ in resolved),
+            content=content,
+            prompt_refs=tuple(manifest.prompt_ref for manifest, _, _ in resolved if manifest.prompt_ref is not None),
+            prompt_hashes=MappingProxyType(
+                {manifest.skill_id: prompt_hash for manifest, _, prompt_hash in resolved}
+            ),
+            content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        )
 
 
 def built_in_skill_manifests() -> list[SkillManifest]:
