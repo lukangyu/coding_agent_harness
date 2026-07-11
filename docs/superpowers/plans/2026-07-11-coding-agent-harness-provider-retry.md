@@ -6,14 +6,14 @@
 
 ## Task 1: Retry Contracts And Decorator
 
-- [ ] Add failing policy tests for bounds, disabled behavior, exponential delay, and Retry-After override.
-- [ ] Add failing Decorator tests for same request identity, transient recovery, permanent failure, exhaustion, and arbitrary exceptions.
-- [ ] Confirm red tests.
-- [ ] Extend ModelError with validated retry fields and safe summary.
-- [ ] Add `model/retry.py` with policy, records, sleeper port, and `RetryingModelProvider`.
-- [ ] Preserve the existing ModelProvider protocol and response content contract.
-- [ ] Run retry/model tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: retry transient model failures`.
+- [x] Add failing policy tests for bounds, disabled behavior, exponential delay, and Retry-After override.
+- [x] Add failing Decorator tests for same request identity, transient recovery, permanent failure, exhaustion, and arbitrary exceptions.
+- [x] Confirm red tests.
+- [x] Extend ModelError with validated retry fields and safe summary.
+- [x] Add `model/retry.py` with policy, records, sleeper port, and `RetryingModelProvider`.
+- [x] Preserve the existing ModelProvider protocol and response content contract.
+- [x] Run retry/model tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: retry transient model failures`.
 
 ## Task 2: OpenAI Classification And Factory Config
 

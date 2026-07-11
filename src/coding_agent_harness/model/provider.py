@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Mapping, Protocol
 
 
 @dataclass(frozen=True)
@@ -66,10 +66,47 @@ class ModelProvider(Protocol):
 
 
 class ModelError(RuntimeError):
-    def __init__(self, *, code: str, message: str, provider_id: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        code: str,
+        message: str,
+        provider_id: str | None = None,
+        retryable: bool = False,
+        retry_after_ms: int | None = None,
+        status_code: int | None = None,
+        retry_summary: Mapping[str, Any] | None = None,
+    ) -> None:
+        if (
+            not isinstance(code, str)
+            or not code
+            or not isinstance(message, str)
+            or not isinstance(retryable, bool)
+            or (
+                retry_after_ms is not None
+                and (
+                    not isinstance(retry_after_ms, int)
+                    or isinstance(retry_after_ms, bool)
+                    or not 0 <= retry_after_ms <= 60000
+                )
+            )
+            or (
+                status_code is not None
+                and (
+                    not isinstance(status_code, int)
+                    or isinstance(status_code, bool)
+                    or not 100 <= status_code <= 599
+                )
+            )
+        ):
+            raise ValueError("invalid model error")
         super().__init__(message)
         self.code = code
         self.provider_id = provider_id
+        self.retryable = retryable
+        self.retry_after_ms = retry_after_ms
+        self.status_code = status_code
+        self.retry_summary = dict(retry_summary) if retry_summary is not None else None
 
 
 class ModelProviderRegistry:

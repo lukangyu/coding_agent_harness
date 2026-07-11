@@ -19,3 +19,6 @@ __all__ = [
     "ProviderCredentialStatus",
     "create_model_provider",
 ]
+from coding_agent_harness.model.retry import ModelRetryPolicy, RetryingModelProvider
+
+__all__ = ["ModelRetryPolicy", "RetryingModelProvider"]
