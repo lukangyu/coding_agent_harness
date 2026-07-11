@@ -2,6 +2,7 @@ import pytest
 
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.session.store import SessionStore, SessionStoreError
+from coding_agent_harness.thread.service import ThreadLifecycleError, ThreadLifecycleService
 from coding_agent_harness.thread.store import ThreadStore, ThreadStoreError
 
 
@@ -125,3 +126,90 @@ def test_deterministic_id_provider_reserve_only_advances_counter():
     ids.reserve("thread", 2)
 
     assert ids.new_id("thread") == "workspace-thread-0005"
+
+
+def _persistent_lifecycle(tmp_path):
+    ids = DeterministicIdProvider(prefix="workspace")
+    sessions = SessionStore(ids, path=tmp_path / "sessions.jsonl")
+    threads = ThreadStore(
+        ids,
+        path=tmp_path / "threads.jsonl",
+        message_path=tmp_path / "messages.jsonl",
+    )
+    return ThreadLifecycleService(
+        session_store=sessions,
+        thread_store=threads,
+        workspace_root=str(tmp_path),
+    )
+
+
+def test_lifecycle_bootstraps_and_reconstructs_active_primary_thread(tmp_path):
+    first_service = _persistent_lifecycle(tmp_path)
+
+    first = first_service.resolve_primary_thread(default_profile_id="coding")
+    first_status = first_service.status()
+
+    second_service = _persistent_lifecycle(tmp_path)
+    second = second_service.resolve_primary_thread(default_profile_id="plan")
+    second_status = second_service.status()
+
+    assert second == first
+    assert first.profile_id == "coding"
+    assert first_status.session.session_id == second_status.session.session_id
+    assert second_status.active_thread == first
+
+
+def test_lifecycle_create_use_and_archive_transitions_persist(tmp_path):
+    service = _persistent_lifecycle(tmp_path)
+    first = service.resolve_primary_thread(default_profile_id="coding")
+    second = service.create_primary_thread(profile_id="plan", title="Plan")
+
+    assert service.status().active_thread == second
+    assert [thread.thread_id for thread in service.list_threads(include_workers=False)] == [
+        first.thread_id,
+        second.thread_id,
+    ]
+    service.use_primary_thread(first.thread_id)
+    archived = service.archive_primary_thread(first.thread_id)
+
+    assert archived.status == "archived"
+    assert service.status().active_thread is None
+    resumed = service.use_primary_thread(first.thread_id)
+    assert resumed.status == "ready"
+    assert _persistent_lifecycle(tmp_path).status().active_thread == resumed
+
+
+def test_lifecycle_rejects_worker_as_user_primary_thread(tmp_path):
+    service = _persistent_lifecycle(tmp_path)
+    parent = service.resolve_primary_thread(default_profile_id="coding")
+    worker = service.thread_store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Worker",
+    )
+
+    with pytest.raises(ThreadLifecycleError) as exc:
+        service.use_primary_thread(worker.thread_id)
+
+    assert exc.value.code == "thread_not_primary"
+
+
+def test_lifecycle_does_not_silently_reuse_archived_thread(tmp_path):
+    service = _persistent_lifecycle(tmp_path)
+    first = service.resolve_primary_thread(default_profile_id="coding")
+    service.archive_primary_thread(first.thread_id)
+
+    replacement = service.resolve_primary_thread(default_profile_id="review")
+
+    assert replacement.thread_id != first.thread_id
+    assert replacement.profile_id == "review"
+    assert service.thread_store.get_thread(first.thread_id).status == "archived"
+
+
+def test_lifecycle_rejects_unknown_requested_thread_with_stable_code(tmp_path):
+    service = _persistent_lifecycle(tmp_path)
+
+    with pytest.raises(ThreadLifecycleError) as exc:
+        service.resolve_primary_thread(default_profile_id="coding", requested_thread_id="missing")
+
+    assert exc.value.code == "thread_not_found"
