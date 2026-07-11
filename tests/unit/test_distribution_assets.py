@@ -56,9 +56,9 @@ def test_github_actions_tests_packages_and_publishes_distribution_assets():
     assert 'python-version: ["3.11", "3.12"]' in workflow
     assert "package-build:" in workflow
     assert "python -m build" in workflow
-    assert "actions/upload-artifact@v4" in workflow
+    assert "actions/upload-artifact@v5" in workflow
     assert "container-build:" in workflow
-    assert "docker/build-push-action@v6" in workflow
+    assert "docker/build-push-action@v7" in workflow
     assert "ghcr.io" in workflow
     assert "release:" in workflow
     assert 'gh release create "$GITHUB_REF_NAME"' in workflow

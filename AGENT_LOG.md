@@ -516,3 +516,5 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   container build, and GHCR publication; the tag-only Release job skipped as
   designed. Upgraded checkout/setup-python actions to their Node 24 releases
   after the run surfaced Node 20 deprecation annotations.
+- A follow-up run showed the same annotation for artifact and Docker Actions;
+  upgraded their remaining Node 20 major versions before final validation.
