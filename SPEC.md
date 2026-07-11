@@ -311,13 +311,21 @@ Artifact ids are validated as safe file-backed ids before storage access; invali
 
 ### memory/
 
-Implements MVP memory:
+Implements structured, workspace-local MVP memory:
 
-- scratchpad
-- session summary
-- memory search interface
-- unified `write_memory` and `search_memory` tool execution
-- file-backed JSONL records scoped by explicit `scope_id`, defaulting to the active thread when omitted
+- Thread-isolated append-only scratchpad records
+- latest-wins Thread summaries
+- latest-wins Session summaries shared across Threads in the same Session
+- bounded deterministic text/tag search
+- authorized exact `get_memory` retrieval
+- unified `write_memory`, `search_memory`, and `get_memory` Tool execution
+- append-only latest-snapshot JSONL records with ids, hashes, timestamps, tags, source, metadata, and schema version
+
+`MemoryService` owns current Session/Thread scope authorization. Agent ToolCalls cannot select arbitrary Session or Thread ids; legacy `scope_id` is accepted only when it equals the active Thread. Unknown and unauthorized exact ids both return `memory_not_found`.
+
+Scratchpad writes create new records. Thread and Session summary writes append replacement snapshots under one stable memory id. Search defaults to five and is bounded at twenty records, newest first. Memory content enters ContextLedger only through explicit search/get observations; summaries are not silently injected into every model request and remain separate from context-compression checkpoints.
+
+Legacy three-field memory records remain readable by their original Thread only. The workspace memory file follows the same one-writer assumption as Session/Thread persistence.
 
 Long-term vector memory is deferred.
 
@@ -535,6 +543,7 @@ MVP tools:
 `update_plan` is a control tool for maintaining a compact task plan through the unified tool chain. It appends plan observations to context instead of creating a second planning runtime or mutable hidden plan store.
 - `write_memory`
 - `search_memory`
+- `get_memory`
 - `read_artifact`
 - `list_artifacts`
 - `spawn_worker_thread`

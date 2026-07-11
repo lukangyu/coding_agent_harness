@@ -1426,6 +1426,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Configure ordered pre/post Hooks through immutable workspace settings with safe validation errors.
 - [x] Record slim Hook identity events, namespaced post annotations, and Worker inheritance without privilege expansion.
 - [x] Add offline Hook payload and lifecycle replay invariants, bringing the deterministic invariant suite to 12 checks.
+- [x] Upgrade MemoryStore to structured append-only latest snapshots with ids, hashes, tags, timestamps, validation, and legacy loading.
+- [x] Add MemoryService for Thread isolation, Session summary sharing, latest-summary updates, and bounded retrieval.
+- [x] Expose structured write/search/get through the unified Tool chain and on-demand ContextLedger projection.
+- [x] Verify Worker scope behavior and cross-process/cross-Thread CLI summary persistence without adding CLI-specific memory branches.
 
 Current verification command:
 

@@ -249,6 +249,19 @@
   - `64b17cd` record governed hook execution
   - `de19597` configure workspace governance hooks
   - `b7d589c` validate hook replay events
+- Added and accepted the scoped summary memory design and plan, separating append-only storage from Session/Thread authorization in a focused `MemoryService`.
+- Upgraded MemoryRecord with deterministic ids, scope identity, hashes, timestamps, tags, source, metadata, schema version, latest-snapshot replay, corruption checks, and legacy loading.
+- Implemented Thread-isolated scratchpads, latest Thread/Session summary upserts, Session sharing, exact-get authorization, bounded newest-first text/tag retrieval, and indistinguishable foreign/unknown ids.
+- Added structured `write_memory`/`search_memory` schemas and `get_memory` through the existing Tool, governance, dispatcher, observation, and ContextLedger chain.
+- Composed one MemoryService per primary/Worker runtime target and verified Worker scratchpad isolation with shared Session summaries.
+- Verified cross-process summary updates, cross-Thread retrieval boundaries, bounded CLI search, memory-content-free events, and replay-safe traces.
+- Fixed generic observation metadata merging so domain retrieval truncation and ToolResultProcessor content truncation are represented separately.
+- Final verification after scoped summary memory: `make test` passed with 417 tests.
+- Scoped summary memory commits:
+  - `912c850` structure persistent memory records
+  - `cf31291` enforce scoped summary memory
+  - `759276c` expose scoped memory tools
+  - `de44465` persist scoped memory across cli runs
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

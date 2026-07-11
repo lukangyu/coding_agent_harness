@@ -102,6 +102,14 @@ Built-in profiles use the same ReAct runtime:
 
 The Coding profile can delegate through `spawn_worker_thread` followed by `run_worker_thread`. A worker executes synchronously with its own profile, append-only context, events, state, and turn budget, then returns a bounded observation to the parent. Worker tools cannot exceed the parent's configured visible-tool ceiling and cannot recursively manage other workers. `get_worker_messages` and `merge_worker_result` read both inbound tasks and outbound worker results.
 
+The Research profile exposes scoped memory Tools:
+
+- `write_memory`: append a scratchpad note or update the latest Thread/Session summary
+- `search_memory`: bounded text/tag retrieval over authorized current scopes
+- `get_memory`: exact authorized retrieval by memory id
+
+Scratchpad and Thread summaries are isolated to the active Thread. Session summaries are shared only among Threads in the same Session. Search/get results enter model context as bounded Tool observations on demand; the harness does not prepend all memory to every request. Memory records are append-only latest snapshots in `.coding-agent/memory.jsonl` with stable ids, hashes, timestamps, tags, and scope identity.
+
 System and profile prompts are exact versioned package artifacts. Runtime appends them once as pinned `system` and `developer` context before user messages. Compression never summarizes or replaces this prefix. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
 
 Profile identity is stored on `ThreadRecord` and remains fixed for that Thread. Use `thread create --profile ID` to start another trajectory with a different profile; changing workspace `agent.profile` affects only subsequently created default Threads.
@@ -185,7 +193,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
-- File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
+- File-backed scoped scratchpad and latest Thread/Session summaries are implemented; semantic ranking, embeddings, Vector/RAG, cross-Session long-term memory, and automatic background summarization are deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
 - Worker execution is synchronous. Concurrent/background workers, nested workers, cancellation propagation, and direct CLI continuation of worker approval or user-input pauses are deferred.

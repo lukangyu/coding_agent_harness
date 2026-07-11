@@ -1,6 +1,6 @@
 # Coding Agent Harness Scoped Summary Memory Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 
@@ -192,4 +192,3 @@ All tests use deterministic stores and mock providers without network access.
 - Worker memory follows the same scope rules
 - no new memory runtime or vector system is introduced
 - `make test` passes without network access
-
