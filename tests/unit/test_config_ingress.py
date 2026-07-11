@@ -2,7 +2,13 @@ import json
 
 import pytest
 
-from coding_agent_harness.cli import CliBootstrapError, _context_runtime_options, _runtime_from_workspace
+from coding_agent_harness.agent.profile import AgentProfile, AgentProfileRegistry
+from coding_agent_harness.cli import (
+    CliBootstrapError,
+    _agent_runtime_options,
+    _context_runtime_options,
+    _runtime_from_workspace,
+)
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.ingress.requests import (
     ApprovalSubmitted,
@@ -15,6 +21,8 @@ from coding_agent_harness.ingress.requests import (
 from coding_agent_harness.model.credentials import ModelCredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
+from coding_agent_harness.runtime.react_runtime import ReActRuntime
+from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry
 
 
 class RecordingProviderFactory:
@@ -50,6 +58,11 @@ def test_config_defaults_are_deterministic(tmp_path):
     assert first.normalized_settings["context"]["token_estimator"] == "approx_char_div_4"
     assert first.normalized_settings["runtime"]["max_turns"] == 10
     assert first.normalized_settings["tools"]["visible"] == "all"
+    assert first.normalized_settings["agent"] == {
+        "profile": "coding",
+        "system_prompt_id": "builtin.system.base",
+        "system_prompt_version": "1",
+    }
 
 
 def test_context_compression_defaults_are_disabled_and_deterministic():
@@ -166,6 +179,156 @@ def test_context_runtime_options_reject_missing_or_wrong_kind_prompt(tmp_path, p
 
     assert exc.value.code == expected_code
     assert exc.value.provider_id == "mock"
+
+
+@pytest.mark.parametrize(
+    "profile_id, expected_present, expected_absent",
+    [
+        ("coding", {"apply_patch", "run_command", "spawn_worker_thread"}, {"search_memory"}),
+        ("plan", {"read_file", "update_plan", "finish"}, {"apply_patch", "run_command", "search_memory"}),
+        ("review", {"git_diff_summary", "read_file", "finish"}, {"apply_patch", "run_command", "search_memory"}),
+        ("research", {"read_file", "search_memory", "write_memory"}, {"apply_patch", "run_command"}),
+    ],
+)
+def test_agent_runtime_options_resolve_profile_prompts_and_skill_tools(
+    tmp_path,
+    profile_id,
+    expected_present,
+    expected_absent,
+):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(f'[agent]\nprofile = "{profile_id}"\n', encoding="utf-8")
+    snapshot = ConfigLoader().load(tmp_path)
+
+    options = _agent_runtime_options(snapshot, ReActRuntime.default_registry(), "mock")
+
+    assert options["agent_profile"].profile_id == profile_id
+    assert options["system_prompt"].template_id == "builtin.system.base"
+    assert options["system_prompt"].version == "1"
+    assert options["profile_prompt"].template_id == f"builtin.profile.{profile_id}"
+    assert options["profile_prompt"].version == "1"
+    assert expected_present <= options["visible_tool_names"]
+    assert expected_absent.isdisjoint(options["visible_tool_names"])
+
+
+def test_agent_runtime_options_allowlist_only_narrows_profile_tools(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[agent]\nprofile = "plan"\n\n[tools]\nvisible = ["finish", "read_file", "apply_patch"]\n',
+        encoding="utf-8",
+    )
+    snapshot = ConfigLoader().load(tmp_path)
+
+    options = _agent_runtime_options(snapshot, ReActRuntime.default_registry(), "mock")
+
+    assert options["visible_tool_names"] == {"finish", "read_file"}
+
+
+@pytest.mark.parametrize(
+    "settings, expected_code",
+    [
+        ('agent = "invalid"\n', "agent_configuration_invalid"),
+        ('[agent]\nprofile = ""\n', "agent_configuration_invalid"),
+        ('[agent]\nprofile = "missing"\n', "agent_profile_not_found"),
+        ('[agent]\nsystem_prompt_id = "missing.system"\n', "agent_system_prompt_not_found"),
+        ('[agent]\nsystem_prompt_version = ""\n', "agent_configuration_invalid"),
+        ('tools = "invalid"\n', "tools_configuration_invalid"),
+        ('[tools]\nvisible = ["missing_tool"]\n', "tools_configuration_invalid"),
+    ],
+)
+def test_agent_runtime_options_reject_invalid_configuration(tmp_path, settings, expected_code):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(settings, encoding="utf-8")
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _agent_runtime_options(snapshot, ReActRuntime.default_registry(), "mock")
+
+    assert exc.value.code == expected_code
+    assert exc.value.provider_id == "mock"
+
+
+@pytest.mark.parametrize(
+    "system_kind, profile_kind, expected_code",
+    [
+        ("profile", "profile", "agent_system_prompt_invalid"),
+        ("system", None, "agent_profile_prompt_not_found"),
+        ("system", "system", "agent_profile_prompt_invalid"),
+    ],
+)
+def test_agent_runtime_options_reject_wrong_or_missing_prompt_kind(
+    tmp_path,
+    system_kind,
+    profile_kind,
+    expected_code,
+):
+    prompt_root = tmp_path / "test-prompts"
+    _write_prompt(prompt_root / "system.md", template_id="test.system", version="1", kind=system_kind)
+    if profile_kind is not None:
+        _write_prompt(prompt_root / "profile.md", template_id="test.profile", version="1", kind=profile_kind)
+    prompt_registry = PromptRegistry().load_directory(prompt_root)
+    profile_registry = AgentProfileRegistry()
+    profile_registry.register(
+        AgentProfile(
+            profile_id="test",
+            description="test",
+            default_tool_kinds=(),
+            default_skill_ids=("test-skill",),
+            profile_prompt_id="test.profile",
+        )
+    )
+    skill_registry = SkillRegistry.from_manifests([SkillManifest("test-skill", "test", ("finish",))])
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[agent]\nprofile = "test"\nsystem_prompt_id = "test.system"\nsystem_prompt_version = "1"\n',
+        encoding="utf-8",
+    )
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _agent_runtime_options(
+            snapshot,
+            ReActRuntime.default_registry(),
+            "mock",
+            profile_registry=profile_registry,
+            skill_registry=skill_registry,
+            prompt_registry=prompt_registry,
+        )
+
+    assert exc.value.code == expected_code
+
+
+def test_agent_runtime_options_reject_skill_tools_missing_from_tool_registry(tmp_path):
+    profile_registry = AgentProfileRegistry()
+    profile_registry.register(
+        AgentProfile(
+            profile_id="test",
+            description="test",
+            default_tool_kinds=(),
+            default_skill_ids=("bad-skill",),
+            profile_prompt_id="builtin.profile.coding",
+        )
+    )
+    skill_registry = SkillRegistry.from_manifests([SkillManifest("bad-skill", "bad", ("not_registered",))])
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text('[agent]\nprofile = "test"\n', encoding="utf-8")
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _agent_runtime_options(
+            snapshot,
+            ReActRuntime.default_registry(),
+            "mock",
+            profile_registry=profile_registry,
+            skill_registry=skill_registry,
+        )
+
+    assert exc.value.code == "agent_profile_tools_invalid"
 
 
 def test_project_rules_change_snapshot_hash(tmp_path):

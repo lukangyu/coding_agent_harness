@@ -40,6 +40,11 @@ class ConfigLoader:
 
     def default_settings(self) -> dict[str, Any]:
         return {
+            "agent": {
+                "profile": "coding",
+                "system_prompt_id": "builtin.system.base",
+                "system_prompt_version": "1",
+            },
             "context": {
                 "token_estimator": "approx_char_div_4",
                 "max_tokens": 8000,

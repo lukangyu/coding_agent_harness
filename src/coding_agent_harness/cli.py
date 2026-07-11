@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from coding_agent_harness.agent.profile import AgentProfileRegistry
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.core.contracts import ConfigSnapshot
@@ -19,6 +20,8 @@ from coding_agent_harness.model.factory import ModelProviderFactory
 from coding_agent_harness.model.provider import ModelError, ModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
+from coding_agent_harness.skills.manifest import SkillRegistry, built_in_skill_manifests
+from coding_agent_harness.tools.registry import ToolRegistry
 
 
 class CliBootstrapError(RuntimeError):
@@ -336,6 +339,81 @@ def _context_runtime_options(
         "context_max_tokens": max_tokens,
         "compression_policy": policy,
         "context_compressor": ModelContextCompressor(model, prompt),
+    }
+
+
+def _agent_runtime_options(
+    snapshot: ConfigSnapshot,
+    registry: ToolRegistry,
+    provider_id: str,
+    *,
+    profile_registry: AgentProfileRegistry | None = None,
+    skill_registry: SkillRegistry | None = None,
+    prompt_registry: PromptRegistry | None = None,
+) -> dict[str, Any]:
+    agent_settings = snapshot.normalized_settings.get("agent")
+    if not isinstance(agent_settings, dict):
+        raise CliBootstrapError(code="agent_configuration_invalid", provider_id=provider_id)
+
+    profile_id = agent_settings.get("profile", "coding")
+    system_prompt_id = agent_settings.get("system_prompt_id", "builtin.system.base")
+    system_prompt_version = agent_settings.get("system_prompt_version", "1")
+    if not all(
+        isinstance(value, str) and bool(value.strip())
+        for value in (profile_id, system_prompt_id, system_prompt_version)
+    ):
+        raise CliBootstrapError(code="agent_configuration_invalid", provider_id=provider_id)
+
+    profiles = profile_registry or AgentProfileRegistry.built_in()
+    try:
+        profile = profiles.get(profile_id)
+    except KeyError as exc:
+        raise CliBootstrapError(code="agent_profile_not_found", provider_id=provider_id) from exc
+
+    prompts = prompt_registry or PromptRegistry().load_builtin()
+    try:
+        system_prompt = prompts.get(system_prompt_id, version=system_prompt_version)
+    except KeyError as exc:
+        raise CliBootstrapError(code="agent_system_prompt_not_found", provider_id=provider_id) from exc
+    if system_prompt.kind != "system":
+        raise CliBootstrapError(code="agent_system_prompt_invalid", provider_id=provider_id)
+    try:
+        profile_prompt = prompts.get(profile.profile_prompt_id, version=profile.profile_prompt_version)
+    except KeyError as exc:
+        raise CliBootstrapError(code="agent_profile_prompt_not_found", provider_id=provider_id) from exc
+    if profile_prompt.kind != "profile":
+        raise CliBootstrapError(code="agent_profile_prompt_invalid", provider_id=provider_id)
+
+    skills = skill_registry or SkillRegistry.from_manifests(built_in_skill_manifests())
+    try:
+        profile_tool_names = set(profile.visible_tool_names(skills))
+    except KeyError as exc:
+        raise CliBootstrapError(code="agent_profile_tools_invalid", provider_id=provider_id) from exc
+    registered_tool_names = {tool.name for tool in registry.list_all()}
+    if not profile_tool_names <= registered_tool_names:
+        raise CliBootstrapError(code="agent_profile_tools_invalid", provider_id=provider_id)
+
+    tools_settings = snapshot.normalized_settings.get("tools")
+    if not isinstance(tools_settings, dict):
+        raise CliBootstrapError(code="tools_configuration_invalid", provider_id=provider_id)
+    configured_visible = tools_settings.get("visible", "all")
+    if configured_visible == "all":
+        visible_tool_names = profile_tool_names
+    elif isinstance(configured_visible, list):
+        configured_names = {str(tool_name) for tool_name in configured_visible}
+        if any(not isinstance(tool_name, str) or not tool_name for tool_name in configured_visible):
+            raise CliBootstrapError(code="tools_configuration_invalid", provider_id=provider_id)
+        if not configured_names <= registered_tool_names:
+            raise CliBootstrapError(code="tools_configuration_invalid", provider_id=provider_id)
+        visible_tool_names = profile_tool_names & configured_names
+    else:
+        raise CliBootstrapError(code="tools_configuration_invalid", provider_id=provider_id)
+
+    return {
+        "agent_profile": profile,
+        "system_prompt": system_prompt,
+        "profile_prompt": profile_prompt,
+        "visible_tool_names": visible_tool_names,
     }
 
 
