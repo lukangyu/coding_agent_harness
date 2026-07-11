@@ -343,6 +343,134 @@ def test_run_command_executes_mock_react_turn(tmp_path):
     assert (tmp_path / ".coding-agent" / "events.jsonl").exists()
 
 
+def test_mock_run_without_model_script_returns_safe_error(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "model_script_required", "provider_id": "mock"}
+    }
+    assert "Traceback" not in result.stderr
+
+
+def test_openai_run_rejects_model_script_with_safe_error(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai"\nmodel = "gpt-test"\n',
+        encoding="utf-8",
+    )
+    model_script = tmp_path / "model.json"
+    model_script.write_text("[]", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "model_script_not_allowed", "provider_id": "openai"}
+    }
+    assert "Traceback" not in result.stderr
+
+
+def test_openai_run_without_credentials_returns_safe_error(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai"\nmodel = "gpt-test"\n',
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "provider_credentials_missing", "provider_id": "openai"}
+    }
+    assert "Traceback" not in result.stderr
+
+
+def test_openai_setup_error_does_not_disclose_stored_secret(tmp_path):
+    secret = "sk-must-not-appear-in-cli-error"
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai"\nmodel = ""\n',
+        encoding="utf-8",
+    )
+    (config_dir / "credentials.json").write_text(
+        json.dumps({"openai": {"secret": secret, "secret_ref": "workspace:openai"}}),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "provider_configuration_invalid", "provider_id": "openai"}
+    }
+    assert secret not in result.stdout
+    assert secret not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_run_command_uses_settings_visible_tools(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()

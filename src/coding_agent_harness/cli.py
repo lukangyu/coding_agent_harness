@@ -14,6 +14,7 @@ from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
 from coding_agent_harness.model.factory import ModelProviderFactory
+from coding_agent_harness.model.provider import ModelError
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 
 
@@ -62,7 +63,7 @@ def main() -> int:
     run = subparsers.add_parser("run")
     run.add_argument("--workspace", required=True)
     run.add_argument("--message", required=True)
-    run.add_argument("--model-script", required=True)
+    run.add_argument("--model-script")
 
     goal = subparsers.add_parser("goal")
     goal.add_argument("--workspace", required=True)
@@ -70,7 +71,7 @@ def main() -> int:
     goal.add_argument("--objective", required=True)
     goal.add_argument("--criteria", action="append", default=[])
     goal.add_argument("--goal-id", default="goal-cli-0001")
-    goal.add_argument("--model-script", required=True)
+    goal.add_argument("--model-script")
 
     approve = subparsers.add_parser("approve")
     approve.add_argument("--workspace", required=True)
@@ -83,7 +84,7 @@ def main() -> int:
     answer.add_argument("--workspace", required=True)
     answer.add_argument("--question-id", required=True)
     answer.add_argument("--answer", required=True)
-    answer.add_argument("--model-script", required=True)
+    answer.add_argument("--model-script")
     answer.add_argument("--thread-id")
 
     cancel = subparsers.add_parser("cancel")
@@ -92,6 +93,17 @@ def main() -> int:
     cancel.add_argument("--reason")
 
     args = parser.parse_args()
+    try:
+        return _dispatch(args)
+    except CliBootstrapError as exc:
+        _print_bootstrap_error(exc.code, exc.provider_id)
+        return 2
+    except ModelError as exc:
+        _print_bootstrap_error(exc.code, exc.provider_id)
+        return 2
+
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "config-check":
         snapshot = ConfigLoader().load(Path(args.workspace))
         print(json.dumps({"config_snapshot_id": snapshot.config_snapshot_id, "combined_hash": snapshot.combined_hash}, sort_keys=True))
@@ -131,12 +143,14 @@ def main() -> int:
             return 0
         return 2
     if args.command == "run":
-        runtime = _runtime_from_workspace(Path(args.workspace), Path(args.model_script))
+        model_script_path = Path(args.model_script) if args.model_script is not None else None
+        runtime = _runtime_from_workspace(Path(args.workspace), model_script_path)
         result = runtime.run_user_message(args.message)
         _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
         return 0
     if args.command == "goal":
-        runtime = _runtime_from_workspace(Path(args.workspace), Path(args.model_script))
+        model_script_path = Path(args.model_script) if args.model_script is not None else None
+        runtime = _runtime_from_workspace(Path(args.workspace), model_script_path)
         goal_spec = GoalSpec(goal_id=args.goal_id, objective=args.objective, success_criteria=list(args.criteria))
         result = runtime.run_goal_message(args.message, goal_spec=goal_spec)
         _print_run_result(result.status, result.final_message, result.approval_id, result.question_id)
@@ -163,7 +177,8 @@ def main() -> int:
         return 0
     if args.command == "answer":
         workspace = Path(args.workspace)
-        runtime = _runtime_from_workspace(workspace, Path(args.model_script))
+        model_script_path = Path(args.model_script) if args.model_script is not None else None
+        runtime = _runtime_from_workspace(workspace, model_script_path)
         submission = UserInputSubmitted.normalize(
             {
                 "request_id": "cli-user-input",
@@ -286,6 +301,13 @@ def _credential_store(workspace: Path) -> ModelCredentialStore:
 
 def _credential_status_to_dict(status: ProviderCredentialStatus) -> dict:
     return status.to_dict()
+
+
+def _print_bootstrap_error(code: str, provider_id: str | None) -> None:
+    error = {"code": code}
+    if provider_id is not None:
+        error["provider_id"] = provider_id
+    print(json.dumps({"error": error}, sort_keys=True), file=sys.stderr)
 
 
 def _print_run_result(
