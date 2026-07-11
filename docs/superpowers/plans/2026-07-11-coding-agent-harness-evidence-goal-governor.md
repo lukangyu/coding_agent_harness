@@ -49,9 +49,9 @@
 
 ## Task 5: Documentation And Verification
 
-- [ ] Mark design implemented.
-- [ ] Update SPEC/PLAN/README/AGENT_LOG with evidence, progress, blocking, replay, and limits.
-- [ ] Run focused Goal/evaluator/runtime/CLI/state/replay tests.
-- [ ] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
-- [ ] Commit as `docs: record evidence goal governor`.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented.
+- [x] Update SPEC/PLAN/README/AGENT_LOG with evidence, progress, blocking, replay, and limits.
+- [x] Run focused Goal/evaluator/runtime/CLI/state/replay tests.
+- [x] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
+- [x] Commit as `docs: record evidence goal governor`.
+- [x] Audit a clean worktree.

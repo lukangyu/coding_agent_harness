@@ -1434,6 +1434,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Package seven built-in Skill prompts and fail closed during CLI assembly for missing, malformed, or wrong-kind references.
 - [x] Inject one append-only pinned Skill block into primary/Worker runtimes with safe per-Skill hash diagnostics.
 - [x] Upgrade old two-block Threads append-only, project all pinned blocks first, and preserve pinned instructions over context budget/compression.
+- [x] Add a side-effect-free Goal evidence evaluator strategy for successful observation text and exact Tool/classification/purpose/path facts.
+- [x] Replace final-message substring acceptance with rich evidence decisions, bounded feedback, and repeated-no-progress blocking.
+- [x] Reconstruct active Goal evidence/progress from ContextLedger across explicit segments and cross-process user-input resume.
+- [x] Add GoalBlocked state projection plus content-free Goal payload/lifecycle replay checks, bringing the suite to 14 invariants.
 
 Current verification command:
 

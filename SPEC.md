@@ -339,9 +339,16 @@ Long-term vector memory is deferred.
 Implements explicit opt-in goal mode:
 
 - `GoalSpec`
+- `GoalEvidenceEvaluator` strategy
 - `GoalGovernor`
-- progress checks
-- continuation feedback when the run stops before success
+- successful Tool-observation evidence checks
+- satisfied/missing criterion progress signatures
+- bounded continuation feedback
+- repeated-no-progress blocking
+
+`finish` is an Agent claim and an evaluation trigger, not success evidence. The deterministic evaluator checks plain criteria against successful observation content and exact `fact:` criteria against derived Tool/classification/purpose/path facts. Failed observations never satisfy criteria. Goal evaluation reconstructs observations after the latest matching `goal_spec` block, so evidence survives Context compression, persisted Thread reload, and user-input pause/resume.
+
+`GoalGovernor` returns `satisfied`, `not_satisfied_continue`, or `blocked` with evidence/progress hashes, counts, satisfied/missing criteria, attempt, and repeat count. By default, three finish attempts with the same satisfied/missing criterion state block the run. New criterion progress resets the repeat count; unrelated extra evidence does not. Feedback is bounded and appended to ContextLedger, while Goal events contain only identity, hashes, and counts.
 
 Ordinary runs do not invoke goal supervision.
 
@@ -349,7 +356,7 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, Hook event payload/lifecycle validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, Hook event payload/lifecycle validation, Goal event payload/lifecycle validation, and secret-like event payload detection. The current suite has 14 invariant classes. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, Goal evaluators, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 `GoldenTraceStore` persists named event-type sequences, counts, and hashes without storing event payloads. Golden checks compare the candidate sequence and also run the replay invariant suite. The CLI exposes this through `golden create` and `golden check`.
 
@@ -656,6 +663,7 @@ The project is acceptable when:
 - events are written to JSONL
 - replay reads events without executing tools
 - goal mode is opt-in only
+- goal completion requires successful Tool evidence rather than final-message self-report
 - configuration loads deterministic defaults and snapshots
 - CI includes a `.gitlab-ci.yml` job named `unit-test`
 - README documents installation, tests, credentials, limits, and security boundaries
@@ -706,6 +714,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-cli-context-compression-wiring-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-agent-profile-runtime-wiring-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-versioned-skill-context-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-evidence-goal-governor-design.md`
 
 Detailed module records live under:
 

@@ -276,6 +276,21 @@
   - `21f6b1c` inject pinned skill context
   - `680caba` inject worker skill context
   - `7649b3e` preserve pinned context over budget
+- Added and accepted the evidence-driven Goal Governor design and plan, adding only `goal/evaluator.py` as a justified strategy boundary.
+- Added deterministic Goal evidence values and evaluation over successful observation text plus exact Tool, classification, purpose, and changed-path facts.
+- Replaced final-message substring acceptance with validated immutable GoalSpec, rich GoalDecision, bounded feedback, progress signatures, and a default three-attempt stagnation threshold.
+- Persisted safe Tool identity on observation blocks and reconstructed Goal evidence/progress from the latest explicit Goal segment in ContextLedger.
+- Verified new explicit Goal submissions reset evidence while cross-process `ask_user`/`answer` resume preserves prior evidence.
+- Added GoalBlocked runtime-state projection and content-free Goal payload/lifecycle replay invariants, increasing the deterministic suite from 12 to 14 checks.
+- Added safe CLI `goal_spec_invalid` bootstrap handling without traceback or provider/model execution.
+- Final verification after evidence-driven Goal supervision: `make test` passed with 462 tests.
+- Evidence-driven Goal Governor commits:
+  - `4f470f3` evaluate deterministic goal evidence
+  - `f4f4c58` govern goal evidence progress
+  - `95559ad` supervise goals from ledger evidence
+  - `2cfa647` validate goal supervision traces
+  - `f5b0d6e` reject invalid goal specs safely
+  - `9adad4b` remove goal objective event previews
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

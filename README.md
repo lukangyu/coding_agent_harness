@@ -37,7 +37,7 @@ python -m coding_agent_harness.cli thread create --workspace . --profile plan --
 python -m coding_agent_harness.cli thread use --workspace . --thread-id workspace-thread-0002
 python -m coding_agent_harness.cli thread archive --workspace . --thread-id workspace-thread-0001
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
-python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
+python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "fact:classification:test_passed" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
 python -m coding_agent_harness.cli answer --workspace . --question-id question-0001 --answer "Use pytest" --model-script next.json
 python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped the run"
@@ -110,6 +110,17 @@ The Research profile exposes scoped memory Tools:
 
 Scratchpad and Thread summaries are isolated to the active Thread. Session summaries are shared only among Threads in the same Session. Search/get results enter model context as bounded Tool observations on demand; the harness does not prepend all memory to every request. Memory records are append-only latest snapshots in `.coding-agent/memory.jsonl` with stable ids, hashes, timestamps, tags, and scope identity.
 
+Goal mode is explicit through the `goal` command. An Agent `finish` call requests evaluation but cannot satisfy criteria by repeating them in its final message. Plain criteria match bounded content from successful Tool observations. `fact:` criteria match exact derived facts such as:
+
+```text
+fact:tool:apply_patch:succeeded
+fact:classification:test_passed
+fact:purpose:test:passed
+fact:path_changed:src/app.py
+```
+
+Missing evidence produces an append-only `goal_feedback` block and the same ReAct loop continues. Three consecutive finish attempts with no satisfied/missing criterion progress return `blocked` by default. Evidence and progress are reconstructed from the active Goal segment in ContextLedger, including after cross-process `answer` resume. New explicit Goal submission starts a new segment.
+
 System, profile, and seven built-in Skill prompts are exact versioned package artifacts. Runtime aggregates the active Profile's Skill prompts into one pinned `developer` block beside pinned system/profile context. Compression never summarizes or replaces pinned blocks, and Projection retains all pinned instructions even if they exceed the configured ordinary-history budget. Existing Threads append the Skill block without rewriting history; a later incompatible bundle fails closed. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
 
 Profile identity is stored on `ThreadRecord` and remains fixed for that Thread. Use `thread create --profile ID` to start another trajectory with a different profile; changing workspace `agent.profile` affects only subsequently created default Threads.
@@ -141,7 +152,7 @@ Worker-thread tools are scoped to the current parent thread. Sibling workers and
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
 Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state/<thread_id>.json`. The event log remains the source of truth; each state file is a resumability and inspection view for one Thread.
-The projection records terminal states including `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
+The projection records terminal states including `finished`, `blocked`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 Before each model call, runtime projects the append-only context ledger into model request messages and includes only the visible tool schemas in the provider-neutral request.
 Model request messages carry stable block identity, content hashes, and an explicit safe subset of structured block metadata such as classifications, success state, truncation state, edit summaries, checkpoints, artifact summaries, goal ids, question ids, and summary coverage fields. Arbitrary block metadata is not copied into message metadata.
@@ -171,7 +182,7 @@ Cancellation is an ingress control request, not an agent-callable tool. A valid 
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
-Replay invariant evaluation reads JSONL event facts without re-running tools or compression and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response, decision, ingress/control, and compression diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
+Replay invariant evaluation reads JSONL event facts without re-running tools, compression, Hooks, or Goal evaluation and can report malformed tool lifecycle, model request ordering, slim model/decision/ingress/compression/Hook/Goal payloads, Goal lifecycle ordering, budget, or secret-like events. Use `replay --check` to emit a JSON report over the 14 invariant classes and a non-zero exit code when checks fail.
 Hook event payload and lifecycle ordering are also replay-validated without re-running Hook code.
 Golden trace commands snapshot only event type sequences and hashes, not raw payloads. `golden check` also runs replay invariants and returns a non-zero exit code when the trace or invariant checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
@@ -203,6 +214,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - Profiles are selected per Thread at creation time; mid-Thread profile switching is intentionally unsupported.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
+- Goal evaluation is deterministic and observation-backed; semantic model judges, arbitrary verifier commands, temporal criteria, and external CI status adapters are deferred. Plain text criteria are weaker than exact `fact:` criteria.
 
 ## Distribution
 
