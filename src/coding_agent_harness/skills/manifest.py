@@ -91,6 +91,7 @@ def built_in_skill_manifests() -> list[SkillManifest]:
                 "list_worker_threads",
                 "get_worker_messages",
                 "merge_worker_result",
+                "run_worker_thread",
                 "close_worker_thread",
             ),
             prompt_ref="builtin:skills/worker_threads@1",

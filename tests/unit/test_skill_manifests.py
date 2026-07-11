@@ -46,11 +46,21 @@ def test_built_in_profiles_project_visible_tools_from_skills():
     assert "apply_patch" in coding_tools
     assert "run_command" in coding_tools
     assert "spawn_worker_thread" in coding_tools
+    assert "run_worker_thread" in coding_tools
     assert "search_memory" not in coding_tools
 
     research_tools = profiles["research"].visible_tool_names(skill_registry)
     assert "search_memory" in research_tools
     assert "apply_patch" not in research_tools
+
+
+def test_worker_skill_exposes_execution_through_existing_tool_menu():
+    registry = SkillRegistry.from_manifests(built_in_skill_manifests())
+
+    worker_tools = registry.get("worker_threads").tool_names
+
+    assert "run_worker_thread" in worker_tools
+    assert worker_tools == tuple(sorted(worker_tools))
 
 
 def test_built_in_profile_registry_resolves_exact_prompt_refs():

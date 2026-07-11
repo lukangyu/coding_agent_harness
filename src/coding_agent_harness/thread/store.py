@@ -54,6 +54,7 @@ class ThreadStore:
         self.message_path = Path(message_path) if message_path is not None else None
         self._threads: dict[str, ThreadRecord] = {}
         self._messages: dict[str, list[ThreadMessage]] = {}
+        self._all_messages: list[ThreadMessage] = []
         if self.path is not None and self.path.exists():
             self._load_threads()
         if self.message_path is not None and self.message_path.exists():
@@ -126,12 +127,21 @@ class ThreadStore:
             created_at=_now(),
         )
         self._messages.setdefault(target_thread_id, []).append(message)
+        self._all_messages.append(message)
         self._persist_message(message)
         return message
 
     def list_messages(self, thread_id: str) -> list[ThreadMessage]:
         self.get_thread(thread_id)
         return list(self._messages.get(thread_id, []))
+
+    def list_conversation(self, thread_id: str) -> list[ThreadMessage]:
+        self.get_thread(thread_id)
+        return [
+            message
+            for message in self._all_messages
+            if message.source_thread_id == thread_id or message.target_thread_id == thread_id
+        ]
 
     def _load_threads(self) -> None:
         assert self.path is not None
@@ -161,6 +171,7 @@ class ThreadStore:
                 if message.target_thread_id not in self._threads:
                     raise ValueError("thread message target does not exist")
                 self._messages.setdefault(message.target_thread_id, []).append(message)
+                self._all_messages.append(message)
                 self._reserve_id("message", message.message_id)
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             raise ThreadStoreError(code="thread_message_store_invalid") from exc

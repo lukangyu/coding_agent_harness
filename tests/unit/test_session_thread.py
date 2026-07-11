@@ -89,6 +89,43 @@ def test_thread_store_reloads_snapshots_messages_and_continues_ids(tmp_path):
     assert next_message.message_id == "workspace-message-0002"
 
 
+def test_thread_store_conversation_includes_inbound_and_outbound_messages_after_reload(tmp_path):
+    thread_path = tmp_path / "threads.jsonl"
+    message_path = tmp_path / "messages.jsonl"
+    store = ThreadStore(
+        DeterministicIdProvider(prefix="workspace"),
+        path=thread_path,
+        message_path=message_path,
+    )
+    parent = store.create_thread(session_id="workspace-session-0001", profile_id="coding", title="Main")
+    worker = store.create_worker_thread(
+        parent_thread_id=parent.thread_id,
+        profile_id="research",
+        title="Research",
+    )
+    task = store.append_message(
+        source_thread_id=parent.thread_id,
+        target_thread_id=worker.thread_id,
+        content="inspect docs",
+        message_type="task",
+    )
+    result = store.append_message(
+        source_thread_id=worker.thread_id,
+        target_thread_id=parent.thread_id,
+        content="found docs",
+        message_type="result",
+    )
+
+    reloaded = ThreadStore(
+        DeterministicIdProvider(prefix="workspace"),
+        path=thread_path,
+        message_path=message_path,
+    )
+
+    assert reloaded.list_messages(worker.thread_id) == [task]
+    assert reloaded.list_conversation(worker.thread_id) == [task, result]
+
+
 @pytest.mark.parametrize(
     "store_factory, error_type",
     [

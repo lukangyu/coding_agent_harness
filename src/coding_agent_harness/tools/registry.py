@@ -210,6 +210,23 @@ def built_in_tools() -> list[Tool]:
             },
         ),
         _tool(
+            "run_worker_thread",
+            ToolKind.THREAD,
+            "Run a bounded worker thread task",
+            "thread.run_worker",
+            can_spawn_work=True,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "worker_thread_id": {"type": "string"},
+                    "task": {"type": "string"},
+                    "max_turns": {"type": "integer"},
+                },
+                "required": ["worker_thread_id", "task"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
             "send_worker_message",
             ToolKind.THREAD,
             "Send a message to a worker thread",
