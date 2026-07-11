@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-from coding_agent_harness.agent.profile import AgentProfile
+from coding_agent_harness.agent.profile import AgentProfile, AgentProfileRegistry
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.compression import (
@@ -15,7 +15,14 @@ from coding_agent_harness.context.compression import (
 )
 from coding_agent_harness.context.ledger import ContextBlock, ContextLedger, PinnedContextSeed
 from coding_agent_harness.context.projection import ContextWindowProjection
-from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
+from coding_agent_harness.core.contracts import (
+    ApprovedToolCall,
+    Observation,
+    PolicyDecision,
+    ResolvedToolCall,
+    ToolCall,
+    ToolKind,
+)
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
@@ -28,11 +35,13 @@ from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelReque
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
 from coding_agent_harness.memory.store import MemoryStore
-from coding_agent_harness.prompts.registry import PromptTemplate
+from coding_agent_harness.prompts.registry import PromptRegistry, PromptTemplate
+from coding_agent_harness.skills.manifest import SkillRegistry, built_in_skill_manifests
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
 from coding_agent_harness.runtime.state import RuntimeStateStore
+from coding_agent_harness.runtime.worker import WorkerRuntimeCoordinator
 
 
 @dataclass(frozen=True)
@@ -391,6 +400,7 @@ class ReActRuntime:
         thread_id: str | None = None,
         context_ledger: ContextLedger | None = None,
         state_store: RuntimeStateStore | None = None,
+        worker_execution_enabled: bool = True,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
@@ -437,12 +447,19 @@ class ReActRuntime:
                 raise ValueError("thread profile does not match runtime profile")
         self.thread_id = self.primary_thread.thread_id
         self.artifact_store = FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts")
+        worker_executor = (
+            WorkerRuntimeCoordinator(self._create_worker_runtime)
+            if worker_execution_enabled
+            else None
+        )
         self.dispatcher = ExecutionDispatcher(
             WorkspaceHandlers(self.workspace_root),
             thread_handlers=ThreadHandlers(
                 thread_store=self.thread_store,
                 ids=self.thread_store.ids,
                 current_thread_id=self.thread_id,
+                worker_executor=worker_executor,
+                max_worker_turns=self.max_turns,
             ),
             memory_store=MemoryStore(self.workspace_root / ".coding-agent" / "memory.jsonl"),
             default_memory_scope_id=self.thread_id,
@@ -505,6 +522,59 @@ class ReActRuntime:
             approval_store=approval_store,
             user_input_store=user_input_store,
             event_identity=self._event_identity,
+        )
+
+    def _create_worker_runtime(
+        self,
+        worker_thread_id: str,
+        max_turns: int,
+    ) -> "ReActRuntime":
+        worker = self.thread_store.get_thread(worker_thread_id)
+        profiles = AgentProfileRegistry.built_in()
+        profile = profiles.get(worker.profile_id)
+        skills = SkillRegistry.from_manifests(built_in_skill_manifests())
+        visible_tool_names = set(profile.visible_tool_names(skills))
+        visible_tool_names &= self.visible_tool_names
+        visible_tool_names -= {
+            tool.name
+            for tool in self.registry.list_all()
+            if tool.kind == ToolKind.THREAD
+        }
+
+        profile_prompt: PromptTemplate | None = None
+        if self.system_prompt is not None:
+            profile_prompt = PromptRegistry().load_builtin().get(
+                profile.profile_prompt_id,
+                version=profile.profile_prompt_version,
+            )
+        data_dir = self.workspace_root / ".coding-agent"
+        return ReActRuntime(
+            workspace_root=self.workspace_root,
+            model=self.model,
+            registry=self.registry,
+            visible_tool_names=visible_tool_names,
+            max_turns=max_turns,
+            model_provider_id=self.model_provider_id,
+            model_id=self.model_id,
+            context_max_tokens=self.context_max_tokens,
+            compression_policy=self.compression_policy,
+            context_compressor=self.context_compressor,
+            agent_profile=profile,
+            system_prompt=self.system_prompt,
+            profile_prompt=profile_prompt,
+            approval_store=self.tool_execution.approval_store,
+            user_input_store=self.tool_execution.user_input_store,
+            session_id=self.session_id,
+            thread_store=self.thread_store,
+            thread_id=worker_thread_id,
+            context_ledger=ContextLedger(
+                worker_thread_id,
+                data_dir / "context" / f"{worker_thread_id}.jsonl",
+            ),
+            state_store=RuntimeStateStore(
+                data_dir / "runtime-state" / f"{worker_thread_id}.json",
+            ),
+            worker_execution_enabled=False,
         )
 
     @classmethod
@@ -906,6 +976,11 @@ class ReActRuntime:
                         )
                         continue
                 final_message = tool_result.final_message
+                self.ledger.append(
+                    source="agent",
+                    block_type="final_message",
+                    content=final_message or "",
+                )
                 self._event("RunFinished", {"message": final_message})
                 status = "finished"
                 break

@@ -86,11 +86,13 @@ Before execution:
 3. construct the existing `ReActRuntime` on the worker id and persisted ledger/state
 4. inject the worker profile's prompts and tool menu
 
-Worker visible tools are the worker profile projection narrowed by these rules:
+Worker visible tools are the intersection of the worker profile projection and the parent runtime's configured visible-tool ceiling, narrowed further by these rules:
 
 - remove all worker-management tools, including `run_worker_thread`
 - retain normal workspace/edit/execution/memory/artifact/control tools from the profile
 - governance and sandbox rules remain active
+
+The child can never recover a tool hidden by parent configuration, even if that tool is present in the worker profile.
 
 This prevents recursive worker spawning in the MVP without introducing a special worker loop.
 
@@ -169,4 +171,3 @@ Required tests:
 - parent ReAct execution continues after a completed worker
 - all behavior is deterministic under mock providers
 - `make test` passes without network access
-

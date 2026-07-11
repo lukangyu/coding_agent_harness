@@ -5,6 +5,7 @@ from coding_agent_harness.cli import _runtime_from_workspace
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.events.store import JsonlEventStore
+from coding_agent_harness.eval.replay import evaluate_replay_invariants
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.approval import ApprovalStore
@@ -59,7 +60,7 @@ def prompt_template(template_id, kind, content):
     )
 
 
-def persistent_runtime_target(tmp_path, *, provider, thread_id=None):
+def persistent_runtime_target(tmp_path, *, provider, thread_id=None, visible_tool_names=None):
     ids = DeterministicIdProvider(prefix="workspace")
     session_store = SessionStore(ids, path=tmp_path / ".coding-agent" / "sessions.jsonl")
     thread_store = ThreadStore(
@@ -87,7 +88,11 @@ def persistent_runtime_target(tmp_path, *, provider, thread_id=None):
         workspace_root=tmp_path,
         model=provider,
         registry=ReActRuntime.default_registry(),
-        visible_tool_names={"ask_user", "finish", "run_command"},
+        visible_tool_names=(
+            {"ask_user", "finish", "run_command"}
+            if visible_tool_names is None
+            else visible_tool_names
+        ),
         model_provider_id="mock",
         model_id="persistent-scripted",
         agent_profile=built_in_profiles()["coding"],
@@ -119,6 +124,8 @@ def test_runtime_finishes_with_mock_model(tmp_path):
     assert state["status"] == "finished"
     assert state["final_message"] == "done"
     assert state["thread_id"] == runtime.thread_id
+    assert runtime.ledger.list()[-1].block_type == "final_message"
+    assert runtime.ledger.list()[-1].content == "done"
 
 
 def test_runtime_reconstructs_same_thread_context_and_continues_run_identity(tmp_path):
@@ -866,6 +873,262 @@ def test_runtime_lists_worker_threads(tmp_path):
     assert observation.metadata["worker_count"] == 1
     assert observation.metadata["workers"][0]["thread_id"] == "runtime-thread-0002"
     assert "runtime-thread-0002 ready research Research docs" in observation.content
+
+
+def test_runtime_executes_worker_react_loop_and_returns_result_to_parent(tmp_path):
+    (tmp_path / "README.md").write_text("worker evidence", encoding="utf-8")
+    provider = SequencedRecordingProvider(
+        [
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research", "title": "Inspect"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {
+                        "worker_thread_id": "runtime-thread-0002",
+                        "task": "Read README",
+                        "max_turns": 3,
+                    },
+                }
+            },
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "README says worker evidence"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "worker complete"}}},
+        ]
+    )
+    registry = ReActRuntime.default_registry()
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=registry,
+        visible_tool_names={tool.name for tool in registry.list_all()},
+        agent_profile=built_in_profiles()["coding"],
+        system_prompt=prompt_template("builtin.system.base", "system", "system instructions"),
+        profile_prompt=prompt_template("builtin.profile.coding", "profile", "coding instructions"),
+    )
+
+    result = runtime.run_user_message("delegate README inspection")
+
+    assert result.status == "finished"
+    worker = runtime.thread_store.get_thread("runtime-thread-0002")
+    assert worker.status == "completed"
+    worker_observation = next(item for item in result.observations if item.tool_name == "run_worker_thread")
+    assert worker_observation.ok is True
+    assert worker_observation.content == "README says worker evidence"
+    worker_events = list(runtime.events.replay(thread_id=worker.thread_id))
+    assert any(event.event_type == "RunStarted" for event in worker_events)
+    assert any(event.event_type == "RunFinished" for event in worker_events)
+    worker_ledger_path = tmp_path / ".coding-agent" / "context" / f"{worker.thread_id}.jsonl"
+    assert worker_ledger_path.exists()
+    assert "Read README" in worker_ledger_path.read_text(encoding="utf-8")
+    worker_requests = [request for request in provider.requests if request["metadata"]["thread_id"] == worker.thread_id]
+    assert worker_requests
+    assert all(request["metadata"]["profile_id"] == "research" for request in worker_requests)
+    assert all(
+        "run_worker_thread" not in {schema["name"] for schema in request["tool_schemas"]}
+        for request in worker_requests
+    )
+    assert any(
+        message["content"] == "README says worker evidence"
+        for message in provider.requests[-1]["messages"]
+    )
+    outbound = runtime.thread_store.list_messages(runtime.thread_id)[-1]
+    assert outbound.source_thread_id == worker.thread_id
+    assert outbound.message_type == "result"
+    assert evaluate_replay_invariants(tmp_path / ".coding-agent" / "events.jsonl").ok is True
+
+
+def test_worker_runtime_hides_worker_management_tools_and_blocks_nested_spawn(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "coding", "title": "Coder"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "spawn another", "max_turns": 2},
+                }
+            },
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "nested worker denied"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("delegate")
+
+    assert result.status == "finished"
+    workers = [thread for thread in runtime.thread_store.list_threads() if thread.thread_kind == "worker"]
+    assert len(workers) == 1
+    worker_result = next(item for item in result.observations if item.tool_name == "run_worker_thread")
+    assert worker_result.ok is False
+    assert worker_result.metadata["classification"] == "worker_blocked"
+    assert any(
+        event.event_type == "PolicyDenied"
+        for event in runtime.events.replay(thread_id=workers[0].thread_id)
+    )
+
+
+def test_worker_runtime_cannot_expand_parent_visible_tool_ceiling(tmp_path):
+    (tmp_path / "README.md").write_text("must not read", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        visible_tool_names={"spawn_worker_thread", "run_worker_thread", "finish"},
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "read README"},
+                }
+            },
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "worker denied"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("delegate")
+
+    assert result.status == "finished"
+    worker_result = next(item for item in result.observations if item.tool_name == "run_worker_thread")
+    assert worker_result.ok is False
+    assert worker_result.metadata["classification"] == "worker_blocked"
+    assert any(
+        event.event_type == "PolicyDenied"
+        and event.payload["tool_name"] == "read_file"
+        for event in runtime.events.replay(thread_id="runtime-thread-0002")
+    )
+
+
+def test_worker_runtime_budget_exhaustion_returns_feedback_and_parent_continues(tmp_path):
+    (tmp_path / "README.md").write_text("budget", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "inspect", "max_turns": 1},
+                }
+            },
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "handled worker budget"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("delegate")
+
+    worker_result = next(item for item in result.observations if item.tool_name == "run_worker_thread")
+    assert result.status == "finished"
+    assert worker_result.ok is False
+    assert worker_result.metadata["classification"] == "worker_budget_exceeded"
+    assert runtime.thread_store.get_thread("runtime-thread-0002").status == "blocked"
+    assert any(
+        event.event_type == "RunBudgetExceeded"
+        for event in runtime.events.replay(thread_id="runtime-thread-0002")
+    )
+
+
+def test_worker_runtime_second_run_reuses_context_and_continues_run_ids(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "first task"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "first result"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "first parent done"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "second task"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "second result"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "second parent done"}}},
+        ],
+    )
+
+    first = runtime.run_user_message("first delegation")
+    second = runtime.run_user_message("second delegation")
+
+    assert first.status == second.status == "finished"
+    run_ids = [
+        event.payload["run_id"]
+        for event in runtime.events.replay(thread_id="runtime-thread-0002")
+        if event.event_type == "RunStarted"
+    ]
+    assert run_ids == ["runtime-run-0001", "runtime-run-0002"]
+    ledger = ContextLedger(
+        "runtime-thread-0002",
+        tmp_path / ".coding-agent" / "context" / "runtime-thread-0002.jsonl",
+    )
+    contents = [block.content for block in ledger.list()]
+    assert "first task" in contents
+    assert "second task" in contents
+
+
+def test_worker_runtime_reconstructs_and_resumes_persisted_worker_context(tmp_path):
+    all_tools = {tool.name for tool in ReActRuntime.default_registry().list_all()}
+    first_provider = SequencedRecordingProvider(
+        [
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "workspace-thread-0002", "task": "first worker task"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "first worker result"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "first parent result"}}},
+        ]
+    )
+    first_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=first_provider,
+        visible_tool_names=all_tools,
+    )
+    first = first_runtime.run_user_message("first delegation")
+
+    second_provider = SequencedRecordingProvider(
+        [
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "workspace-thread-0002", "task": "second worker task"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "second worker result"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "second parent result"}}},
+        ]
+    )
+    second_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=second_provider,
+        thread_id=first_runtime.thread_id,
+        visible_tool_names=all_tools,
+    )
+    second = second_runtime.run_user_message("second delegation")
+
+    assert first.status == second.status == "finished"
+    run_ids = [
+        event.payload["run_id"]
+        for event in second_runtime.events.replay(thread_id="workspace-thread-0002")
+        if event.event_type == "RunStarted"
+    ]
+    assert run_ids == ["runtime-run-0001", "runtime-run-0002"]
+    worker_request = next(
+        request
+        for request in second_provider.requests
+        if request["metadata"]["thread_id"] == "workspace-thread-0002"
+    )
+    contents = [message["content"] for message in worker_request["messages"]]
+    assert "first worker task" in contents
+    assert "first worker result" in contents
+    assert "second worker task" in contents
 
 
 def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
