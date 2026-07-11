@@ -512,3 +512,7 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   connection; GitHub Actions remains the authoritative container build run.
 - Final deterministic verification after GitHub CI/CD assets: distribution
   tests passed with 9 tests and `make test` passed with 639 tests.
+- GitHub run `29158923564` passed both Python jobs, package build/smoke,
+  container build, and GHCR publication; the tag-only Release job skipped as
+  designed. Upgraded checkout/setup-python actions to their Node 24 releases
+  after the run surfaced Node 20 deprecation annotations.
