@@ -1422,6 +1422,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Execute bounded WorkerThread tasks through the existing ReActRuntime with separate profile, context, events, state, and run ids.
 - [x] Enforce parent ownership, worker status/budget rules, parent tool ceilings, and no nested worker management.
 - [x] Persist Worker-to-parent result/failure messages and project bounded feedback into the parent loop.
+- [x] Compile bounded declarative HookSpec records into the existing governance HookChain.
+- [x] Configure ordered pre/post Hooks through immutable workspace settings with safe validation errors.
+- [x] Record slim Hook identity events, namespaced post annotations, and Worker inheritance without privilege expansion.
+- [x] Add offline Hook payload and lifecycle replay invariants, bringing the deterministic invariant suite to 12 checks.
 
 Current verification command:
 

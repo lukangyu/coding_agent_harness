@@ -237,6 +237,18 @@
   - `9098786` define worker execution contracts
   - `bf4819e` coordinate worker execution state
   - `5cf0cc5` execute worker react threads
+- Added and accepted the declarative Hook runtime design and plan, keeping execution in governance and avoiding a generic plugin system.
+- Added bounded `HookSpec`, canonical Hook-set hashing, deterministic ordered matching, and a compiler that rejects unknown tools, effects, fields, duplicates, invalid types, and oversized content.
+- Injected HookChain through CLI and ReActRuntime, inherited it in Worker runtimes, and preserved built-in dangerous-command precedence.
+- Added slim `PreHookEvaluated`/`PostHookEvaluated` events, namespaced post-observation annotations, stable policy event classifications, and safe malformed-config CLI errors.
+- Added offline `hook_event_payload` and `hook_lifecycle_order` replay invariants without Hook execution.
+- Verified configured deny, approval, post annotation, no-match behavior, Worker inheritance, safe errors, and real trace replay with mock providers.
+- Final verification after declarative Hook runtime: `make test` passed with 393 tests.
+- Declarative Hook runtime commits:
+  - `35e3f2c` compile declarative governance hooks
+  - `64b17cd` record governed hook execution
+  - `de19597` configure workspace governance hooks
+  - `b7d589c` validate hook replay events
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

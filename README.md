@@ -48,6 +48,27 @@ With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
 
+Declarative governance Hooks can be configured without loading executable workspace code:
+
+```toml
+[[governance.hooks]]
+id = "review-shell"
+version = "1"
+point = "before_tool_call"
+tools = ["run_command"]
+effect = "require_approval"
+reason = "workspace policy requires shell review"
+
+[[governance.hooks]]
+id = "mark-reads"
+point = "after_tool_call"
+tools = ["read_file", "rg_search"]
+effect = "annotate"
+annotations = { reviewed_by = "workspace-policy" }
+```
+
+Hooks run in declaration order. Pre Hooks can allow, warn, deny, or require the normal approval flow; post Hooks can warn or attach namespaced static metadata to bounded observations. Invalid declarations fail before model/tool execution with safe `hook_configuration_invalid` JSON. Hook events record ids, result classes, and a canonical Hook-set hash, not reasons, annotations, Tool arguments, or output content. Worker runtimes inherit the same Hook chain.
+
 Persistent runtime state is workspace-local:
 
 ```text
@@ -143,6 +164,7 @@ Cancellation is an ingress control request, not an agent-callable tool. A valid 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
 Replay invariant evaluation reads JSONL event facts without re-running tools or compression and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response, decision, ingress/control, and compression diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
+Hook event payload and lifecycle ordering are also replay-validated without re-running Hook code.
 Golden trace commands snapshot only event type sequences and hashes, not raw payloads. `golden check` also runs replay invariants and returns a non-zero exit code when the trace or invariant checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
 
@@ -167,6 +189,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
 - Worker execution is synchronous. Concurrent/background workers, nested workers, cancellation propagation, and direct CLI continuation of worker approval or user-input pauses are deferred.
+- Workspace Hook config supports only bounded declarative built-in effects. Dynamic Python/shell Hooks, signed plugins, trust sandboxes, Hook subprocess timeouts, and hot reload are deferred.
 - Session, Thread, and Context persistence uses append-only workspace-local files and assumes one writer per workspace. File locking, transactional cross-file recovery, and compaction are deferred.
 - Profiles are selected per Thread at creation time; mid-Thread profile switching is intentionally unsupported.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.

@@ -253,6 +253,12 @@ Owns deterministic safety and permission mechanisms:
 - risk classification
 - approval required / denied / approved
 - deterministic local hook chain for pre-tool policy decisions and post-tool observation annotations
+
+Workspace Hooks are declarative governance rules compiled from ordered `[[governance.hooks]]` records. A Hook has a unique id/version, `before_tool_call` or `after_tool_call` point, registered Tool names, and an allowed built-in effect. Pre effects are `allow`, `warn`, `deny`, or `require_approval`; post effects are `warn` or static `annotate`. Unknown fields, tools, effects, duplicates, invalid types, or oversized content fail runtime assembly with `hook_configuration_invalid`.
+
+Configured Hooks execute through the existing `HookChain`. Built-in dangerous-command and visibility rules run first and cannot be weakened by an allow Hook. Post Hooks receive only the bounded Observation after result processing and place static annotations under `observation.metadata.hook_annotations[hook_id]`. Primary and Worker runtimes share the compiled chain; Worker visibility remains a strict ceiling.
+
+`PreHookEvaluated` and `PostHookEvaluated` events contain only Tool name, Hook ids, result classifications, and the canonical Hook-set hash. Hook reasons and annotations are not copied into events. Arbitrary Python imports, shell commands, network Hooks, dynamic plugin discovery, and untrusted Hook execution are not supported by workspace config.
 - hidden-tool protection
 
 Execution receives only `ApprovedToolCall`.
@@ -330,7 +336,7 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, Hook event payload/lifecycle validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 `GoldenTraceStore` persists named event-type sequences, counts, and hashes without storing event payloads. Golden checks compare the candidate sequence and also run the replay invariant suite. The CLI exposes this through `golden create` and `golden check`.
 

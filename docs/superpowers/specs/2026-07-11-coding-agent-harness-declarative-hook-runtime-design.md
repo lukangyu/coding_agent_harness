@@ -1,6 +1,6 @@
 # Coding Agent Harness Declarative Hook Runtime Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 
@@ -183,4 +183,3 @@ All tests are offline and deterministic:
 - Worker runtime inherits the same configured Hooks without privilege expansion
 - existing manual HookChain tests remain compatible
 - `make test` passes without network access
-
