@@ -28,15 +28,15 @@
 
 ## Task 3: Runtime And Compression Observability
 
-- [ ] Add failing runtime tests for retry success, exhaustion, safe observations, events, and aggregate telemetry.
-- [ ] Add failing compression tests for retry success/exhaustion and identical-coverage suppression after exhaustion.
-- [ ] Add failing Worker test proving the decorated provider is reused.
-- [ ] Confirm red tests.
-- [ ] Project provider_retry summaries from ModelResponse/ModelError without provider-specific branches.
-- [ ] Retain retry summary in CompressionResult and compression events/telemetry.
-- [ ] Preserve one ModelRequestPrepared and final response/error ordering.
-- [ ] Run runtime/compression/Worker tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: observe provider retry outcomes`.
+- [x] Add failing runtime tests for retry success, exhaustion, safe observations, events, and aggregate telemetry.
+- [x] Add failing compression tests for retry success/exhaustion and identical-coverage suppression after exhaustion.
+- [x] Add failing Worker test proving the decorated provider is reused.
+- [x] Confirm red tests.
+- [x] Project provider_retry summaries from ModelResponse/ModelError without provider-specific branches.
+- [x] Retain retry summary in CompressionResult and compression events/telemetry.
+- [x] Preserve one ModelRequestPrepared and final response/error ordering.
+- [x] Run runtime/compression/Worker tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: observe provider retry outcomes`.
 
 ## Task 4: Replay And CLI Safety
 

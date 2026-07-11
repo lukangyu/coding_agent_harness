@@ -34,6 +34,7 @@ from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
+from coding_agent_harness.model.retry import normalize_retry_summary
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.memory.service import MemoryService
 from coding_agent_harness.prompts.registry import PromptRegistry, PromptTemplate
@@ -942,10 +943,18 @@ class ReActRuntime:
             try:
                 response = self.model.complete(model_request.to_dict())
             except ModelError as exc:
+                provider_retry = normalize_retry_summary(exc.retry_summary)
+                if provider_retry is not None and provider_retry["retry_count"] > 0:
+                    self._model_retry_event(
+                        "ModelRetryExhausted",
+                        request_id=request_id,
+                        summary=provider_retry,
+                    )
                 self._model_span(
                     request_id,
                     "unknown",
                     {"error": {"code": exc.code, "provider_id": exc.provider_id}},
+                    provider_retry=provider_retry,
                 )
                 metadata = {
                     "request_id": request_id,
@@ -953,6 +962,8 @@ class ReActRuntime:
                     "provider_id": exc.provider_id,
                     "classification": "model_error",
                 }
+                if provider_retry is not None:
+                    metadata["provider_retry"] = provider_retry
                 observation = Observation(
                     tool_name="model",
                     content=f"model error: {exc.code}",
@@ -976,8 +987,20 @@ class ReActRuntime:
                         events=self._thread_events(),
                     )
                 )
+            provider_retry = normalize_retry_summary(response.metadata.get("provider_retry"))
+            if provider_retry is not None and provider_retry["retry_count"] > 0:
+                self._model_retry_event(
+                    "ModelRetryCompleted",
+                    request_id=request_id,
+                    summary=provider_retry,
+                )
             self._event("ModelResponseReceived", {"response_id": response.response_id, "request_id": request_id})
-            self._model_span(request_id, response.usage, response.cache)
+            self._model_span(
+                request_id,
+                response.usage,
+                response.cache,
+                provider_retry=provider_retry,
+            )
             try:
                 parse_result = self.parser.parse_result(response.content)
             except InvalidDecision as exc:
@@ -1232,7 +1255,23 @@ class ReActRuntime:
             ]
         self.ledger.append(source="tool_result", block_type="observation", content=observation.content, metadata=metadata)
 
-    def _model_span(self, request_id: str, usage: dict[str, Any] | str, cache: dict[str, Any] | str) -> None:
+    def _model_span(
+        self,
+        request_id: str,
+        usage: dict[str, Any] | str,
+        cache: dict[str, Any] | str,
+        *,
+        provider_retry: dict[str, Any] | None = None,
+    ) -> None:
+        metadata = {
+            "request_id": request_id,
+            "provider_id": self.model_provider_id,
+            "model_id": self.model_id,
+            "profile_id": self.profile_id,
+            "context_template_hashes": self.context_template_hashes,
+        }
+        if provider_retry is not None:
+            metadata["provider_retry"] = provider_retry
         self.telemetry.append(
             TelemetrySpan(
                 trace_id=f"trace-{request_id}",
@@ -1241,15 +1280,18 @@ class ReActRuntime:
                 latency_ms=0,
                 tokens=usage,
                 cache=cache,
-                metadata={
-                    "request_id": request_id,
-                    "provider_id": self.model_provider_id,
-                    "model_id": self.model_id,
-                    "profile_id": self.profile_id,
-                    "context_template_hashes": self.context_template_hashes,
-                },
+                metadata=metadata,
             )
         )
+
+    def _model_retry_event(
+        self,
+        event_type: str,
+        *,
+        request_id: str,
+        summary: dict[str, Any],
+    ) -> None:
+        self._event(event_type, {"request_id": request_id, **summary})
 
     def _compress_context_if_needed(self, turn_index: int) -> None:
         if self.compression_policy is None or self.context_compressor is None:
@@ -1285,12 +1327,28 @@ class ReActRuntime:
         except (ModelError, ContextCompressionError) as exc:
             self._failed_compression_coverage = decision.covers_through_sequence
             error_code = exc.code
-            self._event("ContextCompressionFailed", {**event_metadata, "code": error_code})
+            provider_retry = (
+                normalize_retry_summary(exc.retry_summary)
+                if isinstance(exc, ModelError)
+                else None
+            )
+            failure_metadata = {**event_metadata, "code": error_code}
+            if provider_retry is not None:
+                failure_metadata["provider_retry"] = provider_retry
+            self._event("ContextCompressionFailed", failure_metadata)
             self._compression_span(
                 request_id=request_id,
                 usage="unknown",
                 cache="unknown",
-                metadata={**event_metadata, "error": {"code": error_code}},
+                metadata={
+                    **event_metadata,
+                    "error": {"code": error_code},
+                    **(
+                        {"provider_retry": provider_retry}
+                        if provider_retry is not None
+                        else {}
+                    ),
+                },
             )
             return
 
@@ -1313,13 +1371,26 @@ class ReActRuntime:
                 "summary_hash": result.summary_hash,
                 "summary_chars": len(result.summary),
                 "response_id": result.response_id,
+                **(
+                    {"provider_retry": result.provider_retry}
+                    if result.provider_retry is not None
+                    else {}
+                ),
             },
         )
         self._compression_span(
             request_id=request_id,
             usage=result.usage,
             cache=result.cache,
-            metadata={**event_metadata, "checkpoint_id": checkpoint.block_id},
+            metadata={
+                **event_metadata,
+                "checkpoint_id": checkpoint.block_id,
+                **(
+                    {"provider_retry": result.provider_retry}
+                    if result.provider_retry is not None
+                    else {}
+                ),
+            },
         )
 
     def _compression_span(

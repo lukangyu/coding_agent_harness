@@ -12,6 +12,7 @@ from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.model.retry import ModelRetryPolicy, RetryingModelProvider
 from coding_agent_harness.memory.service import MemoryService
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.prompts.registry import PromptTemplate
@@ -39,6 +40,14 @@ class SequencedRecordingProvider:
             usage={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
             cache={"cached_input_tokens": 2, "cache_hit": True},
         )
+
+
+class NoWaitSleeper:
+    def __init__(self):
+        self.delays = []
+
+    def sleep_ms(self, delay_ms):
+        self.delays.append(delay_ms)
 
 
 def compression_prompt():
@@ -645,6 +654,204 @@ def test_runtime_continues_after_compression_model_error_and_records_safe_teleme
     assert len(compression_spans) == 1
     assert compression_spans[0].metadata["error"] == {"code": "compression_unavailable"}
     assert "raw provider detail" not in json.dumps(compression_spans[0].metadata)
+
+
+def test_runtime_observes_successful_provider_retry(tmp_path):
+    inner = SequencedRecordingProvider(
+        [
+            ModelError(
+                code="provider_rate_limited",
+                message="raw secret detail",
+                provider_id="mock",
+                retryable=True,
+            ),
+            {"decision": {"tool_name": "finish", "args": {"message": "recovered"}}},
+        ]
+    )
+    sleeper = NoWaitSleeper()
+    provider = RetryingModelProvider(
+        inner,
+        ModelRetryPolicy(enabled=True, max_attempts=3, base_delay_ms=10),
+        sleeper=sleeper,
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="retry-model",
+    )
+
+    result = runtime.run_user_message("recover")
+
+    assert result.status == "finished"
+    assert result.final_message == "recovered"
+    retry_event = next(event for event in result.events if event.event_type == "ModelRetryCompleted")
+    assert retry_event.payload == {
+        "request_id": "model-request-0001",
+        "attempt_count": 2,
+        "retry_count": 1,
+        "error_codes": ["provider_rate_limited"],
+        "delays_ms": [10],
+        "exhausted": False,
+    }
+    assert [event.event_type for event in result.events].index("ModelRetryCompleted") < [
+        event.event_type for event in result.events
+    ].index("ModelResponseReceived")
+    span = next(span for span in runtime.telemetry.replay() if span.name == "model.complete")
+    assert span.metadata["provider_retry"] == {
+        key: value for key, value in retry_event.payload.items() if key != "request_id"
+    }
+    assert "raw secret detail" not in json.dumps(retry_event.payload)
+    assert sleeper.delays == [10]
+
+
+def test_runtime_observes_exhausted_provider_retry_without_raw_error(tmp_path):
+    inner = SequencedRecordingProvider(
+        [
+            ModelError(code="provider_unavailable", message="secret one", provider_id="mock", retryable=True),
+            ModelError(code="provider_unavailable", message="secret two", provider_id="mock", retryable=True),
+        ]
+    )
+    provider = RetryingModelProvider(
+        inner,
+        ModelRetryPolicy(enabled=True, max_attempts=2, base_delay_ms=0),
+        sleeper=NoWaitSleeper(),
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="retry-model",
+    )
+
+    result = runtime.run_user_message("fail safely")
+
+    assert result.status == "model_error"
+    retry_event = next(event for event in result.events if event.event_type == "ModelRetryExhausted")
+    assert retry_event.payload["attempt_count"] == 2
+    assert retry_event.payload["retry_count"] == 1
+    assert retry_event.payload["exhausted"] is True
+    observation = next(item for item in result.observations if item.tool_name == "model")
+    assert observation.metadata["provider_retry"] == {
+        key: value for key, value in retry_event.payload.items() if key != "request_id"
+    }
+    span = next(span for span in runtime.telemetry.replay() if span.name == "model.complete")
+    assert span.metadata["provider_retry"] == observation.metadata["provider_retry"]
+    serialized = json.dumps([event.payload for event in result.events]) + json.dumps(span.metadata)
+    assert "secret one" not in serialized
+    assert "secret two" not in serialized
+
+
+def test_context_compression_observes_provider_retry_success_and_exhaustion(tmp_path):
+    success_inner = SequencedRecordingProvider(
+        [
+            ModelError(code="provider_timeout", message="secret timeout", provider_id="mock", retryable=True),
+            {"summary": "retry summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ]
+    )
+    success_provider = RetryingModelProvider(
+        success_inner,
+        ModelRetryPolicy(enabled=True, max_attempts=2, base_delay_ms=0),
+        sleeper=NoWaitSleeper(),
+    )
+    success_runtime = ReActRuntime(
+        workspace_root=tmp_path / "success",
+        model=success_provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="retry-model",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(success_provider, compression_prompt()),
+    )
+    success_runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    success_runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    success = success_runtime.run_user_message("compress")
+
+    assert success.status == "finished"
+    completed = next(event for event in success.events if event.event_type == "ContextCompressionCompleted")
+    assert completed.payload["provider_retry"]["retry_count"] == 1
+    compression_span = next(span for span in success_runtime.telemetry.replay() if span.name == "model.compress")
+    assert compression_span.metadata["provider_retry"] == completed.payload["provider_retry"]
+
+    failure_inner = SequencedRecordingProvider(
+        [
+            ModelError(code="provider_timeout", message="secret one", provider_id="mock", retryable=True),
+            ModelError(code="provider_timeout", message="secret two", provider_id="mock", retryable=True),
+            {"decision": {"tool_name": "finish", "args": {"message": "continued"}}},
+        ]
+    )
+    failure_provider = RetryingModelProvider(
+        failure_inner,
+        ModelRetryPolicy(enabled=True, max_attempts=2, base_delay_ms=0),
+        sleeper=NoWaitSleeper(),
+    )
+    failure_runtime = ReActRuntime(
+        workspace_root=tmp_path / "failure",
+        model=failure_provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="retry-model",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(failure_provider, compression_prompt()),
+    )
+    failure_runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    failure_runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    failure = failure_runtime.run_user_message("compress")
+
+    assert failure.status == "finished"
+    failed = next(event for event in failure.events if event.event_type == "ContextCompressionFailed")
+    assert failed.payload["provider_retry"]["exhausted"] is True
+    assert failed.payload["provider_retry"]["attempt_count"] == 2
+
+
+def test_worker_runtime_reuses_retrying_provider(tmp_path):
+    inner = SequencedRecordingProvider(
+        [
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {
+                "decision": {
+                    "tool_name": "run_worker_thread",
+                    "args": {"worker_thread_id": "runtime-thread-0002", "task": "finish"},
+                }
+            },
+            ModelError(code="provider_timeout", message="worker timeout", provider_id="mock", retryable=True),
+            {"decision": {"tool_name": "finish", "args": {"message": "worker recovered"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "parent done"}}},
+        ]
+    )
+    provider = RetryingModelProvider(
+        inner,
+        ModelRetryPolicy(enabled=True, max_attempts=2, base_delay_ms=0),
+        sleeper=NoWaitSleeper(),
+    )
+    registry = ReActRuntime.default_registry()
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=registry,
+        visible_tool_names={tool.name for tool in registry.list_all()},
+    )
+
+    result = runtime.run_user_message("delegate")
+
+    assert result.status == "finished"
+    worker_retry = next(
+        event
+        for event in runtime.events.replay(thread_id="runtime-thread-0002")
+        if event.event_type == "ModelRetryCompleted"
+    )
+    assert worker_retry.payload["retry_count"] == 1
 
 
 def test_runtime_suppresses_identical_failed_coverage_until_prefix_advances(tmp_path):

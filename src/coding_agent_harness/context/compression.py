@@ -8,6 +8,7 @@ from typing import Any
 
 from coding_agent_harness.context.ledger import ContextBlock
 from coding_agent_harness.model.provider import ModelProvider, ModelRequest, ModelResponse
+from coding_agent_harness.model.retry import normalize_retry_summary
 from coding_agent_harness.prompts.registry import PromptTemplate
 from coding_agent_harness.tool_result.redaction import redact_secret_like
 
@@ -193,6 +194,7 @@ class CompressionResult:
     prompt_id: str
     prompt_version: str
     prompt_hash: str
+    provider_retry: dict[str, Any] | None = None
 
 
 class ModelContextCompressor:
@@ -284,4 +286,5 @@ class ModelContextCompressor:
             prompt_id=self.prompt.template_id,
             prompt_version=self.prompt.version,
             prompt_hash=self.prompt.content_hash,
+            provider_retry=normalize_retry_summary(response.metadata.get("provider_retry")),
         )

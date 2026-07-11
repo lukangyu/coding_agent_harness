@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -81,7 +82,7 @@ class RetryingModelProvider:
                     attempt_count=attempt,
                     error_codes=error_codes,
                     delays_ms=delays_ms,
-                    exhausted=exc.retryable and self.policy.enabled and attempt >= max_attempts,
+                    exhausted=bool(delays_ms),
                 )
                 raise ModelError(
                     code=exc.code,
@@ -120,3 +121,54 @@ class RetryingModelProvider:
             "delays_ms": list(delays_ms),
             "exhausted": exhausted,
         }
+
+
+def normalize_retry_summary(value: object) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != {
+        "attempt_count",
+        "retry_count",
+        "error_codes",
+        "delays_ms",
+        "exhausted",
+    }:
+        return None
+    attempt_count = value.get("attempt_count")
+    retry_count = value.get("retry_count")
+    error_codes = value.get("error_codes")
+    delays_ms = value.get("delays_ms")
+    exhausted = value.get("exhausted")
+    valid = (
+        isinstance(attempt_count, int)
+        and not isinstance(attempt_count, bool)
+        and 1 <= attempt_count <= 5
+        and isinstance(retry_count, int)
+        and not isinstance(retry_count, bool)
+        and 0 <= retry_count < attempt_count
+        and isinstance(error_codes, list)
+        and len(error_codes) in {retry_count, attempt_count}
+        and all(
+            isinstance(code, str)
+            and re.fullmatch(r"[a-z0-9_]{1,128}", code) is not None
+            for code in error_codes
+        )
+        and isinstance(delays_ms, list)
+        and len(delays_ms) == retry_count
+        and all(
+            isinstance(delay, int)
+            and not isinstance(delay, bool)
+            and 0 <= delay <= 10000
+            for delay in delays_ms
+        )
+        and isinstance(exhausted, bool)
+    )
+    if not valid:
+        return None
+    return {
+        "attempt_count": attempt_count,
+        "retry_count": retry_count,
+        "error_codes": list(error_codes),
+        "delays_ms": list(delays_ms),
+        "exhausted": exhausted,
+    }
