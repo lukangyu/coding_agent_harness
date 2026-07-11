@@ -3,12 +3,18 @@ import json
 from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.cli import _runtime_from_workspace
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
+from coding_agent_harness.context.ledger import ContextLedger
+from coding_agent_harness.events.store import JsonlEventStore
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
 from coding_agent_harness.prompts.registry import PromptTemplate
+from coding_agent_harness.ids import DeterministicIdProvider
+from coding_agent_harness.runtime.state import RuntimeStateStore
+from coding_agent_harness.session.store import SessionStore
+from coding_agent_harness.thread.store import ThreadStore
 
 
 class SequencedRecordingProvider:
@@ -52,6 +58,50 @@ def prompt_template(template_id, kind, content):
     )
 
 
+def persistent_runtime_target(tmp_path, *, provider, thread_id=None):
+    ids = DeterministicIdProvider(prefix="workspace")
+    session_store = SessionStore(ids, path=tmp_path / ".coding-agent" / "sessions.jsonl")
+    thread_store = ThreadStore(
+        ids,
+        path=tmp_path / ".coding-agent" / "threads.jsonl",
+        message_path=tmp_path / ".coding-agent" / "thread-messages.jsonl",
+    )
+    sessions = session_store.list_sessions()
+    session = sessions[0] if sessions else session_store.create_session(str(tmp_path))
+    if thread_id is None:
+        threads = [thread for thread in thread_store.list_threads() if thread.thread_kind == "primary"]
+        thread = threads[0] if threads else thread_store.create_thread(
+            session_id=session.session_id,
+            profile_id="coding",
+            title="Main",
+        )
+        session_store.set_active_thread(session.session_id, thread.thread_id)
+    else:
+        thread = thread_store.get_thread(thread_id)
+    ledger = ContextLedger(
+        thread.thread_id,
+        path=tmp_path / ".coding-agent" / "context" / f"{thread.thread_id}.jsonl",
+    )
+    return ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish", "run_command"},
+        model_provider_id="mock",
+        model_id="persistent-scripted",
+        agent_profile=built_in_profiles()["coding"],
+        system_prompt=prompt_template("builtin.system.base", "system", "system instructions"),
+        profile_prompt=prompt_template("builtin.profile.coding", "profile", "coding instructions"),
+        session_id=session.session_id,
+        thread_store=thread_store,
+        thread_id=thread.thread_id,
+        context_ledger=ledger,
+        state_store=RuntimeStateStore(
+            tmp_path / ".coding-agent" / "runtime-state" / f"{thread.thread_id}.json"
+        ),
+    )
+
+
 def test_runtime_finishes_with_mock_model(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
@@ -66,6 +116,98 @@ def test_runtime_finishes_with_mock_model(tmp_path):
     assert state["status"] == "finished"
     assert state["final_message"] == "done"
     assert state["thread_id"] == runtime.thread_id
+
+
+def test_runtime_reconstructs_same_thread_context_and_continues_run_identity(tmp_path):
+    first_provider = SequencedRecordingProvider(
+        [{"decision": {"tool_name": "finish", "args": {"message": "first"}}}]
+    )
+    first_runtime = persistent_runtime_target(tmp_path, provider=first_provider)
+
+    first = first_runtime.run_user_message("first request")
+    other_thread = first_runtime.thread_store.create_thread(
+        session_id=first_runtime.session_id,
+        profile_id="review",
+        title="Other",
+    )
+    first_runtime.events.append(
+        event_type="UnrelatedThreadEvent",
+        thread_id=other_thread.thread_id,
+        session_id=first_runtime.session_id,
+        payload={},
+    )
+    second_provider = SequencedRecordingProvider(
+        [{"decision": {"tool_name": "finish", "args": {"message": "second"}}}]
+    )
+    second_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=second_provider,
+        thread_id=first_runtime.thread_id,
+    )
+
+    second = second_runtime.run_user_message("second request")
+
+    assert first.status == second.status == "finished"
+    assert second_runtime.session_id == first_runtime.session_id
+    assert second_runtime.thread_id == first_runtime.thread_id
+    assert [block.block_type for block in second_runtime.ledger.list()[:2]] == [
+        "system_prompt",
+        "profile_context",
+    ]
+    assert [block.content for block in second_runtime.ledger.list() if block.block_type == "message"] == [
+        "first request",
+        "second request",
+    ]
+    events = list(second_runtime.events.replay(thread_id=second_runtime.thread_id))
+    assert [event.payload["run_id"] for event in events if event.event_type == "RunStarted"] == [
+        "runtime-run-0001",
+        "runtime-run-0002",
+    ]
+    assert [
+        event.payload["request_id"] for event in events if event.event_type == "ModelRequestPrepared"
+    ] == ["model-request-0001", "model-request-0002"]
+    assert all(event.thread_id == second_runtime.thread_id for event in second.events)
+    assert not any(event.event_type == "UnrelatedThreadEvent" for event in second.events)
+    assert all(event.session_id == second_runtime.session_id for event in second.events)
+    turn_events = [
+        event
+        for event in second.events
+        if event.event_type
+        in {
+            "ModelRequestPrepared",
+            "ModelResponseReceived",
+            "ToolCallProposed",
+            "ToolCallResolved",
+            "PolicyEvaluated",
+        }
+    ]
+    assert turn_events
+    assert all(event.run_id is not None and event.turn_id is not None for event in turn_events)
+
+
+def test_runtime_enriches_persisted_approval_tool_call_with_target_identity(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            {
+                "decision": {
+                    "tool_name": "run_command",
+                    "args": {"cmd": "rm -rf /"},
+                }
+            }
+        ]
+    )
+    runtime = persistent_runtime_target(tmp_path, provider=provider)
+
+    result = runtime.run_user_message("run dangerous command")
+
+    assert result.status == "blocked"
+    approval = runtime.tool_execution.approval_store.get(result.approval_id)
+    assert approval.tool_call is not None
+    assert approval.tool_call.session_id == runtime.session_id
+    assert approval.tool_call.thread_id == runtime.thread_id
+    assert approval.tool_call.run_id == "runtime-run-0001"
+    assert approval.tool_call.turn_id == "runtime-run-0001-turn-0001"
+    assert approval.tool_call.source_response_id == "recorded-1"
 
 
 def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):

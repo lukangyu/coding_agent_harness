@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from coding_agent_harness.agent.profile import AgentProfile
 from coding_agent_harness.artifact.store import FileArtifactStore
@@ -13,7 +13,7 @@ from coding_agent_harness.context.compression import (
     ContextCompressionError,
     ModelContextCompressor,
 )
-from coding_agent_harness.context.ledger import ContextBlock, ContextLedger
+from coding_agent_harness.context.ledger import ContextBlock, ContextLedger, PinnedContextSeed
 from coding_agent_harness.context.projection import ContextWindowProjection
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
 from coding_agent_harness.decision.parser import DecisionParser, InvalidDecision
@@ -157,6 +157,7 @@ class ToolExecutionCoordinator:
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
         telemetry_store: JsonlTelemetryStore | None = None,
+        event_identity: Callable[[], dict[str, str | None]] | None = None,
     ) -> None:
         self.registry = registry
         self.policy = policy
@@ -167,6 +168,7 @@ class ToolExecutionCoordinator:
         self.approval_store = approval_store or ApprovalStore()
         self.user_input_store = user_input_store or UserInputStore()
         self.telemetry_store = telemetry_store
+        self.event_identity = event_identity or (lambda: {})
 
     def run(self, tool_call: ToolCall) -> ToolExecutionResult:
         try:
@@ -298,7 +300,13 @@ class ToolExecutionCoordinator:
         return ToolExecutionResult(status="executed", observation=observation)
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
-        return self.event_store.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+        return self.event_store.append(
+            event_type=event_type,
+            thread_id=self.thread_id,
+            payload=payload,
+            producer="runtime",
+            **self.event_identity(),
+        )
 
     def _span(self, tool_call: ToolCall, name: str, sequence: int) -> None:
         if self.telemetry_store is None:
@@ -363,6 +371,11 @@ class ReActRuntime:
         profile_prompt: PromptTemplate | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
+        session_id: str = "runtime-session",
+        thread_store: ThreadStore | None = None,
+        thread_id: str | None = None,
+        context_ledger: ContextLedger | None = None,
+        state_store: RuntimeStateStore | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
@@ -387,54 +400,85 @@ class ReActRuntime:
         self.registry = registry
         self.visible_tool_names = visible_tool_names
         self.max_turns = max_turns
+        self.session_id = session_id
+        self.current_run_id: str | None = None
+        self.current_turn_id: str | None = None
         self.parser = DecisionParser()
         self.goal_governor = GoalGovernor()
         self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
         self.ids = DeterministicIdProvider(prefix="runtime")
-        self.thread_store = ThreadStore(self.ids)
-        self.primary_thread = self.thread_store.create_thread(
-            session_id="runtime-session",
-            profile_id=self.profile_id,
-            title="Main",
-        )
+        self.thread_store = thread_store or ThreadStore(self.ids)
+        if thread_id is None:
+            self.primary_thread = self.thread_store.create_thread(
+                session_id=self.session_id,
+                profile_id=self.profile_id,
+                title="Main",
+            )
+        else:
+            self.primary_thread = self.thread_store.get_thread(thread_id)
+            if self.primary_thread.session_id != self.session_id:
+                raise ValueError("thread session does not match runtime session")
+            if self.primary_thread.profile_id != self.profile_id:
+                raise ValueError("thread profile does not match runtime profile")
         self.thread_id = self.primary_thread.thread_id
         self.artifact_store = FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts")
         self.dispatcher = ExecutionDispatcher(
             WorkspaceHandlers(self.workspace_root),
-            thread_handlers=ThreadHandlers(thread_store=self.thread_store, ids=self.ids, current_thread_id=self.thread_id),
+            thread_handlers=ThreadHandlers(
+                thread_store=self.thread_store,
+                ids=self.thread_store.ids,
+                current_thread_id=self.thread_id,
+            ),
             memory_store=MemoryStore(self.workspace_root / ".coding-agent" / "memory.jsonl"),
             default_memory_scope_id=self.thread_id,
             artifact_store=self.artifact_store,
         )
         self.processor = ToolResultProcessor(artifact_store=self.artifact_store)
-        self.ledger = ContextLedger(thread_id=self.thread_id)
+        self.ledger = context_ledger or ContextLedger(thread_id=self.thread_id)
+        if self.ledger.thread_id != self.thread_id:
+            raise ValueError("context ledger thread does not match runtime thread")
         if system_prompt is not None and profile_prompt is not None:
-            self.ledger.append(
-                source="system",
-                block_type="system_prompt",
-                content=system_prompt.content,
-                metadata={
-                    "pinned": True,
-                    "prompt_id": system_prompt.template_id,
-                    "prompt_version": system_prompt.version,
-                    "prompt_hash": system_prompt.content_hash,
-                },
-            )
-            self.ledger.append(
-                source="agent",
-                block_type="profile_context",
-                content=profile_prompt.content,
-                metadata={
-                    "pinned": True,
-                    "profile_id": self.profile_id,
-                    "prompt_id": profile_prompt.template_id,
-                    "prompt_version": profile_prompt.version,
-                    "prompt_hash": profile_prompt.content_hash,
-                },
+            self.ledger.ensure_pinned_prefix(
+                [
+                    PinnedContextSeed(
+                        source="system",
+                        block_type="system_prompt",
+                        content=system_prompt.content,
+                        metadata={
+                            "prompt_id": system_prompt.template_id,
+                            "prompt_version": system_prompt.version,
+                            "prompt_hash": system_prompt.content_hash,
+                        },
+                    ),
+                    PinnedContextSeed(
+                        source="agent",
+                        block_type="profile_context",
+                        content=profile_prompt.content,
+                        metadata={
+                            "profile_id": self.profile_id,
+                            "prompt_id": profile_prompt.template_id,
+                            "prompt_version": profile_prompt.version,
+                            "prompt_hash": profile_prompt.content_hash,
+                        },
+                    ),
+                ]
             )
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")
-        self.state_store = RuntimeStateStore(self.workspace_root / ".coding-agent" / "runtime-state.json")
+        self.state_store = state_store or RuntimeStateStore(
+            self.workspace_root / ".coding-agent" / "runtime-state.json"
+        )
+        prior_events = list(self.events.replay(thread_id=self.thread_id))
+        self._run_counter = sum(event.event_type == "RunStarted" for event in prior_events)
+        self._model_request_counter = sum(
+            event.event_type == "ModelRequestPrepared" for event in prior_events
+        )
+        self._compression_request_counter = sum(
+            event.event_type == "ContextCompressionRequested" for event in prior_events
+        )
+        self._tool_call_counter = sum(
+            event.event_type == "ToolCallProposed" for event in prior_events
+        )
         self.tool_execution = ToolExecutionCoordinator(
             registry=self.registry,
             policy=self.policy,
@@ -445,6 +489,7 @@ class ReActRuntime:
             thread_id=self.thread_id,
             approval_store=approval_store,
             user_input_store=user_input_store,
+            event_identity=self._event_identity,
         )
 
     @classmethod
@@ -508,7 +553,7 @@ class ReActRuntime:
                     "reason": "cancel thread does not match active runtime thread",
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         reason_preview = (submission.reason or "")[:80]
         self._event(
@@ -525,7 +570,7 @@ class ReActRuntime:
                 "reason_preview": reason_preview,
             },
         )
-        return self._finish_result(RunResult(status="cancelled", events=list(self.events.replay())))
+        return self._finish_result(RunResult(status="cancelled", events=self._thread_events()))
 
     def submit_approval(self, submission: ApprovalSubmitted) -> RunResult:
         if submission.thread_id is not None and submission.thread_id != self.thread_id:
@@ -536,7 +581,7 @@ class ReActRuntime:
                     "reason": "approval thread does not match active runtime thread",
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         self._event(
             "ApprovalSubmitted",
@@ -557,7 +602,7 @@ class ReActRuntime:
                     "reason": "unknown approval id",
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         if submission.decision != "approved":
             self.tool_execution.approval_store.deny(submission.approval_id, reason=submission.message or submission.decision)
@@ -569,10 +614,10 @@ class ReActRuntime:
                     "message_preview": (submission.message or "")[:80],
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         self.tool_execution.approval_store.grant(submission.approval_id)
-        run_id = self.ids.new_id("run")
+        run_id = self._allocate_run()
         self._event(
             "ThreadResumed",
             {
@@ -581,20 +626,16 @@ class ReActRuntime:
                 "resume_run_id": run_id,
             },
         )
-        self._event(
-            "RunStarted",
-            {
-                "run_id": run_id,
-                "resume_reason": "approval_granted",
-                "approval_id": submission.approval_id,
-            },
+        self._emit_run_started(
+            resume_reason="approval_granted",
+            correlation={"approval_id": submission.approval_id},
         )
         tool_result = self.tool_execution.resume_approval(submission.approval_id, run_id=run_id)
         observations = [tool_result.observation] if tool_result.observation is not None else []
         if tool_result.observation is not None:
             self._append_tool_observation(tool_result.observation)
         status = "finished" if tool_result.status == "finished" else "resumed"
-        return self._finish_result(RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=list(self.events.replay())))
+        return self._finish_result(RunResult(status=status, final_message=tool_result.final_message, observations=observations, events=self._thread_events()))
 
     def submit_user_input(self, submission: UserInputSubmitted) -> RunResult:
         if submission.thread_id is not None and submission.thread_id != self.thread_id:
@@ -605,7 +646,7 @@ class ReActRuntime:
                     "reason": "input thread does not match active runtime thread",
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         self._event(
             "UserInputSubmitted",
@@ -625,7 +666,7 @@ class ReActRuntime:
                     "reason": "unknown question id",
                 },
             )
-            return self._finish_result(RunResult(status="blocked", events=list(self.events.replay())))
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
         self.ledger.append(
             source="user",
@@ -633,7 +674,7 @@ class ReActRuntime:
             content=submission.answer,
             metadata={"question_id": record.question_id, "question": record.question},
         )
-        run_id = self.ids.new_id("run")
+        run_id = self._allocate_run()
         self._event(
             "ThreadResumed",
             {
@@ -642,13 +683,9 @@ class ReActRuntime:
                 "resume_run_id": run_id,
             },
         )
-        self._event(
-            "RunStarted",
-            {
-                "run_id": run_id,
-                "resume_reason": "user_input_submitted",
-                "question_id": submission.question_id,
-            },
+        self._emit_run_started(
+            resume_reason="user_input_submitted",
+            correlation={"question_id": submission.question_id},
         )
         goal_spec = self._goal_spec_from_pending_input(record)
         return self._run_loop(goal_spec=goal_spec, observations=[])
@@ -657,6 +694,7 @@ class ReActRuntime:
         observations: list[Observation] = []
         final_message: str | None = None
         status = "failed"
+        self._start_run(resume_reason="user_message")
         self.ledger.append(source="user", block_type="message", content=content)
         self._event("UserMessageSubmitted", {"content_preview": content[:80]})
         if goal_spec is not None:
@@ -686,8 +724,10 @@ class ReActRuntime:
     ) -> RunResult:
         status = "failed"
         for turn_index in range(1, self.max_turns + 1):
+            self.current_turn_id = f"{self.current_run_id}-turn-{turn_index:04d}"
             self._compress_context_if_needed(turn_index)
-            request_id = f"model-request-{turn_index:04d}"
+            self._model_request_counter += 1
+            request_id = f"model-request-{self._model_request_counter:04d}"
             model_request = self._build_model_request(request_id)
             self._event("ModelRequestPrepared", self._model_request_event_payload(model_request))
             try:
@@ -724,7 +764,7 @@ class ReActRuntime:
                     RunResult(
                         status="model_error",
                         observations=observations,
-                        events=list(self.events.replay()),
+                        events=self._thread_events(),
                     )
                 )
             self._event("ModelResponseReceived", {"response_id": response.response_id, "request_id": request_id})
@@ -743,6 +783,20 @@ class ReActRuntime:
                 self._event("InvalidDecisionReceived", {"response_id": response.response_id, "reason": str(exc)})
                 continue
             tool_call = parse_result.tool_call
+            self._tool_call_counter += 1
+            decision_payload = response.content.get("decision", response.content)
+            tool_call_id = tool_call.tool_call_id
+            if not isinstance(decision_payload, dict) or "tool_call_id" not in decision_payload:
+                tool_call_id = f"tool-call-{self._tool_call_counter:04d}"
+            tool_call = replace(
+                tool_call,
+                tool_call_id=tool_call_id,
+                session_id=self.session_id,
+                thread_id=self.thread_id,
+                run_id=self.current_run_id,
+                turn_id=self.current_turn_id,
+                source_response_id=response.response_id,
+            )
             if parse_result.repaired:
                 self._event(
                     "DecisionRepaired",
@@ -772,7 +826,7 @@ class ReActRuntime:
                     final_message=final_message,
                     question_id=question_id,
                     observations=observations,
-                    events=list(self.events.replay()),
+                    events=self._thread_events(),
                 ))
 
             if tool_result.status in {"denied", "approval_required"}:
@@ -783,7 +837,7 @@ class ReActRuntime:
                     final_message=final_message,
                     approval_id=approval_id,
                     observations=observations,
-                    events=list(self.events.replay()),
+                    events=self._thread_events(),
                 ))
 
             if tool_result.status == "finished":
@@ -821,10 +875,60 @@ class ReActRuntime:
                 },
             )
 
-        return self._finish_result(RunResult(status=status, final_message=final_message, observations=observations, events=list(self.events.replay())))
+        return self._finish_result(RunResult(status=status, final_message=final_message, observations=observations, events=self._thread_events()))
 
     def _event(self, event_type: str, payload: dict[str, Any]) -> EventEnvelope:
-        return self.events.append(event_type=event_type, thread_id=self.thread_id, payload=payload, producer="runtime")
+        return self.events.append(
+            event_type=event_type,
+            thread_id=self.thread_id,
+            session_id=self.session_id,
+            run_id=self.current_run_id,
+            turn_id=self.current_turn_id,
+            payload=payload,
+            producer="runtime",
+        )
+
+    def _event_identity(self) -> dict[str, str | None]:
+        return {
+            "session_id": self.session_id,
+            "run_id": self.current_run_id,
+            "turn_id": self.current_turn_id,
+        }
+
+    def _allocate_run(self) -> str:
+        self._run_counter += 1
+        self.current_run_id = f"runtime-run-{self._run_counter:04d}"
+        self.current_turn_id = None
+        return self.current_run_id
+
+    def _emit_run_started(
+        self,
+        *,
+        resume_reason: str,
+        correlation: dict[str, Any] | None = None,
+    ) -> None:
+        assert self.current_run_id is not None
+        self._event(
+            "RunStarted",
+            {
+                "run_id": self.current_run_id,
+                "resume_reason": resume_reason,
+                **(correlation or {}),
+            },
+        )
+
+    def _start_run(
+        self,
+        *,
+        resume_reason: str,
+        correlation: dict[str, Any] | None = None,
+    ) -> str:
+        run_id = self._allocate_run()
+        self._emit_run_started(resume_reason=resume_reason, correlation=correlation)
+        return run_id
+
+    def _thread_events(self) -> list[EventEnvelope]:
+        return list(self.events.replay(thread_id=self.thread_id))
 
     def _append_tool_observation(self, observation: Observation) -> None:
         metadata = {
@@ -871,7 +975,8 @@ class ReActRuntime:
         if decision.covers_through_sequence == self._failed_compression_coverage:
             return
 
-        request_id = f"context-compression-{turn_index:04d}"
+        self._compression_request_counter += 1
+        request_id = f"context-compression-{self._compression_request_counter:04d}"
         prompt_metadata = self.context_compressor.prompt_metadata()
         event_metadata = {
             "request_id": request_id,
