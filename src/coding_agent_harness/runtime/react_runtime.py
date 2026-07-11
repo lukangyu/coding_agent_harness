@@ -29,7 +29,7 @@ from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
 from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
-from coding_agent_harness.governance.policy import ExecutionPolicy
+from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
@@ -211,6 +211,11 @@ class ToolExecutionCoordinator:
 
         decision = self.policy.evaluate(resolved)
         self._event("PolicyEvaluated", {"tool_name": tool_call.tool_name, "decision": decision.decision})
+        if decision.hook_results:
+            self._event(
+                "PreHookEvaluated",
+                self._hook_event_payload(tool_call.tool_name, decision.hook_results),
+            )
         self._span(tool_call, "tool.governance", 2)
 
         if decision.decision == "denied":
@@ -310,13 +315,21 @@ class ToolExecutionCoordinator:
         resolved = ResolvedToolCall(tool_call=tool_call, tool=approved.tool)
         post_hook_results = self.policy.run_post_tool_hooks(resolved, approved.policy_decision, observation)
         if post_hook_results:
+            hook_annotations = {
+                result["hook_id"]: result["annotations"]
+                for result in post_hook_results
+                if result.get("annotations")
+            }
+            metadata = {**observation.metadata, "post_hook_results": post_hook_results}
+            if hook_annotations:
+                metadata["hook_annotations"] = hook_annotations
             observation = replace(
                 observation,
-                metadata={**observation.metadata, "post_hook_results": post_hook_results},
+                metadata=metadata,
             )
             self._event(
                 "PostHookEvaluated",
-                {"tool_name": tool_call.tool_name, "hook_results": post_hook_results},
+                self._hook_event_payload(tool_call.tool_name, post_hook_results),
             )
 
         if tool_call.tool_name == "finish":
@@ -331,6 +344,18 @@ class ToolExecutionCoordinator:
             producer="runtime",
             **self.event_identity(),
         )
+
+    def _hook_event_payload(
+        self,
+        tool_name: str,
+        hook_results: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        return {
+            "tool_name": tool_name,
+            "hook_ids": [str(result.get("hook_id", "")) for result in hook_results],
+            "results": [str(result.get("result", "")) for result in hook_results],
+            "hook_set_hash": self.policy.hook_chain.hook_set_hash,
+        }
 
     def _span(self, tool_call: ToolCall, name: str, sequence: int) -> None:
         if self.telemetry_store is None:
@@ -401,6 +426,7 @@ class ReActRuntime:
         context_ledger: ContextLedger | None = None,
         state_store: RuntimeStateStore | None = None,
         worker_execution_enabled: bool = True,
+        hook_chain: HookChain | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
@@ -430,7 +456,11 @@ class ReActRuntime:
         self.current_turn_id: str | None = None
         self.parser = DecisionParser()
         self.goal_governor = GoalGovernor()
-        self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
+        self.hook_chain = hook_chain or HookChain()
+        self.policy = ExecutionPolicy(
+            visible_tool_names=visible_tool_names,
+            hook_chain=self.hook_chain,
+        )
         self.ids = DeterministicIdProvider(prefix="runtime")
         self.thread_store = thread_store or ThreadStore(self.ids)
         if thread_id is None:
@@ -575,6 +605,7 @@ class ReActRuntime:
                 data_dir / "runtime-state" / f"{worker_thread_id}.json",
             ),
             worker_execution_enabled=False,
+            hook_chain=self.hook_chain,
         )
 
     @classmethod

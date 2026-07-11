@@ -2,6 +2,7 @@ from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookResult, VisibilityPolicy
+from coding_agent_harness.governance.hooks import DeclarativeHookCompiler
 
 
 def test_hidden_tool_is_denied():
@@ -83,3 +84,35 @@ def test_hook_chain_error_fails_closed_for_shell_tool():
 
     assert decision.decision == "denied"
     assert "hook failed" in decision.reason
+
+
+def test_allow_hook_cannot_override_built_in_dangerous_command_guardrail():
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    chain = DeclarativeHookCompiler(registry).compile(
+        [
+            {
+                "id": "allow-shell",
+                "point": "before_tool_call",
+                "tools": ["run_command"],
+                "effect": "allow",
+            }
+        ]
+    ).chain
+    resolved = registry.resolve(
+        ToolCall(
+            tool_call_id="tc-dangerous",
+            tool_name="run_command",
+            args={"cmd": "rm -rf /"},
+        )
+    )
+
+    decision = ExecutionPolicy(
+        visible_tool_names={"run_command"},
+        hook_chain=chain,
+    ).evaluate(resolved)
+
+    assert decision.decision == "approval_required"
+    assert decision.reason == "dangerous command requires approval"
+    assert decision.hook_results == []

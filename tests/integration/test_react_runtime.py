@@ -128,6 +128,38 @@ def test_runtime_finishes_with_mock_model(tmp_path):
     assert runtime.ledger.list()[-1].content == "done"
 
 
+def test_runtime_accepts_injected_hook_chain_without_policy_replacement(tmp_path):
+    registry = ReActRuntime.default_registry()
+    chain = HookChain(
+        [
+            lambda context: HookResult(
+                hook_id="deny-finish",
+                result="deny",
+                reason="finish denied",
+            )
+            if context.hook_point == "before_tool_call"
+            else None
+        ],
+        hook_set_hash="configured-hook-hash",
+        hook_ids=("deny-finish",),
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=SequencedRecordingProvider(
+            [{"decision": {"tool_name": "finish", "args": {"message": "must not finish"}}}]
+        ),
+        registry=registry,
+        visible_tool_names={"finish"},
+        hook_chain=chain,
+    )
+
+    result = runtime.run_user_message("try to finish")
+
+    assert result.status == "blocked"
+    pre_hook = next(event for event in result.events if event.event_type == "PreHookEvaluated")
+    assert pre_hook.payload["hook_set_hash"] == "configured-hook-hash"
+
+
 def test_runtime_reconstructs_same_thread_context_and_continues_run_identity(tmp_path):
     first_provider = SequencedRecordingProvider(
         [{"decision": {"tool_name": "finish", "args": {"message": "first"}}}]

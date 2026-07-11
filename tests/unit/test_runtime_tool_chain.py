@@ -5,6 +5,7 @@ from coding_agent_harness.core.contracts import Tool, ToolCall, ToolKind, ToolRi
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import WorkspaceHandlers
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
+from coding_agent_harness.governance.hooks import DeclarativeHookCompiler
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -84,8 +85,10 @@ def test_tool_execution_coordinator_runs_post_tool_hooks_after_observation(tmp_p
     events = JsonlEventStore(tmp_path / "events.jsonl")
     seen_contexts: list[HookContext] = []
 
-    def audit_hook(context: HookContext) -> HookResult:
+    def audit_hook(context: HookContext) -> HookResult | None:
         seen_contexts.append(context)
+        if context.hook_point != "after_tool_call":
+            return None
         return HookResult(
             hook_id="audit-read",
             result="annotate",
@@ -117,6 +120,9 @@ def test_tool_execution_coordinator_runs_post_tool_hooks_after_observation(tmp_p
             "annotations": {"observation_ok": True},
         }
     ]
+    assert result.observation.metadata["hook_annotations"] == {
+        "audit-read": {"observation_ok": True}
+    }
     replayed = list(events.replay(thread_id="th-1"))
     assert [event.event_type for event in replayed] == [
         "ToolCallResolved",
@@ -126,7 +132,12 @@ def test_tool_execution_coordinator_runs_post_tool_hooks_after_observation(tmp_p
         "ObservationCreated",
         "PostHookEvaluated",
     ]
-    assert replayed[-1].payload["hook_results"][0]["hook_id"] == "audit-read"
+    assert replayed[-1].payload == {
+        "tool_name": "read_file",
+        "hook_ids": ["audit-read"],
+        "results": ["annotate"],
+        "hook_set_hash": "",
+    }
 
 
 def test_tool_execution_coordinator_records_post_hook_errors_without_failing_tool(tmp_path):
@@ -159,7 +170,60 @@ def test_tool_execution_coordinator_records_post_hook_errors_without_failing_too
     assert result.observation.metadata["post_hook_results"][0]["reason"] == "post hook failed"
     replayed = list(events.replay(thread_id="th-1"))
     assert replayed[-1].event_type == "PostHookEvaluated"
-    assert replayed[-1].payload["hook_results"][0]["result"] == "error"
+    assert replayed[-1].payload["results"] == ["error"]
+
+
+def test_tool_execution_coordinator_emits_slim_pre_hook_event_before_denial(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    registry = _registry()
+    compiled = DeclarativeHookCompiler(registry).compile(
+        [
+            {
+                "id": "deny-reads",
+                "point": "before_tool_call",
+                "tools": ["read_file"],
+                "effect": "deny",
+                "reason": "configured denial",
+            }
+        ]
+    )
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    coordinator = ToolExecutionCoordinator(
+        registry=registry,
+        policy=ExecutionPolicy(
+            visible_tool_names={"read_file"},
+            hook_chain=compiled.chain,
+        ),
+        dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
+        processor=ToolResultProcessor(),
+        event_store=events,
+        thread_id="th-1",
+    )
+
+    result = coordinator.run(
+        ToolCall(
+            tool_call_id="tc-denied-read",
+            tool_name="read_file",
+            args={"path": "README.md", "secret": "must-not-appear"},
+        )
+    )
+
+    assert result.status == "denied"
+    replayed = list(events.replay(thread_id="th-1"))
+    assert [event.event_type for event in replayed] == [
+        "ToolCallResolved",
+        "PolicyEvaluated",
+        "PreHookEvaluated",
+        "PolicyDenied",
+    ]
+    assert replayed[2].payload == {
+        "tool_name": "read_file",
+        "hook_ids": ["deny-reads"],
+        "results": ["deny"],
+        "hook_set_hash": compiled.hook_set_hash,
+    }
+    assert "must-not-appear" not in (tmp_path / "events.jsonl").read_text(encoding="utf-8")
 
 
 def test_tool_execution_coordinator_short_circuits_approval_required(tmp_path):
@@ -413,6 +477,7 @@ def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
     assert [event.event_type for event in replayed] == [
         "ToolCallResolved",
         "PolicyEvaluated",
+        "PreHookEvaluated",
         "ApprovalRequired",
         "ApprovalGranted",
         "ToolExecutionStarted",
@@ -420,6 +485,6 @@ def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
         "ObservationCreated",
         "PostHookEvaluated",
     ]
-    assert replayed[3].payload["approval_id"] == blocked.approval.approval_id
-    assert replayed[3].payload["tool_call_id"] == "tc-5"
-    assert replayed[3].payload["run_id"] == "run-resume-1"
+    assert replayed[4].payload["approval_id"] == blocked.approval.approval_id
+    assert replayed[4].payload["tool_call_id"] == "tc-5"
+    assert replayed[4].payload["run_id"] == "run-resume-1"
