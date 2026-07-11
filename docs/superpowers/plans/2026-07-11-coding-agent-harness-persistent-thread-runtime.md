@@ -6,83 +6,83 @@
 
 ## Task 1: Persistent Session And Thread Stores
 
-- [ ] Add failing store reconstruction tests for sessions, threads, statuses, active pointers, and messages.
-- [ ] Add failing deterministic id continuation and malformed-record tests.
-- [ ] Confirm red tests.
-- [ ] Add `reserve()` to `DeterministicIdProvider`.
-- [ ] Add optional append-only JSONL paths and load/persist logic to existing stores.
-- [ ] Add list/clear-active APIs without breaking in-memory construction.
-- [ ] Run session/thread tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: persist session and thread stores`.
+- [x] Add failing store reconstruction tests for sessions, threads, statuses, active pointers, and messages.
+- [x] Add failing deterministic id continuation and malformed-record tests.
+- [x] Confirm red tests.
+- [x] Add `reserve()` to `DeterministicIdProvider`.
+- [x] Add optional append-only JSONL paths and load/persist logic to existing stores.
+- [x] Add list/clear-active APIs without breaking in-memory construction.
+- [x] Run session/thread tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: persist session and thread stores`.
 
 ## Task 2: Persistent Context Ledger
 
-- [ ] Add failing reload/append/hash/thread/sequence validation tests.
-- [ ] Add failing pinned-prefix reuse and incompatible-prefix tests.
-- [ ] Confirm red tests.
-- [ ] Add optional JSONL persistence and deterministic validation to `ContextLedger`.
-- [ ] Add a focused prefix compatibility API in `context/ledger.py` rather than CLI string inspection.
-- [ ] Run context/projection/compression tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: persist thread context ledgers`.
+- [x] Add failing reload/append/hash/thread/sequence validation tests.
+- [x] Add failing pinned-prefix reuse and incompatible-prefix tests.
+- [x] Confirm red tests.
+- [x] Add optional JSONL persistence and deterministic validation to `ContextLedger`.
+- [x] Add a focused prefix compatibility API in `context/ledger.py` rather than CLI string inspection.
+- [x] Run context/projection/compression tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: persist thread context ledgers`.
 
 ## Task 3: Thread Lifecycle Service
 
-- [ ] Add failing tests for workspace session bootstrap and active-thread resolution.
-- [ ] Add create/use/archive/list and worker-selection rejection tests.
-- [ ] Confirm reconstruction preserves target and immutable profile.
-- [ ] Confirm red tests.
-- [ ] Add `thread/service.py` with stable domain errors and cross-store invariants.
-- [ ] Export the service through `thread/__init__.py`.
-- [ ] Run lifecycle/store tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: add persistent thread lifecycle service`.
+- [x] Add failing tests for workspace session bootstrap and active-thread resolution.
+- [x] Add create/use/archive/list and worker-selection rejection tests.
+- [x] Confirm reconstruction preserves target and immutable profile.
+- [x] Confirm red tests.
+- [x] Add `thread/service.py` with stable domain errors and cross-store invariants.
+- [x] Export the service through `thread/__init__.py`.
+- [x] Run lifecycle/store tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: add persistent thread lifecycle service`.
 
 ## Task 4: Runtime Target And Run Identity
 
-- [ ] Add failing tests for injected session/thread/store/ledger/state dependencies.
-- [ ] Add failing two-runtime run/request id continuation and thread-scoped event tests.
-- [ ] Add failing ToolCall correlation tests.
-- [ ] Confirm red tests.
-- [ ] Load existing ThreadRecord and ContextLedger without duplicating profile prefixes.
-- [ ] Emit initial `RunStarted`, derive run/request counters from thread events, and enrich ToolCall correlation.
-- [ ] Include session/run/turn identity in new event envelopes.
-- [ ] Filter every `RunResult.events` to the active thread.
-- [ ] Run runtime/event/replay tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: resume persistent thread runtime`.
+- [x] Add failing tests for injected session/thread/store/ledger/state dependencies.
+- [x] Add failing two-runtime run/request id continuation and thread-scoped event tests.
+- [x] Add failing ToolCall correlation tests.
+- [x] Confirm red tests.
+- [x] Load existing ThreadRecord and ContextLedger without duplicating profile prefixes.
+- [x] Emit initial `RunStarted`, derive run/request counters from thread events, and enrich ToolCall correlation.
+- [x] Include session/run/turn identity in new event envelopes.
+- [x] Filter every `RunResult.events` to the active thread.
+- [x] Run runtime/event/replay tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: resume persistent thread runtime`.
 
 ## Task 5: Pending-Control Thread Correlation
 
-- [ ] Add failing approval/input persistence tests for session/thread/run fields and old-record compatibility.
-- [ ] Add failing cross-runtime approval/input resume tests on original context.
-- [ ] Confirm red tests.
-- [ ] Extend records and coordinator request methods with target identity.
-- [ ] Ensure runtime validates record/submission target before mutation.
-- [ ] Run governance/input/runtime tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: correlate pending controls to threads`.
+- [x] Add failing approval/input persistence tests for session/thread/run fields and old-record compatibility.
+- [x] Add failing cross-runtime approval/input resume tests on original context.
+- [x] Confirm red tests.
+- [x] Extend records and coordinator request methods with target identity.
+- [x] Ensure runtime validates record/submission target before mutation.
+- [x] Run governance/input/runtime tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: correlate pending controls to threads`.
 
 ## Task 6: CLI Target Assembly And Lifecycle Commands
 
-- [ ] Add failing assembly tests for default, explicit, archived, and profile-stable target resolution.
-- [ ] Add failing parser/process tests for session status and thread list/create/use/archive.
-- [ ] Add failing two-process run reuse, answer resume, and approval resume tests.
-- [ ] Confirm red tests.
-- [ ] Add workspace store/service helpers and per-thread context/state paths in CLI.
-- [ ] Add optional `--thread-id` to run/goal and target-aware approve/answer/cancel.
-- [ ] Include session/thread ids in run output.
-- [ ] Keep one provider/profile/context/runtime assembly path.
-- [ ] Run CLI/config/runtime tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: manage persistent CLI threads`.
+- [x] Add failing assembly tests for default, explicit, archived, and profile-stable target resolution.
+- [x] Add failing parser/process tests for session status and thread list/create/use/archive.
+- [x] Add failing two-process run reuse, answer resume, and approval resume tests.
+- [x] Confirm red tests.
+- [x] Add workspace store/service helpers and per-thread context/state paths in CLI.
+- [x] Add optional `--thread-id` to run/goal and target-aware approve/answer/cancel.
+- [x] Include session/thread ids in run output.
+- [x] Keep one provider/profile/context/runtime assembly path.
+- [x] Run CLI/config/runtime tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: manage persistent CLI threads`.
 
 ## Task 7: Documentation And Final Verification
 
-- [ ] Mark design implemented after behavior passes.
-- [ ] Update SPEC/PLAN/README/AGENT_LOG and correct old resume claims.
-- [ ] Document persistence layout, lifecycle commands, profile immutability, and concurrency limits.
-- [ ] Mark completed plan steps.
-- [ ] Run focused store/context/lifecycle/runtime/control/CLI/replay tests.
-- [ ] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
-- [ ] Record exact test count and commit sequence.
-- [ ] Commit as `docs: record persistent thread runtime`.
-- [ ] Audit clean worktree.
+- [x] Mark design implemented after behavior passes.
+- [x] Update SPEC/PLAN/README/AGENT_LOG and correct old resume claims.
+- [x] Document persistence layout, lifecycle commands, profile immutability, and concurrency limits.
+- [x] Mark completed plan steps.
+- [x] Run focused store/context/lifecycle/runtime/control/CLI/replay tests.
+- [x] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
+- [x] Record exact test count and commit sequence.
+- [x] Commit as `docs: record persistent thread runtime`.
+- [x] Audit clean worktree.
 
 ## Verification Commands
 

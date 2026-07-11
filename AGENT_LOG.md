@@ -212,6 +212,20 @@
 - Injected pinned system/profile context into the shared ReAct runtime, projected system/developer roles, and recorded safe profile/template identity in model requests, events, and telemetry.
 - Hardened context compression so pinned profile prefixes are never summarized or removed by checkpoints, preserving append-only cache stability.
 - Verification after agent profile runtime wiring: `make test` passed with 303 tests.
+- Added and accepted the persistent Thread runtime design and implementation plan, extending existing stores and adding only `ThreadLifecycleService` for cross-store lifecycle rules.
+- Added append-only latest-snapshot Session/Thread/ThreadMessage persistence, deterministic id continuation, and corruption-safe reconstruction.
+- Added per-Thread append-only ContextLedger persistence, pinned-prefix compatibility checks, and per-Thread runtime-state projection paths.
+- Added explicit runtime Session/Thread targets, continued run/request/tool correlation, thread-scoped result events, and persisted pending-control target identity with legacy-record compatibility.
+- Added CLI `session status` and `thread list/create/use/archive`, optional run/goal targets, immutable per-Thread profile assembly, and target-aware answer/approve/cancel resume.
+- Verified cross-process context reuse, archived-thread handling, pending-control mismatch rejection, and profile stability with mock providers.
+- Final verification after persistent Thread runtime: `make test` passed with 335 tests; `git diff --check` and wheel construction passed.
+- Persistent Thread runtime commits:
+  - `5a3be35` persist session and thread stores
+  - `e075e71` persist thread context ledgers
+  - `c88aa8f` add persistent thread lifecycle service
+  - `08e0dcb` resume persistent thread runtime
+  - `31ed26e` correlate pending controls to threads
+  - `da70cdc` manage persistent CLI threads
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

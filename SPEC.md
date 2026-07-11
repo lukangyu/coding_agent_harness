@@ -92,6 +92,12 @@ Required behavior:
 - represent worker threads for subagent-style work
 - preserve approval resume in the same thread with a new `run_id`
 - preserve user-input resume in the same thread with a new `run_id`
+- persist Session and Thread latest snapshots in workspace-local JSONL stores
+- persist one append-only `ContextLedger` and derived runtime-state projection per Thread
+- keep `ThreadRecord.profile_id` immutable across workspace configuration changes
+- route pending approvals and user inputs by their persisted Session/Thread/Run identity
+
+The CLI exposes explicit `session status` and `thread list/create/use/archive` lifecycle operations. A run without `--thread-id` reuses the active non-archived primary Thread or creates one. An archived Thread is resumed only through explicit `thread use`; it is never silently selected by a normal run. The MVP assumes one writer per workspace and does not provide cross-file transactions or file locking.
 
 ### runtime/
 
@@ -103,7 +109,7 @@ assemble context -> call model -> parse decision -> resolve tool -> govern -> ex
 
 MVP runtime is a sequential `TurnCoordinator`, not a distributed actor system.
 
-Runtime also writes a lightweight state projection. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state for the active thread: status, last event sequence, pending approval id, pending question id, and final message. Terminal projection statuses include `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
+Runtime also writes a lightweight per-Thread state projection under `.coding-agent/runtime-state/<thread_id>.json`. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state: status, last event sequence, pending approval id, pending question id, and final message. Terminal projection statuses include `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before returning `budget_exceeded` so replay and eval can distinguish a supervisor stop from an unclassified failure.
 
@@ -652,8 +658,9 @@ Resolved implementation decisions:
 
 - package layout follows `src/coding_agent_harness/`
 - shared contracts use Python dataclasses rather than Pydantic
-- CLI commands are `config-check`, `replay`, `replay --check`, `golden create`, `golden check`, `credentials set/status/clear`, `run`, `goal`, `approve`, `answer`, and `cancel`
-- file-backed approval records preserve blocked `ToolCall` snapshots so CLI approval can resume across processes
+- CLI commands are `config-check`, `replay`, `replay --check`, `golden create`, `golden check`, `credentials set/status/clear`, `session status`, `thread list/create/use/archive`, `run`, `goal`, `approve`, `answer`, and `cancel`
+- file-backed approval and user-input records preserve blocked `ToolCall` snapshots and target identity so CLI controls resume the owning Thread across processes
+- workspace-local Session/Thread snapshots, per-Thread ContextLedger files, and per-Thread runtime-state projections provide deterministic cross-process resume under a one-writer assumption
 - the deterministic MVP scope is implemented and verified by `make test`
 
 Deferred decisions:

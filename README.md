@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, persisted Session/Thread lifecycle, per-Thread append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -31,6 +31,11 @@ python -m coding_agent_harness.cli golden check --trace-id basic --events .codin
 printf "%s" "$OPENAI_API_KEY" | python -m coding_agent_harness.cli credentials set --workspace . --provider openai --secret-stdin
 python -m coding_agent_harness.cli credentials status --workspace . --provider openai
 python -m coding_agent_harness.cli credentials clear --workspace . --provider openai
+python -m coding_agent_harness.cli session status --workspace .
+python -m coding_agent_harness.cli thread list --workspace .
+python -m coding_agent_harness.cli thread create --workspace . --profile plan --title "Plan work"
+python -m coding_agent_harness.cli thread use --workspace . --thread-id workspace-thread-0002
+python -m coding_agent_harness.cli thread archive --workspace . --thread-id workspace-thread-0001
 python -m coding_agent_harness.cli run --workspace . --message "inspect README" --model-script model.json
 python -m coding_agent_harness.cli goal --workspace . --message "finish the task" --objective "tests pass" --criteria "tests pass" --model-script model.json
 python -m coding_agent_harness.cli approve --workspace . --approval-id approval-0001 --decision approved
@@ -38,10 +43,25 @@ python -m coding_agent_harness.cli answer --workspace . --question-id question-0
 python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped the run"
 ```
 
-With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require a deterministic model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer. `cancel` records a user/system cancellation event for the active thread.
+With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require a deterministic model script JSON array. Normal runs reuse the active primary Thread and its persisted context; `run` and `goal` also accept `--thread-id`. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and routes the stored call to its owning Thread. `ask_user` tool calls return a `question_id`; `answer` resolves the owning Thread, appends the answer to its ledger, and resumes. An explicit control `--thread-id` must match the pending record. `cancel` records a cancellation for the selected or active Thread.
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
+
+Persistent runtime state is workspace-local:
+
+```text
+.coding-agent/sessions.jsonl
+.coding-agent/threads.jsonl
+.coding-agent/thread-messages.jsonl
+.coding-agent/context/<thread_id>.jsonl
+.coding-agent/runtime-state/<thread_id>.json
+.coding-agent/events.jsonl
+.coding-agent/approvals.jsonl
+.coding-agent/user-inputs.jsonl
+```
+
+Session/Thread files are append-only latest-snapshot logs. Context files contain immutable ordered blocks. The workspace event log remains global but each event sequence and runtime result is scoped to its Thread.
 
 ## Agent Profiles
 
@@ -61,7 +81,7 @@ Built-in profiles use the same ReAct runtime:
 
 System and profile prompts are exact versioned package artifacts. Runtime appends them once as pinned `system` and `developer` context before user messages. Compression never summarizes or replaces this prefix. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
 
-There is no `--profile` run override yet. Profile identity will become a per-thread setting when session/thread/context persistence is implemented, avoiding profile drift during cross-process resume.
+Profile identity is stored on `ThreadRecord` and remains fixed for that Thread. Use `thread create --profile ID` to start another trajectory with a different profile; changing workspace `agent.profile` affects only subsequently created default Threads.
 
 ## Credentials
 
@@ -89,7 +109,7 @@ Worker-thread tools are scoped to the current parent thread. Sibling workers and
 
 Clarification calls can pause for user input. A `UserInputSubmitted` input resumes the same thread with a new run id and stores the answer in model-visible context. CLI pending questions are stored in `.coding-agent/user-inputs.jsonl`.
 
-Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state.json`. The event log remains the source of truth; the state file is a resumability and inspection view.
+Runtime writes a lightweight current-state projection to `.coding-agent/runtime-state/<thread_id>.json`. The event log remains the source of truth; each state file is a resumability and inspection view for one Thread.
 The projection records terminal states including `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
 Before each model call, runtime projects the append-only context ledger into model request messages and includes only the visible tool schemas in the provider-neutral request.
@@ -144,7 +164,8 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
-- Profile selection is workspace-scoped; per-thread profile selection and switching are deferred until thread persistence is implemented.
+- Session, Thread, and Context persistence uses append-only workspace-local files and assumes one writer per workspace. File locking, transactional cross-file recovery, and compaction are deferred.
+- Profiles are selected per Thread at creation time; mid-Thread profile switching is intentionally unsupported.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 

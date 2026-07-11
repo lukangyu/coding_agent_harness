@@ -1,6 +1,6 @@
 # Coding Agent Harness Persistent Thread Runtime Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 
@@ -18,7 +18,7 @@ workspace Session
 
 This closes the gap between the architecture contract and the current process-local runtime objects.
 
-## Current Gap
+## Pre-Implementation Gap
 
 Current behavior persists approvals, pending user questions, events, memory, artifacts, and a state snapshot, but not the owning session/thread/context trajectory:
 

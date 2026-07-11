@@ -1412,6 +1412,12 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Package built-in prompt artifacts and assemble configured context window/compression dependencies through the shared CLI runtime path.
 - [x] Reuse deterministic tool-result secret redaction before persisting model-generated summary checkpoints.
 - [x] Add host-process `SandboxPolicy` for execution path, command, and timeout checks before local handlers run.
+- [x] Persist Session, Thread, and ThreadMessage latest snapshots with deterministic id continuation.
+- [x] Persist one append-only ContextLedger and runtime-state projection per Thread.
+- [x] Add `ThreadLifecycleService` for active target resolution and create/use/archive/list rules.
+- [x] Resume runtime run/request/tool correlation and filter result events by active Thread.
+- [x] Correlate pending approvals and user inputs to Session/Thread/Run targets.
+- [x] Add CLI Session/Thread lifecycle commands and cross-process target-aware runtime assembly.
 
 Current verification command:
 
