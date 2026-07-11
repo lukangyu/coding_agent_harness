@@ -385,6 +385,10 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     assert runtime.visible_tool_names == {"finish"}
     assert runtime.max_turns == 2
     assert runtime.context_max_tokens == 321
+    assert runtime.agent_profile.profile_id == "coding"
+    assert runtime.primary_thread.profile_id == "coding"
+    assert runtime.ledger.list()[0].block_type == "system_prompt"
+    assert runtime.ledger.list()[1].block_type == "profile_context"
     assert runtime.compression_policy is None
     assert runtime.context_compressor is None
 
@@ -414,6 +418,26 @@ def test_cli_runtime_assembles_enabled_context_compression(tmp_path):
     assert runtime.context_compressor.model is factory.provider
     assert runtime.context_compressor.prompt.template_id == "builtin.compression.context-summary"
     assert runtime.context_compressor.prompt.version == "1"
+
+
+def test_cli_runtime_assembles_configured_plan_profile_and_tools(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text('[agent]\nprofile = "plan"\n', encoding="utf-8")
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "planned"}}}]),
+        encoding="utf-8",
+    )
+
+    runtime = _runtime_from_workspace(tmp_path, script_path)
+
+    assert runtime.agent_profile.profile_id == "plan"
+    assert runtime.primary_thread.profile_id == "plan"
+    assert runtime.system_prompt.template_id == "builtin.system.base"
+    assert runtime.profile_prompt.template_id == "builtin.profile.plan"
+    assert {"read_file", "update_plan", "finish"} <= runtime.visible_tool_names
+    assert {"apply_patch", "run_command", "write_memory"}.isdisjoint(runtime.visible_tool_names)
 
 
 def test_cli_runtime_requires_script_for_mock_provider(tmp_path):
@@ -465,7 +489,9 @@ def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path
     assert runtime.model is factory.provider
     assert runtime.model_provider_id == "openai"
     assert runtime.model_id == "gpt-test"
-    assert runtime.visible_tool_names == {tool.name for tool in runtime.registry.list_all()}
+    assert runtime.agent_profile.profile_id == "coding"
+    assert {"apply_patch", "run_command", "spawn_worker_thread"} <= runtime.visible_tool_names
+    assert {"search_memory", "write_memory"}.isdisjoint(runtime.visible_tool_names)
 
 
 @pytest.mark.parametrize(

@@ -255,18 +255,18 @@ def _runtime_from_workspace(
         model = factory.create(settings, credential_store=_credential_store(workspace))
 
     registry = ReActRuntime.default_registry()
-    visible_tool_names = _visible_tool_names(snapshot) or {tool.name for tool in registry.list_all()}
+    agent_options = _agent_runtime_options(snapshot, registry, provider_id)
     context_options = _context_runtime_options(snapshot, model, provider_id)
     return ReActRuntime(
         workspace_root=workspace,
         model=model,
         registry=registry,
-        visible_tool_names=visible_tool_names,
         max_turns=_max_turns(snapshot),
         model_provider_id=provider_id,
         model_id=_model_id(snapshot),
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),
+        **agent_options,
         **context_options,
     )
 
@@ -415,15 +415,6 @@ def _agent_runtime_options(
         "profile_prompt": profile_prompt,
         "visible_tool_names": visible_tool_names,
     }
-
-
-def _visible_tool_names(snapshot: ConfigSnapshot) -> set[str] | None:
-    visible = snapshot.normalized_settings.get("tools", {}).get("visible", "all")
-    if visible == "all":
-        return None
-    if isinstance(visible, list):
-        return {str(tool_name) for tool_name in visible}
-    raise ValueError("tools.visible must be 'all' or a list of tool names")
 
 
 def _max_turns(snapshot: ConfigSnapshot) -> int:

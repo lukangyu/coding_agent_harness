@@ -513,6 +513,88 @@ def test_invalid_compression_prompt_returns_safe_error_without_disclosure(tmp_pa
     assert "Traceback" not in result.stderr
 
 
+def test_plan_profile_blocks_fabricated_edit_tool_call(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text('[agent]\nprofile = "plan"\n', encoding="utf-8")
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {
+                    "decision": {
+                        "tool_name": "apply_patch",
+                        "args": {"path": "forbidden.txt", "old": "", "new": "changed"},
+                    }
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "make a plan",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["status"] == "blocked"
+    assert not (tmp_path / "forbidden.txt").exists()
+    events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
+    assert "PolicyDenied" in events
+
+
+def test_unknown_profile_returns_safe_error(tmp_path):
+    secret_like_profile = "sk-profile-must-not-appear"
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        f'[agent]\nprofile = "{secret_like_profile}"\n',
+        encoding="utf-8",
+    )
+    model_script = tmp_path / "model.json"
+    model_script.write_text("[]", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "agent_profile_not_found", "provider_id": "mock"}
+    }
+    assert secret_like_profile not in result.stdout
+    assert secret_like_profile not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_run_command_uses_settings_visible_tools(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
