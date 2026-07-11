@@ -1,6 +1,6 @@
 # Coding Agent Harness Automatic Context Compression Design
 
-Status: draft for review
+Status: accepted
 
 Date: 2026-07-11
 
