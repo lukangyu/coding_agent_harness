@@ -30,6 +30,18 @@ def test_built_in_skill_manifests_expose_deterministic_tool_sets():
     )
 
 
+def test_built_in_skill_prompt_refs_resolve_to_packaged_skill_templates():
+    prompts = PromptRegistry().load_builtin()
+
+    for manifest in built_in_skill_manifests():
+        assert manifest.prompt_ref is not None
+        prompt = prompts.resolve_ref(manifest.prompt_ref)
+        assert prompt.kind == "skill"
+        assert prompt.version == "1"
+        assert prompt.content
+        assert len(prompt.content_hash) == 64
+
+
 def test_skill_registry_projects_unique_sorted_tool_names():
     registry = SkillRegistry()
     registry.register(SkillManifest("alpha", "Alpha", ("read_file", "finish")))

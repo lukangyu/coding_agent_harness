@@ -514,6 +514,12 @@ def _agent_runtime_options(
         profile_tool_names = set(profile.visible_tool_names(skills))
     except KeyError as exc:
         raise CliBootstrapError(code="agent_profile_tools_invalid", provider_id=provider_id) from exc
+    try:
+        skill_context = skills.build_context(profile.default_skill_ids, prompts)
+    except KeyError as exc:
+        raise CliBootstrapError(code="agent_skill_prompt_not_found", provider_id=provider_id) from exc
+    except ValueError as exc:
+        raise CliBootstrapError(code="agent_skill_prompt_invalid", provider_id=provider_id) from exc
     registered_tool_names = {tool.name for tool in registry.list_all()}
     if not profile_tool_names <= registered_tool_names:
         raise CliBootstrapError(code="agent_profile_tools_invalid", provider_id=provider_id)
@@ -538,6 +544,7 @@ def _agent_runtime_options(
         "agent_profile": profile,
         "system_prompt": system_prompt,
         "profile_prompt": profile_prompt,
+        "skill_context": skill_context,
         "visible_tool_names": visible_tool_names,
     }
 

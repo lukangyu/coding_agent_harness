@@ -23,6 +23,13 @@ def test_prompt_registry_loads_packaged_builtins_independent_of_cwd(tmp_path, mo
         ("builtin.profile.review", "1"),
         ("builtin.profile.research", "1"),
         ("builtin.compression.context-summary", "1"),
+        ("builtin:skills/artifact_access", "1"),
+        ("builtin:skills/code_editing", "1"),
+        ("builtin:skills/command_execution", "1"),
+        ("builtin:skills/conversation_control", "1"),
+        ("builtin:skills/scratchpad_memory", "1"),
+        ("builtin:skills/worker_threads", "1"),
+        ("builtin:skills/workspace_navigation", "1"),
     }
     compression = registry.get("builtin.compression.context-summary", version="1")
     assert compression.kind == "compression"
@@ -32,6 +39,7 @@ def test_prompt_registry_loads_packaged_builtins_independent_of_cwd(tmp_path, mo
         profile = registry.get(f"builtin.profile.{profile_id}", version="1")
         assert profile.kind == "profile"
         assert profile.content
+    assert len(registry.list(kind="skill")) == 7
 
 
 def test_prompt_registry_loads_multiple_versions_and_gets_latest(tmp_path):

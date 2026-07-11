@@ -37,7 +37,7 @@ from coding_agent_harness.model.provider import ModelError, ModelProvider, Model
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.memory.service import MemoryService
 from coding_agent_harness.prompts.registry import PromptRegistry, PromptTemplate
-from coding_agent_harness.skills.manifest import SkillRegistry, built_in_skill_manifests
+from coding_agent_harness.skills.manifest import SkillContext, SkillRegistry, built_in_skill_manifests
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -437,6 +437,7 @@ class ReActRuntime:
         agent_profile: AgentProfile | None = None,
         system_prompt: PromptTemplate | None = None,
         profile_prompt: PromptTemplate | None = None,
+        skill_context: SkillContext | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
         session_id: str = "runtime-session",
@@ -460,6 +461,7 @@ class ReActRuntime:
             raise ValueError("system_prompt and profile_prompt must be provided together")
         self.system_prompt = system_prompt
         self.profile_prompt = profile_prompt
+        self.skill_context = skill_context
         self.context_template_hashes: dict[str, str] = {}
         if system_prompt is not None and profile_prompt is not None:
             self.context_template_hashes = {
@@ -655,6 +657,7 @@ class ReActRuntime:
         agent_profile: AgentProfile | None = None,
         system_prompt: PromptTemplate | None = None,
         profile_prompt: PromptTemplate | None = None,
+        skill_context: SkillContext | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
@@ -674,6 +677,7 @@ class ReActRuntime:
             agent_profile=agent_profile,
             system_prompt=system_prompt,
             profile_prompt=profile_prompt,
+            skill_context=skill_context,
             approval_store=approval_store,
             user_input_store=user_input_store,
         )

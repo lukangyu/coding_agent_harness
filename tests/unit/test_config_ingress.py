@@ -249,6 +249,8 @@ def test_agent_runtime_options_resolve_profile_prompts_and_skill_tools(
     assert options["system_prompt"].version == "1"
     assert options["profile_prompt"].template_id == f"builtin.profile.{profile_id}"
     assert options["profile_prompt"].version == "1"
+    assert options["skill_context"].skill_ids == options["agent_profile"].default_skill_ids
+    assert len(options["skill_context"].content_hash) == 64
     assert expected_present <= options["visible_tool_names"]
     assert expected_absent.isdisjoint(options["visible_tool_names"])
 
@@ -370,6 +372,65 @@ def test_agent_runtime_options_reject_skill_tools_missing_from_tool_registry(tmp
         )
 
     assert exc.value.code == "agent_profile_tools_invalid"
+
+
+@pytest.mark.parametrize(
+    "prompt_ref, skill_kind, expected_code",
+    [
+        ("test:skills/missing@1", None, "agent_skill_prompt_not_found"),
+        ("malformed-ref", None, "agent_skill_prompt_invalid"),
+        ("test:skills/wrong@1", "profile", "agent_skill_prompt_invalid"),
+    ],
+)
+def test_agent_runtime_options_reject_invalid_skill_prompt(
+    tmp_path,
+    prompt_ref,
+    skill_kind,
+    expected_code,
+):
+    prompt_root = tmp_path / "test-prompts"
+    _write_prompt(prompt_root / "system.md", template_id="test.system", version="1", kind="system")
+    _write_prompt(prompt_root / "profile.md", template_id="test.profile", version="1", kind="profile")
+    if skill_kind is not None:
+        _write_prompt(
+            prompt_root / "skill.md",
+            template_id="test:skills/wrong",
+            version="1",
+            kind=skill_kind,
+        )
+    prompt_registry = PromptRegistry().load_directory(prompt_root)
+    profile_registry = AgentProfileRegistry()
+    profile_registry.register(
+        AgentProfile(
+            profile_id="test",
+            description="test",
+            default_tool_kinds=(),
+            default_skill_ids=("test-skill",),
+            profile_prompt_id="test.profile",
+        )
+    )
+    skill_registry = SkillRegistry.from_manifests(
+        [SkillManifest("test-skill", "test", ("finish",), prompt_ref=prompt_ref)]
+    )
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[agent]\nprofile = "test"\nsystem_prompt_id = "test.system"\nsystem_prompt_version = "1"\n',
+        encoding="utf-8",
+    )
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _agent_runtime_options(
+            snapshot,
+            ReActRuntime.default_registry(),
+            "mock",
+            profile_registry=profile_registry,
+            skill_registry=skill_registry,
+            prompt_registry=prompt_registry,
+        )
+
+    assert exc.value.code == expected_code
 
 
 def test_project_rules_change_snapshot_hash(tmp_path):

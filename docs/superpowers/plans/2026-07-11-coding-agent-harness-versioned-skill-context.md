@@ -16,14 +16,14 @@
 
 ## Task 2: Built-In Skill Templates And Host Assembly
 
-- [ ] Add failing tests for all packaged built-in Skill templates and manifest references.
-- [ ] Add failing CLI assembly tests for SkillContext and missing/malformed/wrong-kind prompts.
-- [ ] Confirm red tests.
-- [ ] Add concise package-owned version-1 Skill templates.
-- [ ] Resolve SkillContext in `_agent_runtime_options` with stable bootstrap errors.
-- [ ] Verify package-data/wheel discovery uses the existing recursive prompt artifact rule.
-- [ ] Run prompt/config tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: package built-in skill context`.
+- [x] Add failing tests for all packaged built-in Skill templates and manifest references.
+- [x] Add failing CLI assembly tests for SkillContext and missing/malformed/wrong-kind prompts.
+- [x] Confirm red tests.
+- [x] Add concise package-owned version-1 Skill templates.
+- [x] Resolve SkillContext in `_agent_runtime_options` with stable bootstrap errors.
+- [x] Verify package-data/wheel discovery uses the existing recursive prompt artifact rule.
+- [x] Run prompt/config tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: package built-in skill context`.
 
 ## Task 3: Append-Only Runtime Projection
 
