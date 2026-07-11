@@ -7,7 +7,50 @@ The harness implements its own ReAct runtime, persisted Session/Thread lifecycle
 ## Install
 
 ```bash
-pip install -e ".[dev]"
+git clone git@github.com:lukangyu/coding_agent_harness.git
+cd coding_agent_harness
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+```
+
+For development and tests:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+## Quick Start
+
+Create an isolated workspace and a deterministic two-turn Mock model script:
+
+```bash
+workspace=$(mktemp -d)
+cat > "$workspace/model.json" <<'JSON'
+[
+  {"decision": {"tool_name": "list_files", "args": {"path": "."}}},
+  {"decision": {"tool_name": "finish", "args": {"message": "workspace inspected"}}}
+]
+JSON
+
+coding-agent-harness run \
+  --workspace "$workspace" \
+  --message "inspect this workspace" \
+  --model-script "$workspace/model.json"
+```
+
+The command returns a terminal result like:
+
+```json
+{"final_message":"workspace inspected","session_id":"workspace-session-0001","status":"finished","thread_id":"workspace-thread-0001"}
+```
+
+Validate the recorded trace without re-running the model or Tools:
+
+```bash
+coding-agent-harness replay \
+  --events "$workspace/.coding-agent/events.jsonl" \
+  --check
 ```
 
 ## Test
@@ -237,9 +280,15 @@ Provider-neutral `ModelError` failures become failed `model` observations and `M
 
 ## Distribution
 
-The repository includes a Dockerfile as the initial distribution asset.
+The repository supports Python wheel/console installation and an application container. The image contains only package inputs and starts the Harness CLI by default.
 
 ```bash
 docker build -t coding-agent-harness .
-docker run --rm coding-agent-harness
+docker run --rm coding-agent-harness --help
+docker run --rm \
+  -v "$PWD:/workspace" \
+  coding-agent-harness \
+  config-check --workspace /workspace
 ```
+
+The bind mount is writable by default. Agent-approved workspace edits and commands can modify the mounted host directory. Container packaging does not by itself provide a read-only workspace, disabled network, rootless execution, or a hardened seccomp profile; configure those controls when using the image with untrusted code.

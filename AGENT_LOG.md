@@ -320,6 +320,12 @@
 - Implemented immutable content-free risk assessments, quote-aware shell composition detection, ordered command/subcommand rules, conservative unknown-command approval, and explicit read/feedback allowlists.
 - Injected `CommandRiskStrategy` into `ExecutionPolicy` before Hooks and updated old dynamic-code fixtures to use safe `python -m pytest` feedback shapes.
 - Final verification after command-risk classification: `make test` passed with 543 tests; risky/safe CLI, replay, and wheel smoke tests passed.
+- Added the release-readiness design and reproduced four failing distribution-asset contracts plus an incomplete Quick Start contract.
+- Added an installed console entry point, explicit package-only Docker copies, credential/runtime-state `.dockerignore`, application image entry point, and GitLab container build job.
+- Added a complete offline Mock Quick Start, mounted-container invocation, and accurate bind-mount/process-isolation warnings.
+- Updated Reflection to recognize the implemented minimal OpenAI adapter and distinguish application packaging from Docker sandboxing.
+- Final release-readiness verification: `make test` passed with 548 tests; an isolated wheel/venv exposed the console command and completed the documented Mock Quick Start plus replay.
+- Local Docker build parsed the hardened Dockerfile and safe context but could not fetch `python:3.11-slim` metadata because the Docker Hub connection was reset; GitLab `container-build` now provides the networked build gate.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

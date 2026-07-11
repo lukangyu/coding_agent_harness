@@ -518,10 +518,12 @@ When real providers are added, secrets must be outside committed files.
 
 ### Distribution
 
-The project will support at least one distribution path:
+The project supports two local distribution paths:
 
-- Python package install for local CLI usage
-- Dockerfile or container image for reproducible execution
+- Python wheel installation with the `coding-agent-harness` console entry point
+- application Docker image with the same CLI as its entry point
+
+Docker copies only package inputs, excludes `.coding-agent` and local build/runtime state through `.dockerignore`, installs no development extra, and defaults to CLI help. Workspace access requires an explicit bind mount. GitLab CI retains the required `unit-test` job and separately builds the image in `container-build`.
 
 The final README must document installation, running tests, credential setup, known limits, and security boundaries.
 
@@ -682,6 +684,7 @@ The project is acceptable when:
 - configuration loads deterministic defaults and snapshots
 - CI includes a `.gitlab-ci.yml` job named `unit-test`
 - README documents installation, tests, credentials, limits, and security boundaries
+- an installed console command and container entry point can run the deterministic Mock Quick Start
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
 - risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic

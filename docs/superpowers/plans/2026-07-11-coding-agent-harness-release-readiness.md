@@ -74,7 +74,7 @@ Dependencies: Task 1.
 Parallel: no; commands must match final assets.
 
 - [x] Confirm current Quick Start is incomplete.
-- [ ] Add verified source/container Quick Start and refresh stale docs.
+- [x] Add verified source/container Quick Start and refresh stale docs.
 
 ## Task 3: Release Verification
 
@@ -87,8 +87,8 @@ make test
 git diff --check
 ```
 
-- [ ] Mark design implemented.
-- [ ] Run full tests, isolated wheel/console/Quick Start smoke, and marker scan.
-- [ ] Attempt Docker build and record environmental failure if registry access is unavailable.
-- [ ] Commit implementation and documentation.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented.
+- [x] Run full tests, isolated wheel/console/Quick Start smoke, and marker scan.
+- [x] Attempt Docker build and record environmental failure if registry access is unavailable.
+- [x] Commit implementation and documentation.
+- [x] Audit a clean worktree.

@@ -1448,6 +1448,9 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Consume approved ToolCalls before dispatch and reject duplicate Runtime/CLI approval submissions without a second side effect.
 - [x] Add an injected deterministic `CommandRiskStrategy` before Hooks for every `run_command` call.
 - [x] Require approval for destructive, network, publish, sensitive, composed, dynamic, malformed, and unknown commands while preserving understood feedback automation.
+- [x] Add the installed `coding-agent-harness` console entry point and regression-test distribution assets.
+- [x] Replace Docker `COPY .`/test defaults with explicit runtime package inputs, `.dockerignore`, and the application CLI entry point.
+- [x] Add GitLab `container-build` CI and a complete offline Mock/container Quick Start.
 
 Current verification command:
 

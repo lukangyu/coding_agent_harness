@@ -191,7 +191,7 @@ make test
 Latest observed result:
 
 ```text
-59 passed
+548 passed
 ```
 
 ## Running Decisions Log

@@ -8,4 +8,4 @@ The strongest implemented mechanism is the runtime-coordinated tool chain. A mod
 
 The most useful extension beyond the first MVP plan was making approval and goal continuation concrete. Approval resume now enters through `ApprovalSubmitted`, resumes the same thread with a new run id, and preserves the blocked tool-call correlation. Goal mode remains opt-in, and only goal runs intercept `finish` to append bounded feedback and continue.
 
-The main limitation is that the MVP is intentionally local and deterministic. Real providers, Docker sandboxing, long-term vector memory, and Web UI support are deferred so the course submission can focus on verifiable mechanisms.
+The main limitation is that the Harness remains local and intentionally deterministic. A minimal non-streaming OpenAI adapter is available, while additional providers, Docker/process sandboxing, long-term vector memory, and Web UI support remain deferred so the course submission can focus on verifiable mechanisms. The application image is a distribution path, not a claim that mounted workspaces or commands are strongly isolated.
