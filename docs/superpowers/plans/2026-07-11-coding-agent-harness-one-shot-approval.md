@@ -32,8 +32,8 @@ Dependencies: existing file-backed ApprovalStore.
 
 Parallel: no; Task 2 consumes the state contract.
 
-- [ ] Confirm state-transition tests fail first.
-- [ ] Implement minimal persistent state machine.
+- [x] Confirm state-transition tests fail first.
+- [x] Implement minimal persistent state machine.
 
 ## Task 2: Runtime One-Shot Resume
 
@@ -67,8 +67,8 @@ Dependencies: Task 1.
 
 Parallel: no; Runtime and CLI exercise one persisted lifecycle.
 
-- [ ] Confirm duplicate execution tests fail first.
-- [ ] Implement minimal Runtime/coordinator enforcement.
+- [x] Confirm duplicate execution tests fail first.
+- [x] Implement minimal Runtime/coordinator enforcement.
 
 ## Task 3: Documentation And Verification
 

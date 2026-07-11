@@ -28,7 +28,11 @@ from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
 from coding_agent_harness.execution.dispatcher import ExecutionDispatcher
 from coding_agent_harness.execution.handlers import ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.goal.governor import GoalGovernor, GoalSpec
-from coding_agent_harness.governance.approval import ApprovalRecord, ApprovalStore
+from coding_agent_harness.governance.approval import (
+    ApprovalRecord,
+    ApprovalStore,
+    ApprovalTransitionError,
+)
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
@@ -301,6 +305,16 @@ class ToolExecutionCoordinator:
         if run_id is not None:
             tool_call = replace(tool_call, run_id=run_id)
         resolved = self.registry.resolve(tool_call)
+        try:
+            approval = self.approval_store.consume(approval_id)
+        except ApprovalTransitionError:
+            current = self.approval_store.get(approval_id)
+            observation = Observation(
+                tool_name=current.tool_name,
+                content=f"approval {approval_id} is {current.status}, not available for execution",
+                ok=False,
+            )
+            return ToolExecutionResult(status="approval_not_granted", observation=observation)
         decision = PolicyDecision(
             decision_id=f"approval-{approval.approval_id}",
             tool_call_id=tool_call.tool_call_id,
@@ -790,8 +804,32 @@ class ReActRuntime:
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
+        if approval_record.status not in {"pending", "approved"}:
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "current_status": approval_record.status,
+                    "reason": "approval_not_pending",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+
         if submission.decision != "approved":
-            self.tool_execution.approval_store.deny(submission.approval_id, reason=submission.message or submission.decision)
+            if approval_record.status != "pending":
+                self._event(
+                    "ApprovalRejected",
+                    {
+                        "approval_id": submission.approval_id,
+                        "current_status": approval_record.status,
+                        "reason": "approval_already_granted",
+                    },
+                )
+                return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+            self.tool_execution.approval_store.deny(
+                submission.approval_id,
+                reason=submission.message or submission.decision,
+            )
             self._event(
                 "ApprovalDenied",
                 {
@@ -802,7 +840,8 @@ class ReActRuntime:
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
-        self.tool_execution.approval_store.grant(submission.approval_id)
+        if approval_record.status == "pending":
+            self.tool_execution.approval_store.grant(submission.approval_id)
         run_id = self._allocate_run()
         self._event(
             "ThreadResumed",

@@ -1128,6 +1128,37 @@ def test_approve_command_records_approval_submission(tmp_path):
     assert "ApprovalSubmitted" in events
     assert "ApprovalGranted" in events
 
+    repeated = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "approve",
+            "--workspace",
+            str(tmp_path),
+            "--approval-id",
+            "approval-0001",
+            "--decision",
+            "approved",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert repeated.returncode == 0
+    assert json.loads(repeated.stdout)["status"] == "blocked"
+    event_records = [
+        json.loads(line)
+        for line in (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert sum(event["event_type"] == "ToolExecutionStarted" for event in event_records) == 1
+    approval_records = [
+        json.loads(line)
+        for line in (tmp_path / ".coding-agent" / "approvals.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert approval_records[-1]["status"] == "consumed"
+
 
 def test_approve_command_rejects_unknown_approval_without_traceback(tmp_path):
     result = subprocess.run(

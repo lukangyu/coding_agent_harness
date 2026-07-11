@@ -8,6 +8,22 @@ from typing import Any
 from coding_agent_harness.core.contracts import ToolCall
 
 
+class ApprovalTransitionError(ValueError):
+    def __init__(
+        self,
+        *,
+        approval_id: str,
+        current_status: str,
+        requested_status: str,
+    ) -> None:
+        super().__init__(
+            f"approval {approval_id} cannot transition from {current_status} to {requested_status}"
+        )
+        self.approval_id = approval_id
+        self.current_status = current_status
+        self.requested_status = requested_status
+
+
 @dataclass(frozen=True)
 class ApprovalRecord:
     approval_id: str
@@ -60,13 +76,38 @@ class ApprovalStore:
         return self._records[approval_id]
 
     def grant(self, approval_id: str) -> ApprovalRecord:
-        return self._decide(approval_id, "approved", None)
+        return self._transition(approval_id, expected_status="pending", status="approved")
 
     def deny(self, approval_id: str, *, reason: str) -> ApprovalRecord:
-        return self._decide(approval_id, "denied", reason)
+        return self._transition(
+            approval_id,
+            expected_status="pending",
+            status="denied",
+            reason=reason,
+        )
 
-    def _decide(self, approval_id: str, status: str, reason: str | None) -> ApprovalRecord:
+    def consume(self, approval_id: str) -> ApprovalRecord:
+        return self._transition(
+            approval_id,
+            expected_status="approved",
+            status="consumed",
+        )
+
+    def _transition(
+        self,
+        approval_id: str,
+        *,
+        expected_status: str,
+        status: str,
+        reason: str | None = None,
+    ) -> ApprovalRecord:
         record = self.get(approval_id)
+        if record.status != expected_status:
+            raise ApprovalTransitionError(
+                approval_id=approval_id,
+                current_status=record.status,
+                requested_status=status,
+            )
         updated = replace(record, status=status, decision_reason=reason)
         self._records[approval_id] = updated
         self._persist(updated)

@@ -425,6 +425,31 @@ def test_runtime_resumes_persisted_approval_on_original_context(tmp_path):
     assert observations
     assert observations[-1].source == "tool_result"
 
+    third_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=SequencedRecordingProvider([]),
+        thread_id=first_runtime.thread_id,
+    )
+    repeated = third_runtime.submit_approval(
+        ApprovalSubmitted.normalize(
+            {
+                "request_id": "approval-duplicate",
+                "approval_id": blocked.approval_id,
+                "thread_id": first_runtime.thread_id,
+                "decision": "approved",
+            }
+        )
+    )
+
+    assert repeated.status == "blocked"
+    assert third_runtime.tool_execution.approval_store.get(blocked.approval_id).status == "consumed"
+    execution_events = [
+        event
+        for event in third_runtime.tool_execution.event_store.replay(thread_id=first_runtime.thread_id)
+        if event.event_type == "ToolExecutionStarted"
+    ]
+    assert len(execution_events) == 1
+
 
 def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
     provider = SequencedRecordingProvider(

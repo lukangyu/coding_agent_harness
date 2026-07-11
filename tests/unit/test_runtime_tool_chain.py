@@ -469,10 +469,13 @@ def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
 
     approval_store.grant(blocked.approval.approval_id)
     resumed = coordinator.resume_approval(blocked.approval.approval_id, run_id="run-resume-1")
+    repeated = coordinator.resume_approval(blocked.approval.approval_id, run_id="run-resume-2")
 
     assert resumed.status == "executed"
     assert resumed.observation is not None
     assert resumed.observation.ok is True
+    assert repeated.status == "approval_not_granted"
+    assert approval_store.get(blocked.approval.approval_id).status == "consumed"
     assert (workspace / "approved.txt").read_text(encoding="utf-8") == "approved"
     replayed = list(events.replay(thread_id="th-1"))
     assert [event.event_type for event in replayed] == [
@@ -488,4 +491,5 @@ def test_tool_execution_coordinator_resumes_approved_tool_call(tmp_path):
     ]
     assert replayed[4].payload["approval_id"] == blocked.approval.approval_id
     assert replayed[4].payload["tool_call_id"] == "tc-5"
+    assert sum(event.event_type == "ToolExecutionStarted" for event in replayed) == 1
     assert replayed[4].payload["run_id"] == "run-resume-1"

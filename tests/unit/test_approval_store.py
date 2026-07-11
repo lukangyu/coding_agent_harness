@@ -1,6 +1,8 @@
 import json
 
-from coding_agent_harness.governance.approval import ApprovalStore
+import pytest
+
+from coding_agent_harness.governance.approval import ApprovalStore, ApprovalTransitionError
 from coding_agent_harness.core.contracts import ToolCall
 
 
@@ -37,6 +39,38 @@ def test_approval_denial_records_status():
 
     assert denied.status == "denied"
     assert denied.decision_reason == "user declined"
+
+
+def test_approval_store_rejects_terminal_decision_transitions():
+    store = ApprovalStore()
+    request = store.request_approval(tool_call_id="tc-1", tool_name="run_command", reason="needs approval")
+    store.grant(request.approval_id)
+
+    with pytest.raises(ApprovalTransitionError) as repeated_grant:
+        store.grant(request.approval_id)
+    with pytest.raises(ApprovalTransitionError) as late_denial:
+        store.deny(request.approval_id, reason="too late")
+
+    assert repeated_grant.value.current_status == "approved"
+    assert repeated_grant.value.requested_status == "approved"
+    assert late_denial.value.current_status == "approved"
+    assert store.get(request.approval_id).status == "approved"
+
+
+def test_approval_store_consumes_approved_record_once(tmp_path):
+    path = tmp_path / "approvals.jsonl"
+    store = ApprovalStore(path)
+    request = store.request_approval(tool_call_id="tc-1", tool_name="run_command", reason="needs approval")
+    store.grant(request.approval_id)
+
+    consumed = store.consume(request.approval_id)
+
+    assert consumed.status == "consumed"
+    assert ApprovalStore(path).get(request.approval_id).status == "consumed"
+    with pytest.raises(ApprovalTransitionError) as repeated_consume:
+        store.consume(request.approval_id)
+    assert repeated_consume.value.current_status == "consumed"
+    assert repeated_consume.value.requested_status == "consumed"
 
 
 def test_file_backed_approval_store_persists_tool_call_for_resume(tmp_path):
