@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import email.message
+import urllib.error
+
 import pytest
 
 from coding_agent_harness.model.credentials import ModelCredentialStore
 from coding_agent_harness.model.factory import ModelProviderFactory
-from coding_agent_harness.model.openai_provider import OpenAIModelProvider
+from coding_agent_harness.model.openai_provider import OpenAIModelProvider, UrllibJSONTransport
 from coding_agent_harness.model.provider import ModelError
+from coding_agent_harness.model.retry import RetryingModelProvider
 
 
 class RecordingTransport:
@@ -137,6 +141,83 @@ def test_openai_provider_rejects_malformed_function_arguments():
 
     assert exc.value.code == "provider_response_invalid"
     assert exc.value.provider_id == "openai"
+    assert exc.value.retryable is False
+
+
+@pytest.mark.parametrize(
+    "status_code, expected_code, retryable",
+    [
+        (400, "provider_request_rejected", False),
+        (401, "provider_request_rejected", False),
+        (408, "provider_timeout", True),
+        (409, "provider_conflict", True),
+        (429, "provider_rate_limited", True),
+        (500, "provider_unavailable", True),
+        (503, "provider_unavailable", True),
+    ],
+)
+def test_openai_transport_classifies_http_failures(
+    monkeypatch,
+    status_code,
+    expected_code,
+    retryable,
+):
+    headers = email.message.Message()
+    headers["Retry-After"] = "1.5"
+
+    def fail(*_args, **_kwargs):
+        raise urllib.error.HTTPError(
+            "https://api.openai.test/responses",
+            status_code,
+            "failed",
+            headers,
+            None,
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+
+    with pytest.raises(ModelError) as exc:
+        UrllibJSONTransport().post_json(
+            "https://api.openai.test/responses",
+            headers={},
+            payload={},
+            timeout_seconds=1,
+        )
+
+    assert exc.value.code == expected_code
+    assert exc.value.retryable is retryable
+    assert exc.value.status_code == status_code
+    assert exc.value.retry_after_ms == (1500 if retryable else None)
+
+
+@pytest.mark.parametrize(
+    "error, expected_code",
+    [
+        (TimeoutError("timed out"), "provider_timeout"),
+        (OSError("network unavailable"), "provider_request_failed"),
+    ],
+)
+def test_openai_transport_classifies_retryable_transport_errors(
+    monkeypatch,
+    error,
+    expected_code,
+):
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+
+    with pytest.raises(ModelError) as exc:
+        UrllibJSONTransport().post_json(
+            "https://api.openai.test/responses",
+            headers={},
+            payload={},
+            timeout_seconds=1,
+        )
+
+    assert exc.value.code == expected_code
+    assert exc.value.retryable is True
+    assert exc.value.status_code is None
 
 
 def test_factory_creates_openai_provider_from_credential_store(tmp_path):
@@ -149,6 +230,61 @@ def test_factory_creates_openai_provider_from_credential_store(tmp_path):
     )
 
     assert isinstance(provider, OpenAIModelProvider)
+
+
+def test_factory_wraps_provider_only_when_retry_enabled():
+    disabled = ModelProviderFactory().create(
+        {
+            "provider": "mock",
+            "model": "scripted",
+            "retry": {
+                "enabled": False,
+                "max_attempts": 3,
+                "base_delay_ms": 10,
+                "max_delay_ms": 20,
+            },
+        }
+    )
+    enabled = ModelProviderFactory().create(
+        {
+            "provider": "mock",
+            "model": "scripted",
+            "retry": {
+                "enabled": True,
+                "max_attempts": 3,
+                "base_delay_ms": 10,
+                "max_delay_ms": 20,
+            },
+        }
+    )
+
+    assert not isinstance(disabled, RetryingModelProvider)
+    assert isinstance(enabled, RetryingModelProvider)
+    assert enabled.policy.max_attempts == 3
+
+
+@pytest.mark.parametrize(
+    "retry_settings",
+    [
+        "invalid",
+        {"enabled": "yes"},
+        {"enabled": True, "max_attempts": 0},
+        {"enabled": True, "base_delay_ms": 100, "max_delay_ms": 50},
+        {"enabled": True, "unknown": 1},
+    ],
+)
+def test_factory_rejects_invalid_retry_configuration(retry_settings):
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create(
+            {
+                "provider": "mock",
+                "model": "scripted",
+                "retry": retry_settings,
+            }
+        )
+
+    assert exc.value.code == "provider_configuration_invalid"
+    assert exc.value.provider_id == "mock"
 
 
 def test_factory_fails_closed_when_openai_credentials_missing(tmp_path):

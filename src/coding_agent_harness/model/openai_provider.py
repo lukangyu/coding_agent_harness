@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.error
 import urllib.request
 from typing import Any, Protocol
@@ -21,9 +22,29 @@ class UrllibJSONTransport:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
                 raw = response.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            raise ModelError(code="provider_request_failed", message=f"openai request failed with status {exc.code}", provider_id="openai") from exc
+            code, retryable = self._classify_http_status(exc.code)
+            raise ModelError(
+                code=code,
+                message=f"openai request failed with status {exc.code}",
+                provider_id="openai",
+                retryable=retryable,
+                retry_after_ms=(self._retry_after_ms(exc.headers) if retryable else None),
+                status_code=exc.code,
+            ) from exc
+        except TimeoutError as exc:
+            raise ModelError(
+                code="provider_timeout",
+                message="openai request timed out",
+                provider_id="openai",
+                retryable=True,
+            ) from exc
         except OSError as exc:
-            raise ModelError(code="provider_request_failed", message="openai request failed", provider_id="openai") from exc
+            raise ModelError(
+                code="provider_request_failed",
+                message="openai request failed",
+                provider_id="openai",
+                retryable=True,
+            ) from exc
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -31,6 +52,31 @@ class UrllibJSONTransport:
         if not isinstance(payload, dict):
             raise ModelError(code="provider_response_invalid", message="openai response must be a JSON object", provider_id="openai")
         return payload
+
+    def _classify_http_status(self, status_code: int) -> tuple[str, bool]:
+        if status_code == 408:
+            return "provider_timeout", True
+        if status_code == 409:
+            return "provider_conflict", True
+        if status_code == 429:
+            return "provider_rate_limited", True
+        if 500 <= status_code <= 599:
+            return "provider_unavailable", True
+        return "provider_request_rejected", False
+
+    def _retry_after_ms(self, headers: Any) -> int | None:
+        if headers is None:
+            return None
+        value = headers.get("Retry-After")
+        if not isinstance(value, str):
+            return None
+        try:
+            seconds = float(value.strip())
+        except ValueError:
+            return None
+        if not math.isfinite(seconds) or seconds < 0:
+            return None
+        return min(60000, int(seconds * 1000))
 
 
 class OpenAIModelProvider:

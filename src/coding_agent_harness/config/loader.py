@@ -64,6 +64,12 @@ class ConfigLoader:
             "model": {
                 "provider": "mock",
                 "model": "scripted",
+                "retry": {
+                    "enabled": False,
+                    "max_attempts": 3,
+                    "base_delay_ms": 250,
+                    "max_delay_ms": 2000,
+                },
             },
             "runtime": {
                 "max_turns": 10,

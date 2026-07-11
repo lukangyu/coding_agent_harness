@@ -65,6 +65,12 @@ def test_config_defaults_are_deterministic(tmp_path):
         "system_prompt_version": "1",
     }
     assert first.normalized_settings["governance"]["hooks"] == []
+    assert first.normalized_settings["model"]["retry"] == {
+        "enabled": False,
+        "max_attempts": 3,
+        "base_delay_ms": 250,
+        "max_delay_ms": 2000,
+    }
 
 
 def test_hook_runtime_options_compile_configured_chain(tmp_path):
@@ -476,7 +482,16 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
 
     assert factory.calls == [
         {
-            "settings": {"provider": "mock", "model": "scripted-from-config"},
+            "settings": {
+                "provider": "mock",
+                "model": "scripted-from-config",
+                "retry": {
+                    "enabled": False,
+                    "max_attempts": 3,
+                    "base_delay_ms": 250,
+                    "max_delay_ms": 2000,
+                },
+            },
             "model_script": script,
             "credential_store": None,
         }
@@ -614,7 +629,16 @@ def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path
     runtime = _runtime_from_workspace(tmp_path, None, provider_factory=factory)
 
     call = factory.calls[0]
-    assert call["settings"] == {"provider": "openai", "model": "gpt-test"}
+    assert call["settings"] == {
+        "provider": "openai",
+        "model": "gpt-test",
+        "retry": {
+            "enabled": False,
+            "max_attempts": 3,
+            "base_delay_ms": 250,
+            "max_delay_ms": 2000,
+        },
+    }
     assert call["model_script"] is None
     assert isinstance(call["credential_store"], ModelCredentialStore)
     assert call["credential_store"].path == tmp_path / ".coding-agent" / "credentials.json"

@@ -17,14 +17,14 @@
 
 ## Task 2: OpenAI Classification And Factory Config
 
-- [ ] Add failing transport tests for retryable HTTP statuses, permanent 4xx, timeout/network errors, invalid responses, and Retry-After.
-- [ ] Add failing factory/config tests for disabled, enabled, malformed, and bounded retry settings.
-- [ ] Confirm red tests.
-- [ ] Classify OpenAI transport failures into safe ModelError retry metadata.
-- [ ] Add default `[model.retry]` settings and optional factory Decorator composition.
-- [ ] Keep credentials/configuration/response errors permanent.
-- [ ] Run OpenAI/factory/config tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: configure provider retry policy`.
+- [x] Add failing transport tests for retryable HTTP statuses, permanent 4xx, timeout/network errors, invalid responses, and Retry-After.
+- [x] Add failing factory/config tests for disabled, enabled, malformed, and bounded retry settings.
+- [x] Confirm red tests.
+- [x] Classify OpenAI transport failures into safe ModelError retry metadata.
+- [x] Add default `[model.retry]` settings and optional factory Decorator composition.
+- [x] Keep credentials/configuration/response errors permanent.
+- [x] Run OpenAI/factory/config tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: configure provider retry policy`.
 
 ## Task 3: Runtime And Compression Observability
 
