@@ -198,7 +198,7 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
     (config_dir / "settings.toml").write_text(
-        '[runtime]\nmax_turns = 2\n\n[tools]\nvisible = ["finish"]\n\n'
+        '[runtime]\nmax_turns = 2\n\n[context]\nmax_tokens = 321\n\n[tools]\nvisible = ["finish"]\n\n'
         '[model]\nprovider = "mock"\nmodel = "scripted-from-config"\n',
         encoding="utf-8",
     )
@@ -221,6 +221,36 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     assert runtime.model_id == "scripted-from-config"
     assert runtime.visible_tool_names == {"finish"}
     assert runtime.max_turns == 2
+    assert runtime.context_max_tokens == 321
+    assert runtime.compression_policy is None
+    assert runtime.context_compressor is None
+
+
+def test_cli_runtime_assembles_enabled_context_compression(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[context]\nmax_tokens = 200\n\n"
+        "[context.compression]\nenabled = true\ntrigger_ratio = 0.7\ntarget_ratio = 0.4\nmin_blocks = 3\n",
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]),
+        encoding="utf-8",
+    )
+    factory = RecordingProviderFactory()
+
+    runtime = _runtime_from_workspace(tmp_path, script_path, provider_factory=factory)
+
+    assert runtime.context_max_tokens == 200
+    assert runtime.compression_policy.max_tokens == 200
+    assert runtime.compression_policy.trigger_ratio == 0.7
+    assert runtime.compression_policy.target_ratio == 0.4
+    assert runtime.compression_policy.min_blocks == 3
+    assert runtime.context_compressor.model is factory.provider
+    assert runtime.context_compressor.prompt.template_id == "builtin.compression.context-summary"
+    assert runtime.context_compressor.prompt.version == "1"
 
 
 def test_cli_runtime_requires_script_for_mock_provider(tmp_path):

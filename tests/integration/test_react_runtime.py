@@ -1,5 +1,6 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 import json
+from coding_agent_harness.cli import _runtime_from_workspace
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
@@ -92,6 +93,37 @@ def test_runtime_compresses_context_before_normal_model_request(tmp_path):
     for event in result.events:
         if event.event_type.startswith("ContextCompression"):
             assert {"content", "summary", "messages", "source_blocks", "prompt"}.isdisjoint(event.payload)
+
+
+def test_workspace_runtime_uses_enabled_compression_before_normal_model_request(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[context]\nmax_tokens = 100\n\n"
+        "[context.compression]\nenabled = true\ntrigger_ratio = 0.8\ntarget_ratio = 0.5\nmin_blocks = 2\n",
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "model-script.json"
+    script_path.write_text(
+        json.dumps(
+            [
+                {"summary": "configured summary"},
+                {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runtime = _runtime_from_workspace(tmp_path, script_path)
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    result = runtime.run_user_message("recent request")
+
+    assert result.status == "finished"
+    checkpoints = [block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint"]
+    assert len(checkpoints) == 1
+    assert checkpoints[0].content == "configured summary"
+    assert [event.event_type for event in result.events].count("ContextCompressionCompleted") == 1
 
 
 def test_runtime_continues_after_compression_model_error_and_records_safe_telemetry(tmp_path):

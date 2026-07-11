@@ -253,6 +253,7 @@ def _runtime_from_workspace(
 
     registry = ReActRuntime.default_registry()
     visible_tool_names = _visible_tool_names(snapshot) or {tool.name for tool in registry.list_all()}
+    context_options = _context_runtime_options(snapshot, model, provider_id)
     return ReActRuntime(
         workspace_root=workspace,
         model=model,
@@ -263,6 +264,7 @@ def _runtime_from_workspace(
         model_id=_model_id(snapshot),
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),
+        **context_options,
     )
 
 

@@ -471,6 +471,48 @@ def test_openai_setup_error_does_not_disclose_stored_secret(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+def test_invalid_compression_prompt_returns_safe_error_without_disclosure(tmp_path):
+    secret_like_prompt_id = "sk-prompt-id-must-not-appear"
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[context.compression]\nenabled = true\n"
+        f'prompt_id = "{secret_like_prompt_id}"\nprompt_version = "1"\n',
+        encoding="utf-8",
+    )
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "must not run"}}}]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "context_compression_prompt_not_found", "provider_id": "mock"}
+    }
+    assert secret_like_prompt_id not in result.stdout
+    assert secret_like_prompt_id not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_run_command_uses_settings_visible_tools(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
