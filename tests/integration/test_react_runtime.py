@@ -1,4 +1,4 @@
-from coding_agent_harness.runtime.react_runtime import ReActRuntime
+from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 import json
 from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.cli import _runtime_from_workspace
@@ -7,6 +7,7 @@ from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.events.store import JsonlEventStore
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
+from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
@@ -86,7 +87,7 @@ def persistent_runtime_target(tmp_path, *, provider, thread_id=None):
         workspace_root=tmp_path,
         model=provider,
         registry=ReActRuntime.default_registry(),
-        visible_tool_names={"finish", "run_command"},
+        visible_tool_names={"ask_user", "finish", "run_command"},
         model_provider_id="mock",
         model_id="persistent-scripted",
         agent_profile=built_in_profiles()["coding"],
@@ -99,6 +100,8 @@ def persistent_runtime_target(tmp_path, *, provider, thread_id=None):
         state_store=RuntimeStateStore(
             tmp_path / ".coding-agent" / "runtime-state" / f"{thread.thread_id}.json"
         ),
+        approval_store=ApprovalStore(tmp_path / ".coding-agent" / "approvals.jsonl"),
+        user_input_store=UserInputStore(tmp_path / ".coding-agent" / "user-inputs.jsonl"),
     )
 
 
@@ -208,6 +211,156 @@ def test_runtime_enriches_persisted_approval_tool_call_with_target_identity(tmp_
     assert approval.tool_call.run_id == "runtime-run-0001"
     assert approval.tool_call.turn_id == "runtime-run-0001-turn-0001"
     assert approval.tool_call.source_response_id == "recorded-1"
+    assert approval.session_id == runtime.session_id
+    assert approval.thread_id == runtime.thread_id
+    assert approval.run_id == "runtime-run-0001"
+
+
+def test_runtime_resumes_persisted_user_input_on_original_context(tmp_path):
+    first_provider = SequencedRecordingProvider(
+        [
+            {
+                "decision": {
+                    "tool_name": "ask_user",
+                    "args": {"question": "Which test command?"},
+                }
+            }
+        ]
+    )
+    first_runtime = persistent_runtime_target(tmp_path, provider=first_provider)
+    blocked = first_runtime.run_user_message("choose a test command")
+    record = first_runtime.tool_execution.user_input_store.get(blocked.question_id)
+
+    assert record.session_id == first_runtime.session_id
+    assert record.thread_id == first_runtime.thread_id
+    assert record.run_id == "runtime-run-0001"
+
+    second_provider = SequencedRecordingProvider(
+        [{"decision": {"tool_name": "finish", "args": {"message": "Use pytest"}}}]
+    )
+    second_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=second_provider,
+        thread_id=first_runtime.thread_id,
+    )
+
+    resumed = second_runtime.submit_user_input(
+        UserInputSubmitted.normalize(
+            {
+                "request_id": "answer-1",
+                "question_id": blocked.question_id,
+                "thread_id": first_runtime.thread_id,
+                "answer": "Use pytest",
+            }
+        )
+    )
+
+    assert resumed.status == "finished"
+    request_contents = [message["content"] for message in second_provider.requests[0]["messages"]]
+    assert "choose a test command" in request_contents
+    assert "Use pytest" in request_contents
+    assert [
+        event.payload["run_id"]
+        for event in second_runtime.events.replay(thread_id=second_runtime.thread_id)
+        if event.event_type == "RunStarted"
+    ] == ["runtime-run-0001", "runtime-run-0002"]
+
+
+def test_user_input_store_loads_legacy_record_without_target_identity(tmp_path):
+    path = tmp_path / "user-inputs.jsonl"
+    path.write_text(
+        json.dumps(
+            {
+                "question_id": "question-0001",
+                "tool_call_id": "tc-1",
+                "question": "Legacy question?",
+                "status": "pending",
+                "answer": None,
+                "metadata": {},
+                "tool_call": None,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    record = UserInputStore(path).get("question-0001")
+
+    assert record.session_id is None
+    assert record.thread_id is None
+    assert record.run_id is None
+
+
+def test_runtime_does_not_consume_pending_input_owned_by_another_thread(tmp_path):
+    first_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=SequencedRecordingProvider(
+            [
+                {
+                    "decision": {
+                        "tool_name": "ask_user",
+                        "args": {"question": "Which test command?"},
+                    }
+                }
+            ]
+        ),
+    )
+    blocked = first_runtime.run_user_message("choose a test command")
+    other = first_runtime.thread_store.create_thread(
+        session_id=first_runtime.session_id,
+        profile_id="coding",
+        title="Other",
+    )
+    other_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=SequencedRecordingProvider([]),
+        thread_id=other.thread_id,
+    )
+
+    rejected = other_runtime.submit_user_input(
+        UserInputSubmitted.normalize(
+            {
+                "request_id": "wrong-thread-answer",
+                "question_id": blocked.question_id,
+                "answer": "Use pytest",
+            }
+        )
+    )
+
+    assert rejected.status == "blocked"
+    assert other_runtime.tool_execution.user_input_store.get(blocked.question_id).status == "pending"
+    assert not any(block.block_type == "user_input" for block in other_runtime.ledger.list())
+
+
+def test_runtime_resumes_persisted_approval_on_original_context(tmp_path):
+    command = "printf approved > approved-persistent.txt # rm -rf /"
+    first_provider = SequencedRecordingProvider(
+        [{"decision": {"tool_name": "run_command", "args": {"cmd": command}}}]
+    )
+    first_runtime = persistent_runtime_target(tmp_path, provider=first_provider)
+    blocked = first_runtime.run_user_message("run approved command")
+
+    second_runtime = persistent_runtime_target(
+        tmp_path,
+        provider=SequencedRecordingProvider([]),
+        thread_id=first_runtime.thread_id,
+    )
+    resumed = second_runtime.submit_approval(
+        ApprovalSubmitted.normalize(
+            {
+                "request_id": "approval-1",
+                "approval_id": blocked.approval_id,
+                "thread_id": first_runtime.thread_id,
+                "decision": "approved",
+            }
+        )
+    )
+
+    assert resumed.status == "resumed"
+    assert (tmp_path / "approved-persistent.txt").read_text(encoding="utf-8") == "approved"
+    observations = [block for block in second_runtime.ledger.list() if block.block_type == "observation"]
+    assert observations
+    assert observations[-1].source == "tool_result"
 
 
 def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):

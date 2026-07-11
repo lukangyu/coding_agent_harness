@@ -17,6 +17,9 @@ class ApprovalRecord:
     status: str = "pending"
     decision_reason: str | None = None
     tool_call: ToolCall | None = None
+    session_id: str | None = None
+    thread_id: str | None = None
+    run_id: str | None = None
 
 
 class ApprovalStore:
@@ -34,6 +37,9 @@ class ApprovalStore:
         tool_name: str,
         reason: str,
         tool_call: ToolCall | None = None,
+        session_id: str | None = None,
+        thread_id: str | None = None,
+        run_id: str | None = None,
     ) -> ApprovalRecord:
         self._counter += 1
         record = ApprovalRecord(
@@ -42,6 +48,9 @@ class ApprovalStore:
             tool_name=tool_name,
             reason=reason,
             tool_call=tool_call,
+            session_id=session_id,
+            thread_id=thread_id,
+            run_id=run_id,
         )
         self._records[record.approval_id] = record
         self._persist(record)
@@ -99,4 +108,7 @@ class ApprovalStore:
             status=str(payload.get("status", "pending")),
             decision_reason=payload.get("decision_reason"),
             tool_call=tool_call,
+            session_id=payload.get("session_id"),
+            thread_id=payload.get("thread_id"),
+            run_id=payload.get("run_id"),
         )

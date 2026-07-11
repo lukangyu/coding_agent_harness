@@ -63,6 +63,9 @@ class UserInputRecord:
     answer: str | None = None
     tool_call: ToolCall | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    session_id: str | None = None
+    thread_id: str | None = None
+    run_id: str | None = None
 
 
 class UserInputStore:
@@ -80,6 +83,9 @@ class UserInputStore:
             tool_call_id=tool_call.tool_call_id,
             question=question,
             tool_call=tool_call,
+            session_id=tool_call.session_id,
+            thread_id=tool_call.thread_id,
+            run_id=tool_call.run_id,
         )
         self._records[record.question_id] = record
         self._persist(record)
@@ -126,6 +132,9 @@ class UserInputStore:
                 "status": record.status,
                 "answer": record.answer,
                 "metadata": record.metadata,
+                "session_id": record.session_id,
+                "thread_id": record.thread_id,
+                "run_id": record.run_id,
                 "tool_call": record.tool_call.to_dict() if record.tool_call is not None else None,
             }
             handle.write(json.dumps(payload, sort_keys=True) + "\n")
@@ -141,6 +150,9 @@ class UserInputStore:
             answer=payload.get("answer"),
             tool_call=tool_call,
             metadata=dict(payload.get("metadata", {})),
+            session_id=payload.get("session_id"),
+            thread_id=payload.get("thread_id"),
+            run_id=payload.get("run_id"),
         )
 
 
@@ -202,6 +214,9 @@ class ToolExecutionCoordinator:
                 tool_name=tool_call.tool_name,
                 reason=decision.reason,
                 tool_call=tool_call,
+                session_id=tool_call.session_id,
+                thread_id=tool_call.thread_id,
+                run_id=tool_call.run_id,
             )
             self._event(
                 "ApprovalRequired",
@@ -593,13 +608,28 @@ class ReActRuntime:
             },
         )
         try:
-            self.tool_execution.approval_store.get(submission.approval_id)
+            approval_record = self.tool_execution.approval_store.get(submission.approval_id)
         except KeyError:
             self._event(
                 "ApprovalRejected",
                 {
                     "approval_id": submission.approval_id,
                     "reason": "unknown approval id",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+        if (
+            approval_record.thread_id is not None
+            and approval_record.thread_id != self.thread_id
+        ) or (
+            approval_record.session_id is not None
+            and approval_record.session_id != self.session_id
+        ):
+            self._event(
+                "ApprovalRejected",
+                {
+                    "approval_id": submission.approval_id,
+                    "reason": "approval record target does not match active runtime",
                 },
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
@@ -648,16 +678,8 @@ class ReActRuntime:
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
 
-        self._event(
-            "UserInputSubmitted",
-            {
-                "request_id": submission.request_id,
-                "question_id": submission.question_id,
-                "answer_preview": submission.answer[:80],
-            },
-        )
         try:
-            record = self.tool_execution.user_input_store.answer(submission.question_id, submission.answer)
+            pending_record = self.tool_execution.user_input_store.get(submission.question_id)
         except KeyError:
             self._event(
                 "UserInputRejected",
@@ -667,6 +689,34 @@ class ReActRuntime:
                 },
             )
             return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+        if (
+            pending_record.thread_id is not None
+            and pending_record.thread_id != self.thread_id
+        ) or (
+            pending_record.session_id is not None
+            and pending_record.session_id != self.session_id
+        ):
+            self._event(
+                "UserInputRejected",
+                {
+                    "question_id": submission.question_id,
+                    "reason": "input record target does not match active runtime",
+                },
+            )
+            return self._finish_result(RunResult(status="blocked", events=self._thread_events()))
+
+        self._event(
+            "UserInputSubmitted",
+            {
+                "request_id": submission.request_id,
+                "question_id": submission.question_id,
+                "answer_preview": submission.answer[:80],
+            },
+        )
+        record = self.tool_execution.user_input_store.answer(
+            submission.question_id,
+            submission.answer,
+        )
 
         self.ledger.append(
             source="user",
