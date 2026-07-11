@@ -1353,6 +1353,7 @@ def test_runtime_passes_safe_context_block_metadata_to_model_messages(tmp_path):
     assert metadata["classification"] == "test_failed"
     assert metadata["ok"] is False
     assert metadata["truncated"] is False
+    assert metadata["observation_truncated"] is False
     assert metadata["content_hash"]
     assert "cmd" not in metadata
     assert "stdout" not in metadata

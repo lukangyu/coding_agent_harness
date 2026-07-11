@@ -1278,3 +1278,153 @@ def test_cli_invalid_hook_config_returns_safe_error_without_hook_content(tmp_pat
     }
     assert secret not in result.stdout
     assert secret not in result.stderr
+
+
+def test_cli_persists_scoped_summaries_across_processes_and_threads(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[agent]\nprofile = "research"\n',
+        encoding="utf-8",
+    )
+    first_script = tmp_path / "first-memory.json"
+    first_script.write_text(
+        json.dumps([
+            {"decision": {"tool_name": "write_memory", "args": {
+                "kind": "thread_summary", "content": "first thread progress"
+            }}},
+            {"decision": {"tool_name": "write_memory", "args": {
+                "kind": "session_summary", "content": "shared architecture"
+            }}},
+            {"decision": {"tool_name": "finish", "args": {"message": "first memory run"}}},
+        ]),
+        encoding="utf-8",
+    )
+    first = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "record summaries", "--model-script", str(first_script)],
+        text=True, capture_output=True, check=False,
+    )
+    first_payload = json.loads(first.stdout)
+    assert first_payload["status"] == "finished"
+
+    update_script = tmp_path / "update-memory.json"
+    update_script.write_text(
+        json.dumps([
+            {"decision": {"tool_name": "write_memory", "args": {
+                "kind": "thread_summary", "content": "updated thread progress"
+            }}},
+            {"decision": {"tool_name": "finish", "args": {"message": "summary updated"}}},
+        ]),
+        encoding="utf-8",
+    )
+    updated = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "update summary", "--model-script", str(update_script)],
+        text=True, capture_output=True, check=False,
+    )
+    assert json.loads(updated.stdout)["thread_id"] == first_payload["thread_id"]
+
+    created = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "create", "--workspace", str(tmp_path),
+         "--profile", "research", "--title", "Second research thread"],
+        text=True, capture_output=True, check=True,
+    )
+    second_thread_id = json.loads(created.stdout)["thread_id"]
+    second_script = tmp_path / "second-memory.json"
+    second_script.write_text(
+        json.dumps([
+            {"decision": {"tool_name": "search_memory", "args": {"query": "shared architecture"}}},
+            {"decision": {"tool_name": "search_memory", "args": {"query": "updated thread progress"}}},
+            {"decision": {"tool_name": "get_memory", "args": {"memory_id": "memory-memory-0001"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "second thread checked memory"}}},
+        ]),
+        encoding="utf-8",
+    )
+    second = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "retrieve scoped memory", "--model-script", str(second_script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    second_payload = json.loads(second.stdout)
+    assert second_payload["status"] == "finished"
+    assert second_payload["thread_id"] == second_thread_id
+    context = (config_dir / "context" / f"{second_thread_id}.jsonl").read_text(encoding="utf-8")
+    assert "shared architecture" in context
+    assert "no memory matches" in context
+    assert "memory_not_found" in context
+
+    records = [
+        json.loads(line)
+        for line in (config_dir / "memory.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    thread_summary_snapshots = [
+        record for record in records if record["scope"] == "thread_summary"
+    ]
+    assert len(thread_summary_snapshots) == 2
+    assert {record["memory_id"] for record in thread_summary_snapshots} == {
+        "memory-memory-0001"
+    }
+    assert thread_summary_snapshots[-1]["content"] == "updated thread progress"
+    assert records[1]["scope"] == "session_summary"
+
+    events = (config_dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "shared architecture" not in events
+    assert "updated thread progress" not in events
+    replay = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "replay", "--check",
+         "--events", str(config_dir / "events.jsonl")],
+        text=True, capture_output=True, check=False,
+    )
+    assert replay.returncode == 0
+    assert json.loads(replay.stdout)["ok"] is True
+
+
+def test_cli_memory_search_is_bounded_and_reports_truncation(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[agent]\nprofile = "research"\n',
+        encoding="utf-8",
+    )
+    decisions = [
+        {"decision": {"tool_name": "write_memory", "args": {
+            "content": f"bounded note {index}", "tags": ["bounded"]
+        }}}
+        for index in range(4)
+    ]
+    decisions.extend(
+        [
+            {"decision": {"tool_name": "search_memory", "args": {
+                "query": "bounded", "tags": ["bounded"], "max_results": 2
+            }}},
+            {"decision": {"tool_name": "finish", "args": {"message": "bounded search done"}}},
+        ]
+    )
+    script = tmp_path / "bounded-memory.json"
+    script.write_text(json.dumps(decisions), encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "exercise bounded retrieval", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "finished"
+    blocks = [
+        json.loads(line)
+        for line in (config_dir / "context" / f'{payload["thread_id"]}.jsonl').read_text(
+            encoding="utf-8"
+        ).splitlines()
+    ]
+    search_block = next(
+        block
+        for block in blocks
+        if block["metadata"].get("total_matches") == 4
+    )
+    assert search_block["metadata"]["result_count"] == 2
+    assert search_block["metadata"]["truncated"] is True
+    assert search_block["metadata"]["observation_truncated"] is False
+    assert len(search_block["metadata"]["memory_ids"]) == 2

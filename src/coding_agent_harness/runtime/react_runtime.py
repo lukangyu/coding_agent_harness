@@ -1114,8 +1114,9 @@ class ReActRuntime:
         metadata = {
             **observation.metadata,
             "ok": observation.ok,
-            "truncated": observation.truncated,
+            "observation_truncated": observation.truncated,
         }
+        metadata.setdefault("truncated", observation.truncated)
         if observation.artifact_refs:
             metadata["artifact_refs"] = [
                 {
@@ -1296,6 +1297,7 @@ class ReActRuntime:
         allowed_block_metadata = {
             "ok",
             "truncated",
+            "observation_truncated",
             "classification",
             "edit_summary",
             "changed_paths",
@@ -1308,6 +1310,11 @@ class ReActRuntime:
             "profile_id",
             "prompt_id",
             "prompt_version",
+            "memory_ids",
+            "memory_kinds",
+            "result_count",
+            "total_matches",
+            "scope_identity",
             "prompt_hash",
             "pinned",
         }
