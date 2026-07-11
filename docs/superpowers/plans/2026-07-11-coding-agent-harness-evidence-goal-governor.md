@@ -6,13 +6,13 @@
 
 ## Task 1: Evidence Evaluator
 
-- [ ] Add failing tests for successful/failed observation filtering, plain criteria, and exact typed facts.
-- [ ] Add failing tests for deterministic evidence hashes, bounded inputs, classifications, purposes, and changed paths.
-- [ ] Confirm red tests.
-- [ ] Add `goal/evaluator.py` with immutable evidence values, Protocol, and deterministic evaluator.
-- [ ] Keep evaluation side-effect-free and independent of runtime/context modules.
-- [ ] Run Goal evaluator tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: evaluate deterministic goal evidence`.
+- [x] Add failing tests for successful/failed observation filtering, plain criteria, and exact typed facts.
+- [x] Add failing tests for deterministic evidence hashes, bounded inputs, classifications, purposes, and changed paths.
+- [x] Confirm red tests.
+- [x] Add `goal/evaluator.py` with immutable evidence values, Protocol, and deterministic evaluator.
+- [x] Keep evaluation side-effect-free and independent of runtime/context modules.
+- [x] Run Goal evaluator tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: evaluate deterministic goal evidence`.
 
 ## Task 2: Goal Decision And Stagnation Policy
 
