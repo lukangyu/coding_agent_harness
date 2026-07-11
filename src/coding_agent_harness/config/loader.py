@@ -43,6 +43,14 @@ class ConfigLoader:
             "context": {
                 "token_estimator": "approx_char_div_4",
                 "max_tokens": 8000,
+                "compression": {
+                    "enabled": False,
+                    "trigger_ratio": 0.8,
+                    "target_ratio": 0.5,
+                    "min_blocks": 2,
+                    "prompt_id": "builtin.compression.context-summary",
+                    "prompt_version": "1",
+                },
             },
             "governance": {
                 "default_policy": "workspace_safe",

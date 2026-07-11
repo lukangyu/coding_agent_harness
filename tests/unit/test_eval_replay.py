@@ -1,3 +1,5 @@
+import pytest
+
 from coding_agent_harness.eval.replay import evaluate_replay_invariants
 from coding_agent_harness.events.store import JsonlEventStore
 
@@ -33,7 +35,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 9
+    assert report.checked_invariant_count == 10
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -494,3 +496,84 @@ def test_replay_invariants_fail_for_secret_like_event_payload_without_echoing_se
     assert report.failures[0].event_sequence == event.sequence
     assert "secret-like value found" in report.failures[0].message
     assert "sk-secretvalue" not in report.failures[0].message
+
+
+def test_replay_invariants_pass_for_slim_context_compression_events(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    common = {
+        "request_id": "context-compression-0001",
+        "provider_id": "mock",
+        "model_id": "scripted",
+        "covers_through_sequence": 4,
+        "source_block_count": 2,
+        "estimated_tokens": 120,
+        "prompt_id": "builtin.compression.context-summary",
+        "prompt_version": "1",
+        "prompt_hash": "abc123",
+    }
+    store.append(event_type="ContextCompressionRequested", thread_id="th-1", payload=common)
+    store.append(
+        event_type="ContextCompressionCompleted",
+        thread_id="th-1",
+        payload={
+            **common,
+            "checkpoint_id": "th-1-ctx-0005",
+            "summary_hash": "summary-hash",
+            "summary_chars": 80,
+            "response_id": "response-1",
+        },
+    )
+    store.append(
+        event_type="ContextCompressionFailed",
+        thread_id="th-1",
+        payload={**common, "code": "provider_unavailable"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.checked_invariant_count == 10
+    assert report.failed_invariant_count == 0
+
+
+@pytest.mark.parametrize(
+    "forbidden_key, forbidden_value",
+    [
+        ("content", "old source"),
+        ("summary", "secret summary"),
+        ("messages", [{"content": "old source"}]),
+        ("source_blocks", [{"content": "old source"}]),
+        ("prompt", "full compression prompt"),
+        ("raw_response", {"summary": "raw"}),
+        ("raw_error", "provider detail"),
+        ("message", "provider detail"),
+        ("stdout", "output"),
+        ("stderr", "error"),
+    ],
+)
+def test_replay_invariants_reject_content_bearing_context_compression_events(tmp_path, forbidden_key, forbidden_value):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ContextCompressionRequested",
+        thread_id="th-1",
+        payload={
+            "request_id": "context-compression-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "covers_through_sequence": 4,
+            "source_block_count": 2,
+            "estimated_tokens": 120,
+            "prompt_id": "builtin.compression.context-summary",
+            "prompt_version": "1",
+            "prompt_hash": "abc123",
+            forbidden_key: forbidden_value,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "context_compression_event_payload" and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )

@@ -38,10 +38,11 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_decision_event_payload(events))
     failures.extend(_check_ingress_event_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
+    failures.extend(_check_context_compression_event_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=9,
+        checked_invariant_count=10,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -345,3 +346,63 @@ def _check_budget_exceeded_payload(events: list[EventEnvelope]) -> list[ReplayIn
                 )
             )
     return failures
+
+
+def _check_context_compression_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    event_types = {
+        "ContextCompressionRequested",
+        "ContextCompressionCompleted",
+        "ContextCompressionFailed",
+    }
+    forbidden_fields = {
+        "content",
+        "summary",
+        "messages",
+        "source_blocks",
+        "prompt",
+        "raw_response",
+        "raw_error",
+        "message",
+        "stdout",
+        "stderr",
+    }
+    for event in events:
+        if event.event_type not in event_types:
+            continue
+        payload = event.payload
+        valid = (
+            _is_non_empty_string(payload.get("request_id"))
+            and _is_non_empty_string(payload.get("provider_id"))
+            and _is_non_empty_string(payload.get("model_id"))
+            and _is_non_negative_int(payload.get("covers_through_sequence"))
+            and _is_non_negative_int(payload.get("source_block_count"))
+            and _is_non_negative_int(payload.get("estimated_tokens"))
+            and _is_non_empty_string(payload.get("prompt_id"))
+            and _is_non_empty_string(payload.get("prompt_version"))
+            and _is_non_empty_string(payload.get("prompt_hash"))
+            and forbidden_fields.isdisjoint(payload)
+        )
+        if event.event_type == "ContextCompressionCompleted":
+            valid = (
+                valid
+                and _is_non_empty_string(payload.get("checkpoint_id"))
+                and _is_non_empty_string(payload.get("summary_hash"))
+                and _is_non_negative_int(payload.get("summary_chars"))
+                and _is_non_empty_string(payload.get("response_id"))
+            )
+        elif event.event_type == "ContextCompressionFailed":
+            valid = valid and _is_non_empty_string(payload.get("code"))
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="context_compression_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid context compression event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _is_non_empty_string(value: object) -> bool:
+    return isinstance(value, str) and bool(value)

@@ -21,6 +21,19 @@ def test_config_defaults_are_deterministic(tmp_path):
     assert first.normalized_settings["tools"]["visible"] == "all"
 
 
+def test_context_compression_defaults_are_disabled_and_deterministic():
+    compression = ConfigLoader().default_settings()["context"]["compression"]
+
+    assert compression == {
+        "enabled": False,
+        "trigger_ratio": 0.8,
+        "target_ratio": 0.5,
+        "min_blocks": 2,
+        "prompt_id": "builtin.compression.context-summary",
+        "prompt_version": "1",
+    }
+
+
 def test_project_rules_change_snapshot_hash(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
