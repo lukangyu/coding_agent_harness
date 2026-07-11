@@ -25,6 +25,32 @@ class RecordingTransport:
         return self.response
 
 
+@pytest.mark.parametrize(
+    "source_role, expected_role",
+    [
+        ("system", "system"),
+        ("developer", "developer"),
+        ("user", "user"),
+        ("assistant", "assistant"),
+        ("context", "user"),
+        ("tool_observation", "user"),
+    ],
+)
+def test_openai_provider_normalizes_harness_message_roles(source_role, expected_role):
+    transport = RecordingTransport({"id": "resp-role", "output_text": "done"})
+    provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
+
+    provider.complete(
+        {
+            "request_id": "req-role",
+            "messages": [{"role": source_role, "content": "context text"}],
+            "tool_schemas": [],
+        }
+    )
+
+    assert transport.calls[0]["payload"]["input"][0]["role"] == expected_role
+
+
 def test_openai_provider_sends_responses_payload_and_normalizes_function_call():
     transport = RecordingTransport(
         {

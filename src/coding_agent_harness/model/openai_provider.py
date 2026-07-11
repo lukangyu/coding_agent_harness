@@ -87,7 +87,7 @@ class OpenAIModelProvider:
         return payload
 
     def _message_to_input_item(self, message: dict[str, Any]) -> dict[str, Any]:
-        role = str(message.get("role", "user"))
+        role = self._normalize_role(message.get("role", "user"))
         content = message.get("content", "")
         text = content if isinstance(content, str) else json.dumps(content, sort_keys=True)
         return {
@@ -95,6 +95,12 @@ class OpenAIModelProvider:
             "role": role,
             "content": [{"type": "input_text", "text": text}],
         }
+
+    def _normalize_role(self, role: object) -> str:
+        normalized = str(role)
+        if normalized in {"system", "developer", "user", "assistant"}:
+            return normalized
+        return "user"
 
     def _tool_to_openai_tool(self, schema: dict[str, Any]) -> dict[str, Any]:
         return {
