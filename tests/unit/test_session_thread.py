@@ -1,6 +1,8 @@
+import pytest
+
 from coding_agent_harness.ids import DeterministicIdProvider
-from coding_agent_harness.session.store import SessionStore
-from coding_agent_harness.thread.store import ThreadStore
+from coding_agent_harness.session.store import SessionStore, SessionStoreError
+from coding_agent_harness.thread.store import ThreadStore, ThreadStoreError
 
 
 def test_session_manages_threads():
@@ -25,3 +27,101 @@ def test_worker_thread_uses_same_session():
     assert worker.session_id == parent.session_id
     assert worker.parent_thread_id == parent.thread_id
     assert worker.thread_kind == "worker"
+
+
+def test_session_store_reloads_latest_snapshot_and_continues_ids(tmp_path):
+    path = tmp_path / "sessions.jsonl"
+    first_ids = DeterministicIdProvider(prefix="workspace")
+    first_store = SessionStore(first_ids, path=path)
+    first = first_store.create_session(workspace_root="/tmp/work")
+    first_store.set_active_thread(first.session_id, "workspace-thread-0001")
+
+    second_ids = DeterministicIdProvider(prefix="workspace")
+    second_store = SessionStore(second_ids, path=path)
+
+    assert second_store.get_session(first.session_id).active_thread_id == "workspace-thread-0001"
+    assert second_store.list_sessions() == [second_store.get_session(first.session_id)]
+    second_store.set_active_thread(first.session_id, None)
+    second = second_store.create_session(workspace_root="/tmp/other")
+    assert second.session_id == "workspace-session-0002"
+    assert SessionStore(DeterministicIdProvider(prefix="workspace"), path=path).get_session(
+        first.session_id
+    ).active_thread_id is None
+
+
+def test_thread_store_reloads_snapshots_messages_and_continues_ids(tmp_path):
+    thread_path = tmp_path / "threads.jsonl"
+    message_path = tmp_path / "messages.jsonl"
+    first_store = ThreadStore(
+        DeterministicIdProvider(prefix="workspace"),
+        path=thread_path,
+        message_path=message_path,
+    )
+    parent = first_store.create_thread(session_id="workspace-session-0001", profile_id="coding", title="Main")
+    worker = first_store.create_worker_thread(parent_thread_id=parent.thread_id, profile_id="research", title="Research")
+    message = first_store.append_message(
+        source_thread_id=parent.thread_id,
+        target_thread_id=worker.thread_id,
+        content="inspect docs",
+    )
+    first_store.update_thread_status(worker.thread_id, "closed")
+
+    second_store = ThreadStore(
+        DeterministicIdProvider(prefix="workspace"),
+        path=thread_path,
+        message_path=message_path,
+    )
+
+    assert second_store.get_thread(worker.thread_id).status == "closed"
+    assert second_store.list_messages(worker.thread_id) == [message]
+    next_thread = second_store.create_thread(
+        session_id="workspace-session-0001",
+        profile_id="plan",
+        title="Plan",
+    )
+    next_message = second_store.append_message(
+        source_thread_id=parent.thread_id,
+        target_thread_id=next_thread.thread_id,
+        content="next",
+    )
+    assert next_thread.thread_id == "workspace-thread-0003"
+    assert next_message.message_id == "workspace-message-0002"
+
+
+@pytest.mark.parametrize(
+    "store_factory, error_type",
+    [
+        (
+            lambda root: SessionStore(
+                DeterministicIdProvider(prefix="workspace"),
+                path=root / "sessions.jsonl",
+            ),
+            SessionStoreError,
+        ),
+        (
+            lambda root: ThreadStore(
+                DeterministicIdProvider(prefix="workspace"),
+                path=root / "threads.jsonl",
+                message_path=root / "messages.jsonl",
+            ),
+            ThreadStoreError,
+        ),
+    ],
+)
+def test_persistent_stores_fail_closed_for_malformed_json(tmp_path, store_factory, error_type):
+    (tmp_path / "sessions.jsonl").write_text("{not-json\n", encoding="utf-8")
+    (tmp_path / "threads.jsonl").write_text("{not-json\n", encoding="utf-8")
+
+    with pytest.raises(error_type) as exc:
+        store_factory(tmp_path)
+
+    assert exc.value.code.endswith("_store_invalid")
+
+
+def test_deterministic_id_provider_reserve_only_advances_counter():
+    ids = DeterministicIdProvider(prefix="workspace")
+
+    ids.reserve("thread", 4)
+    ids.reserve("thread", 2)
+
+    assert ids.new_id("thread") == "workspace-thread-0005"
