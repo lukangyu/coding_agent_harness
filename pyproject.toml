@@ -7,7 +7,9 @@ name = "coding-agent-harness"
 version = "0.1.0"
 description = "A self-coded deterministic coding agent harness for AI4SE."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+  "textual>=0.80,<2",
+]
 
 [project.scripts]
 coding-agent-harness = "coding_agent_harness.cli:main"
@@ -15,6 +17,7 @@ coding-agent-harness = "coding_agent_harness.cli:main"
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
+  "pytest-asyncio>=0.23",
 ]
 
 [tool.setuptools.packages.find]

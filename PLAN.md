@@ -396,12 +396,39 @@ evidence.
 
 **Dependencies:** C1-C13. **Parallel:** independent cold-start review may run beside final local audit.
 
+### Current Task C15: Terminal User Interface
+
+**Goal:** Add a usable terminal workspace for Thread navigation, Context
+inspection, normal/Goal runs, and pending approval or user-input continuation
+without introducing another Agent runtime.
+
+**Files:** `tui/backend.py`, `tui/app.py`, `tui/__init__.py`, `cli.py`,
+`pyproject.toml`, TUI unit/integration tests, `README.md`, `SPEC.md`, `PLAN.md`,
+`AGENT_LOG.md`, and a supporting TUI design record.
+
+**Implementation notes:** Use Textual only as a rendering/input adapter. Put
+workspace operations behind a typed backend port; the production backend must
+delegate to `ThreadLifecycleService`, `_runtime_from_workspace`, normalized
+ingress requests, ContextLedger, and RuntimeStateStore. Runtime work executes
+off the UI event loop. Keep Goal explicitly selected and render protected,
+bounded errors without secrets.
+
+**Failing test first:** prove backend Thread/history/status mapping and Runtime
+continuations, then use Textual pilot tests to prove initial layout, Thread
+selection, normal/Goal submission, approval/answer controls, busy-state input
+locking, and error recovery before implementation exists.
+
+**Verification:** `pytest tests/unit/test_tui_backend.py tests/integration/test_tui_app.py tests/integration/test_cli_tui.py -q && make test`.
+
+**Dependencies:** C2, C9, C10, C13. **Parallel:** backend and visual shell may
+split only after the typed adapter contract is fixed.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.
 They are intentionally preserved for chronology, but their early in-memory
 stores, prompt layout, and final-document wording were superseded by Current
-Tasks C1-C14 above.
+Tasks C1-C15 above.
 
 ## Task 1: Project Scaffold And Test Entry Point
 
@@ -1658,7 +1685,7 @@ tests/
 ## Historical Post-Plan Hardening Ledger
 
 This checked ledger records how the first MVP evolved. It is not the current
-implementation plan; Current Tasks C1-C14 above provide the required files,
+implementation plan; Current Tasks C1-C15 above provide the required files,
 red tests, verification, dependencies, and parallelism for a fresh build.
 
 After the initial 14-task MVP, the implementation was extended while preserving the same architecture boundaries:

@@ -69,6 +69,35 @@ Normalizes external input into typed requests:
 Ingress calls session/thread targeting ports. It does not store session or thread state.
 `CancelRequested` is an external user/system control request, not a tool and not an agent-callable capability.
 
+### tui/
+
+Provides an optional terminal application adapter over the existing ingress,
+Thread lifecycle, Runtime assembly, and persistent projections. The TUI is not
+a second Agent runtime and must not implement decision, Tool, governance,
+memory, Goal, or replay semantics itself.
+
+The runnable minimum includes:
+
+- `coding-agent-harness tui --workspace PATH`
+- a Primary/Worker Thread navigator with create, activate, refresh, and archive
+- a conversation view projected from the selected Thread's ContextLedger
+- normal Run and explicit Goal submission modes
+- non-blocking Runtime execution so the terminal remains responsive
+- pending approval approve/deny controls
+- pending `ask_user` answer submission
+- provider, model, Profile, Thread, and Runtime status visibility
+- bounded error presentation without traceback or secret values
+
+The TUI must use the same workspace-local stores and Runtime composition path
+as the CLI. Selecting a Thread changes the active Primary Thread through
+`ThreadLifecycleService`; submitting a message constructs or resumes the same
+`ReActRuntime`; approval and answer controls use the existing normalized
+ingress objects and one-shot state machines.
+
+TUI rendering is an application concern. Tests may use an in-memory backend or
+Textual pilot, but core Agent behavior must remain testable without importing
+or launching the TUI.
+
 ### config/
 
 Loads deterministic settings and project rules:
@@ -485,6 +514,9 @@ ingress
 
 The runtime has one ReAct loop. Coding, Plan, Review, Research, and goal behavior are expressed by profile, context, tools, prompts, decision contract, and policy configuration.
 
+CLI and TUI are sibling adapters at the ingress edge. Neither may bypass the
+Runtime or unified Tool chain.
+
 ## 9. Data Model
 
 Core persistent or replay-relevant records:
@@ -696,6 +728,10 @@ The project is acceptable when:
 - CI includes a `.gitlab-ci.yml` job named `unit-test`
 - README documents installation, tests, credentials, limits, and security boundaries
 - an installed console command and container entry point can run the deterministic Mock Quick Start
+- `coding-agent-harness tui --workspace PATH` opens a responsive terminal UI
+  that can select/create Threads, submit normal and explicit Goal runs, render
+  persisted Context, and complete pending approval or user-input flows through
+  the existing Runtime mechanisms
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
 - risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic
@@ -735,7 +771,7 @@ Deferred decisions:
 - additional real provider API adapters, streaming, fallback/multi-model routing, circuit breaking, and adapter-specific credential validation
 - Docker sandboxing
 - vector/RAG long-term memory
-- Web UI and remote MCP integration
+- Web UI and remote MCP integration; the local TUI is implemented separately
 - separate compression-model routing, streaming compression, and hierarchical summary trees
 
 ## 15. Supporting Design Records

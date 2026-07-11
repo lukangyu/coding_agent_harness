@@ -88,6 +88,7 @@ ContextLedger
 | `memory/`、`goal/` | 作用域记忆与可选 Goal 证据监督 |
 | `events/`、`eval/`、`telemetry/` | JSONL 事件、回放不变量、Golden Trace 和指标 |
 | `config/`、`ingress/` | 不可变配置快照和外部输入边界 |
+| `tui/` | Textual 终端界面和 Workspace Backend；只适配输入与展示，不实现另一套 Runtime |
 
 ## 为什么这样架构
 
@@ -280,6 +281,46 @@ coding-agent-harness replay \
 
 默认 `model.provider = "mock"`，因此 `run`、`goal` 和 `answer` 需要 `--model-script`。非 Mock Provider 则拒绝该参数。
 
+## TUI 交互界面
+
+安装后可以直接进入工作区终端界面：
+
+```bash
+coding-agent-harness tui --workspace .
+```
+
+默认 Mock Provider 需要提供确定性模型脚本：
+
+```bash
+coding-agent-harness tui --workspace . --model-script model.json
+```
+
+TUI 是现有 Harness 的交互适配器，不是另一套 Agent。它与 CLI 共用 Session/Thread Store、ContextLedger、Runtime 装配、Governance、审批和 Goal Governor。
+
+界面提供：
+
+- 左侧 Thread 列表：查看 Primary/Worker Thread，新建、切换、归档和刷新；Worker 轨迹为只读检查视图；
+- 中间 Conversation：显示用户消息、Tool Observation、Goal Feedback、摘要与 Agent 最终输出；
+- 右侧 Run Details：显示 Provider、Model、Profile、Thread 类型和 Runtime 状态；
+- 底部 Composer：通过明确的 `Run` / `Goal` 模式提交任务；
+- Goal 输入：填写 Objective 和一条或多条 Success Criteria，不会从普通消息自动推断 Goal；
+- 审批操作条：危险 ToolCall 暂停时显示 Tool 与原因，可执行 `Approve` 或 `Deny`；
+- 提问恢复：`ask_user` 暂停时，Composer 自动切换为回答入口；
+- 后台执行：模型和 Runtime 调用在线程 Worker 中运行，终端输入循环不会被冻结；
+- 窄屏模式：80 列终端隐藏只读详情栏，但保留 Thread、Conversation、Composer 和审批/回答操作。
+
+常用快捷键：
+
+| 快捷键 | 操作 |
+| --- | --- |
+| `Ctrl+Enter` | 发送消息或回答 |
+| `Ctrl+N` | 新建 Thread |
+| `Ctrl+R` | 刷新 Workspace |
+| `Ctrl+C` | 提交当前 Thread 的取消请求 |
+| `Q` | 退出 TUI（编辑器聚焦时可正常输入文本） |
+
+使用 OpenAI 时不传 `--model-script`，凭据仍通过 `credentials set --secret-stdin` 配置。TUI 只显示稳定错误码，不把异常文本、模型原始载荷或 Secret 写入通知。
+
 ## 常用命令
 
 ```bash
@@ -446,6 +487,10 @@ docker run --rm \
   -v "$PWD:/workspace" \
   coding-agent-harness \
   config-check --workspace /workspace
+docker run --rm -it \
+  -v "$PWD:/workspace" \
+  coding-agent-harness \
+  tui --workspace /workspace
 ```
 
 镜像只复制 Python 包输入，默认入口为 `coding-agent-harness`。Docker 构建需要能够访问 Docker Hub 获取 `python:3.11-slim`；Wheel/Console 安装路径已经过离线 Mock Quick Start 验证。

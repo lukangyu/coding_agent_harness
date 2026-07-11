@@ -64,3 +64,14 @@ def test_readme_contains_complete_first_run_credential_flow():
     assert "credentials clear" in readme
     assert "再次执行 `credentials set` 可以更新" in readme
     assert "明文回退存储" in readme
+
+
+def test_readme_documents_terminal_user_interface():
+    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "## TUI 交互界面" in readme
+    assert "coding-agent-harness tui --workspace ." in readme
+    assert "--model-script model.json" in readme
+    assert "Run" in readme
+    assert "Goal" in readme
+    assert "Approve" in readme

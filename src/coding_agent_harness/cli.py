@@ -131,6 +131,10 @@ def main() -> int:
     cancel.add_argument("--thread-id")
     cancel.add_argument("--reason")
 
+    tui = subparsers.add_parser("tui")
+    tui.add_argument("--workspace", required=True)
+    tui.add_argument("--model-script")
+
     args = parser.parse_args()
     try:
         return _dispatch(args)
@@ -312,6 +316,14 @@ def _dispatch(args: argparse.Namespace) -> int:
         )
         result = runtime.submit_cancel(submission)
         _print_runtime_result(runtime, result)
+        return 0
+    if args.command == "tui":
+        from coding_agent_harness.tui.app import run_tui
+
+        run_tui(
+            workspace=Path(args.workspace),
+            model_script_path=(Path(args.model_script) if args.model_script is not None else None),
+        )
         return 0
     return 2
 

@@ -376,3 +376,10 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Replaced the English operational README with a Chinese-first project guide covering the system boundary, architecture, domain model, module responsibilities, engineering patterns, implemented mechanisms, course-requirement mapping, installation, startup, configuration, credentials, security, distribution, and known limits.
 - Updated the README distribution contracts first and confirmed both Chinese documentation assertions failed before rewriting the document.
 - Verified the Chinese README with `tests/unit/test_distribution_assets.py` (6 passed), the complete deterministic suite (556 passed), and a source-tree Mock Quick Start followed by replay validation over all 15 invariant classes.
+- Added and accepted the TUI design and Current Task C15 before implementation, preserving the single-Runtime and unified Tool boundaries.
+- Confirmed the TDD baseline failed because `coding_agent_harness.tui` did not exist, then implemented a typed workspace backend, Textual application, and `tui` CLI command.
+- Added Thread navigation/create/archive, persisted Context history, Run/Goal composer modes, approval/answer continuation, background Runtime execution, stable error notifications, and bounded display content.
+- Textual pilot tests cover 120x36, 80x30, and 80x24 terminals, including narrow approval controls, short-layout visibility, busy-state responsiveness, Goal submission, modal Thread creation, and unexpected-exception suppression.
+- Direct Rich SVG browser inspection found and resolved wrapped Thread buttons, hidden compact-screen approvals, and 24-line Composer crowding.
+- Built and installed an isolated Wheel with Textual dependencies, verified installed `tui --help`, and started the installed application in a pseudo-terminal.
+- Final TUI verification: 17 new deterministic tests, including read-only Worker inspection; `make test` passed with 573 tests.

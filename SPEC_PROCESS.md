@@ -202,8 +202,12 @@ make test
 Latest observed result:
 
 ```text
-556 passed
+573 passed
 ```
+
+The pre-TUI course-ready baseline was `556 passed`; the additional 17 tests
+cover the TUI backend, Textual interactions, CLI entry point, documentation,
+bounded rendering, and narrow/short terminal behavior.
 
 ## Final Requirement Evidence
 
@@ -215,9 +219,9 @@ Latest observed result:
 | Dangerous-call demo | `test_demo_guardrail_intercepts_dangerous_action` proves no `ToolExecutionStarted` | verified |
 | Causal feedback demo | `ObservationAwareProvider` selects `finish` only after the second request contains classified failure feedback | verified |
 | Third deep-mechanism demo | `test_demo_hidden_tool_denial` proves visibility policy interception | verified |
-| Mock/offline core tests | `make test` completed with 556 tests without provider credentials or model network calls | verified |
+| Mock/offline core tests | `make test` completed with 573 tests without provider credentials or model network calls | verified |
 | SPEC required sections | `SPEC.md` sections 1-14 include architecture, data, security, observability, mechanisms, acceptance, and risks | verified |
-| Executable PLAN | Current Tasks C1-C14 each contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS | verified |
+| Executable PLAN | Current Tasks C1-C15 each contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS for the course baseline and deterministic TUI tests for C15 | verified |
 | Process evidence | Structured `AGENT_LOG.md` index and `docs/cold_start_validation.md` preserve initial/follow-up blockers and final independent PASS | verified |
 | Credentials | stdin set, value-free status, update, clear, first-run remediation, protected read path, plaintext fallback warning, and secret-suppression tests | verified |
 | CI | `.gitlab-ci.yml` contains required `unit-test` and separate `container-build` | verified |
@@ -227,6 +231,32 @@ Latest observed result:
 Local Docker build reached base-image metadata resolution but Docker Hub reset
 the connection. This does not weaken the independently verified wheel
 distribution path; `container-build` remains the networked image-build gate.
+
+## TUI Extension Evidence
+
+The TUI extension was specified and planned before implementation in
+`docs/superpowers/specs/2026-07-11-coding-agent-harness-tui-design.md` and
+Current Task C15. Review fixed the adapter boundary: Textual owns rendering and
+input only, while the production backend delegates to existing Thread,
+Context, Runtime, Goal, approval, and user-input mechanisms.
+
+TDD first reproduced missing `coding_agent_harness.tui` collection errors.
+Implementation then added:
+
+- a typed `TuiBackend` port and workspace-backed adapter
+- Thread create/select/archive and Primary/Worker inspection
+- persisted Context and Runtime-state projection
+- normal Run, explicit Goal, approval, answer, and cancel ingress
+- a non-blocking Textual application with narrow and short terminal layouts
+- stable error-code handling and bounded history presentation
+- `coding-agent-harness tui --workspace` packaging and documentation
+
+Textual pilot tests verify layout and interactions at 120x36, 80x30, and
+80x24. Rich SVG renders were inspected directly in a browser; this found and
+fixed wrapped Thread action buttons, hidden narrow-screen approval controls,
+and a Composer that initially crowded Thread rows out of a 24-line terminal.
+An isolated Wheel installation resolved Textual, exposed `tui --help`, and
+started the installed TUI in a pseudo-terminal. Final `make test`: 573 passed.
 
 ## Running Decisions Log
 
@@ -239,3 +269,4 @@ distribution path; `container-build` remains the networked image-build gate.
 | 2026-07-10 | Use append-only context ledger and summary checkpoints. | accepted |
 | 2026-07-10 | Choose governance as main deep mechanism dimension. | accepted |
 | 2026-07-10 | Defer real providers until deterministic MVP is passing. | accepted |
+| 2026-07-11 | Implement Textual TUI as an ingress/application adapter over the existing single Runtime. | accepted |
