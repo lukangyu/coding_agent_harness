@@ -1683,7 +1683,7 @@ def test_runtime_passes_safe_context_block_metadata_to_model_messages(tmp_path):
                     "decision": {
                         "tool_name": "run_command",
                         "args": {
-                            "cmd": "python -c 'import sys; print(\"failed test\"); sys.exit(1)'",
+                            "cmd": "python -m pytest missing_test.py",
                             "purpose": "test",
                         },
                     }
@@ -2094,7 +2094,7 @@ def test_runtime_classifies_failed_test_command_observation(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
         model_script=[
-            {"decision": {"tool_name": "run_command", "args": {"cmd": "python -c 'import sys; print(\"failed test\"); sys.exit(1)'", "purpose": "test"}}},
+            {"decision": {"tool_name": "run_command", "args": {"cmd": "python -m pytest missing_test.py", "purpose": "test"}}},
             {"decision": {"tool_name": "finish", "args": {"message": "classified"}}},
         ],
     )
@@ -2176,7 +2176,7 @@ def test_runtime_classifies_timed_out_command_observation(tmp_path):
                 "decision": {
                     "tool_name": "run_command",
                     "args": {
-                        "cmd": "python -c 'import time; time.sleep(1)'",
+                        "cmd": "python -m pytest -q",
                         "timeout_seconds": 0,
                         "purpose": "test",
                     },

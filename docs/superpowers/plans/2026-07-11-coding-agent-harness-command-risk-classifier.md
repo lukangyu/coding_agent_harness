@@ -33,8 +33,8 @@ Dependencies: none.
 
 Parallel: no; Task 2 consumes this exact contract.
 
-- [ ] Confirm classifier tests fail first.
-- [ ] Implement the minimal deterministic classifier.
+- [x] Confirm classifier tests fail first.
+- [x] Implement the minimal deterministic classifier.
 
 ## Task 2: ExecutionPolicy Integration
 
@@ -71,8 +71,8 @@ Dependencies: Task 1.
 
 Parallel: no; one policy chain owns the behavior.
 
-- [ ] Confirm policy/runtime tests fail first.
-- [ ] Implement minimal policy integration and update safe feedback fixtures.
+- [x] Confirm policy/runtime tests fail first.
+- [x] Implement minimal policy integration and update safe feedback fixtures.
 
 ## Task 3: Documentation And Verification
 

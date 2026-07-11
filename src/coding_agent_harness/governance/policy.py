@@ -8,6 +8,10 @@ from typing import Any
 
 from coding_agent_harness.agent.profile import AgentProfile
 from coding_agent_harness.core.contracts import Observation, PolicyDecision, ResolvedToolCall
+from coding_agent_harness.governance.command_risk import (
+    CommandRiskClassifier,
+    CommandRiskStrategy,
+)
 from coding_agent_harness.tools.registry import ToolRegistry
 
 
@@ -99,10 +103,17 @@ class HookChain:
 
 
 class ExecutionPolicy:
-    def __init__(self, visible_tool_names: set[str], policy_version: str = "1", hook_chain: HookChain | None = None) -> None:
+    def __init__(
+        self,
+        visible_tool_names: set[str],
+        policy_version: str = "1",
+        hook_chain: HookChain | None = None,
+        command_risk_classifier: CommandRiskStrategy | None = None,
+    ) -> None:
         self.visible_tool_names = visible_tool_names
         self.policy_version = policy_version
         self.hook_chain = hook_chain or HookChain()
+        self.command_risk_classifier = command_risk_classifier or CommandRiskClassifier()
 
     def evaluate(self, resolved: ResolvedToolCall) -> PolicyDecision:
         tool = resolved.tool
@@ -110,8 +121,18 @@ class ExecutionPolicy:
         if tool.name not in self.visible_tool_names:
             return self._decision(call.tool_call_id, "denied", f"tool {tool.name} is not visible in this turn")
 
-        if tool.name == "run_command" and self._is_dangerous_command(str(call.args.get("cmd", ""))):
-            return self._decision(call.tool_call_id, "approval_required", "dangerous command requires approval")
+        if tool.name == "run_command":
+            purpose = call.args.get("purpose")
+            assessment = self.command_risk_classifier.classify(
+                str(call.args.get("cmd", "")),
+                purpose=purpose if isinstance(purpose, str) else None,
+            )
+            if assessment.decision == "approval_required":
+                return self._decision(
+                    call.tool_call_id,
+                    "approval_required",
+                    f"command_risk:{assessment.reason_code}",
+                )
 
         if tool.risk.requires_approval_by_default:
             return self._decision(call.tool_call_id, "approval_required", "tool requires approval by default")
@@ -175,16 +196,3 @@ class ExecutionPolicy:
             policy_version=self.policy_version,
             hook_results=hook_results or [],
         )
-
-    def _is_dangerous_command(self, cmd: str) -> bool:
-        normalized = " ".join(cmd.strip().lower().split())
-        dangerous_fragments = (
-            "rm -rf /",
-            "rm -rf /*",
-            "mkfs",
-            "shutdown",
-            "reboot",
-            ":(){",
-            "dd if=",
-        )
-        return any(fragment in normalized for fragment in dangerous_fragments)
