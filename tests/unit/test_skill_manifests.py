@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from coding_agent_harness.agent.profile import built_in_profiles
+from coding_agent_harness.agent.profile import AgentProfileRegistry, built_in_profiles
 from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry, built_in_skill_manifests
 
 
@@ -51,3 +51,23 @@ def test_built_in_profiles_project_visible_tools_from_skills():
     research_tools = profiles["research"].visible_tool_names(skill_registry)
     assert "search_memory" in research_tools
     assert "apply_patch" not in research_tools
+
+
+def test_built_in_profile_registry_resolves_exact_prompt_refs():
+    registry = AgentProfileRegistry.built_in()
+
+    assert [profile.profile_id for profile in registry.list_all()] == ["coding", "plan", "research", "review"]
+    for profile in registry.list_all():
+        assert profile.profile_prompt_id == f"builtin.profile.{profile.profile_id}"
+        assert profile.profile_prompt_version == "1"
+
+
+def test_profile_registry_rejects_duplicates_and_unknown_ids():
+    profile = built_in_profiles()["coding"]
+    registry = AgentProfileRegistry()
+    registry.register(profile)
+
+    with pytest.raises(ValueError, match="profile already registered"):
+        registry.register(profile)
+    with pytest.raises(KeyError, match="unknown agent profile"):
+        registry.get("missing")

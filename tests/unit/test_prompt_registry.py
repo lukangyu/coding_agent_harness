@@ -19,12 +19,19 @@ def test_prompt_registry_loads_packaged_builtins_independent_of_cwd(tmp_path, mo
     assert {(template.template_id, template.version) for template in registry.list()} == {
         ("builtin.system.base", "1"),
         ("builtin.profile.coding", "1"),
+        ("builtin.profile.plan", "1"),
+        ("builtin.profile.review", "1"),
+        ("builtin.profile.research", "1"),
         ("builtin.compression.context-summary", "1"),
     }
     compression = registry.get("builtin.compression.context-summary", version="1")
     assert compression.kind == "compression"
     assert len(compression.content_hash) == 64
     assert "Return JSON" in compression.content
+    for profile_id in ("coding", "plan", "review", "research"):
+        profile = registry.get(f"builtin.profile.{profile_id}", version="1")
+        assert profile.kind == "profile"
+        assert profile.content
 
 
 def test_prompt_registry_loads_multiple_versions_and_gets_latest(tmp_path):
