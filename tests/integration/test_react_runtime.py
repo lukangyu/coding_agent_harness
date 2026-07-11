@@ -1474,7 +1474,7 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     assert observation_block.metadata["classification"] == "test_passed"
     replay = evaluate_replay_invariants(tmp_path / ".coding-agent" / "events.jsonl")
     assert replay.ok is True
-    assert replay.checked_invariant_count == 14
+    assert replay.checked_invariant_count == 15
 
 
 def test_runtime_goal_mode_blocks_after_repeated_no_progress_finish(tmp_path):
@@ -1504,7 +1504,7 @@ def test_runtime_goal_mode_blocks_after_repeated_no_progress_finish(tmp_path):
     assert state["status"] == "blocked"
     replay = evaluate_replay_invariants(tmp_path / ".coding-agent" / "events.jsonl")
     assert replay.ok is True
-    assert replay.checked_invariant_count == 14
+    assert replay.checked_invariant_count == 15
 
 
 def test_runtime_new_goal_submission_resets_same_id_evidence_segment(tmp_path):

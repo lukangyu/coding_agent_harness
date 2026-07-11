@@ -2,6 +2,8 @@ import subprocess
 import sys
 import json
 
+from coding_agent_harness.eval.replay import evaluate_replay_invariants
+
 
 def test_cli_config_check(tmp_path):
     result = subprocess.run(
@@ -57,9 +59,102 @@ def test_replay_check_command_reports_passing_invariants(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
-    assert payload["checked_invariant_count"] == 14
+    assert payload["checked_invariant_count"] == 15
     assert payload["failed_invariant_count"] == 0
     assert payload["failures"] == []
+
+
+def test_cli_enabled_provider_retry_recovers_and_writes_replay_safe_trace(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[model.retry]\n"
+        "enabled = true\n"
+        "max_attempts = 2\n"
+        "base_delay_ms = 0\n"
+        "max_delay_ms = 0\n",
+        encoding="utf-8",
+    )
+    model_script = tmp_path / "model.json"
+    model_script.write_text(
+        json.dumps(
+            [
+                {
+                    "model_error": {
+                        "code": "provider_timeout",
+                        "message": "secret transient detail",
+                        "provider_id": "mock",
+                        "retryable": True,
+                    }
+                },
+                {"decision": {"tool_name": "finish", "args": {"message": "recovered"}}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "recover",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["final_message"] == "recovered"
+    event_text = (config_dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "ModelRetryCompleted" in event_text
+    assert "secret transient detail" not in event_text
+    report = evaluate_replay_invariants(config_dir / "events.jsonl")
+    assert report.ok is True
+    assert report.checked_invariant_count == 15
+
+
+def test_cli_rejects_invalid_provider_retry_settings_safely(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model.retry]\nenabled = "not-a-boolean"\n',
+        encoding="utf-8",
+    )
+    model_script = tmp_path / "model.json"
+    model_script.write_text("[]", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "do not call model",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "provider_configuration_invalid", "provider_id": "mock"}
+    }
+    assert "Traceback" not in result.stderr
+    assert not (config_dir / "events.jsonl").exists()
 
 
 def test_replay_check_command_reports_failing_invariants(tmp_path):

@@ -35,7 +35,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 14
+    assert report.checked_invariant_count == 15
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -61,6 +61,103 @@ def test_replay_invariants_pass_for_model_error_after_prepared_request(tmp_path)
 
     assert report.ok is True
     assert report.failed_invariant_count == 0
+
+
+def test_replay_invariants_pass_for_slim_model_retry_event(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+        },
+    )
+    store.append(
+        event_type="ModelRetryCompleted",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "attempt_count": 2,
+            "retry_count": 1,
+            "error_codes": ["provider_timeout"],
+            "delays_ms": [0],
+            "exhausted": False,
+        },
+    )
+    store.append(
+        event_type="ModelResponseReceived",
+        thread_id="th-1",
+        payload={"response_id": "response-1", "request_id": "model-request-0001"},
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.checked_invariant_count == 15
+
+
+def test_replay_invariants_reject_model_retry_event_with_raw_content(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ModelRetryExhausted",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "attempt_count": 2,
+            "retry_count": 1,
+            "error_codes": ["provider_timeout"],
+            "delays_ms": [0],
+            "exhausted": True,
+            "raw_error": "secret provider detail",
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "model_retry_event_payload"
+        and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+    assert all("secret provider detail" not in failure.message for failure in report.failures)
+
+
+def test_replay_invariants_reject_invalid_nested_compression_retry_summary(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ContextCompressionFailed",
+        thread_id="th-1",
+        payload={
+            "request_id": "context-compression-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "covers_through_sequence": 4,
+            "source_block_count": 2,
+            "estimated_tokens": 120,
+            "prompt_id": "builtin.compression.context-summary",
+            "prompt_version": "1",
+            "prompt_hash": "abc123",
+            "code": "provider_timeout",
+            "provider_retry": {"raw_error": "secret provider detail"},
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "context_compression_event_payload"
+        and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+    assert all("secret provider detail" not in failure.message for failure in report.failures)
 
 
 def test_replay_invariants_fail_for_model_request_prepared_with_messages(tmp_path):
@@ -516,7 +613,7 @@ def test_replay_invariants_pass_for_valid_goal_evaluation_lifecycle(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 14
+    assert report.checked_invariant_count == 15
 
 
 def test_replay_invariants_reject_goal_event_with_raw_content(tmp_path):
@@ -685,7 +782,7 @@ def test_replay_invariants_pass_for_slim_context_compression_events(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 14
+    assert report.checked_invariant_count == 15
     assert report.failed_invariant_count == 0
 
 
@@ -773,7 +870,7 @@ def test_replay_invariants_pass_for_ordered_slim_hook_events(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 14
+    assert report.checked_invariant_count == 15
 
 
 @pytest.mark.parametrize(

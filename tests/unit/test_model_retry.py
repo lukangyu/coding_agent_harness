@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.retry import ModelRetryPolicy, RetryingModelProvider
 
 
@@ -173,3 +174,26 @@ def test_retry_provider_does_not_catch_arbitrary_exceptions():
         retrying.complete({"request_id": "request-1"})
 
     assert len(provider.requests) == 1
+
+
+def test_mock_provider_injects_retryable_model_error_from_script():
+    provider = MockModelProvider(
+        [
+            {
+                "model_error": {
+                    "code": "provider_timeout",
+                    "message": "injected raw detail",
+                    "provider_id": "mock",
+                    "retryable": True,
+                    "retry_after_ms": 0,
+                }
+            }
+        ]
+    )
+
+    with pytest.raises(ModelError) as exc:
+        provider.complete({"request_id": "request-1"})
+
+    assert exc.value.code == "provider_timeout"
+    assert exc.value.retryable is True
+    assert exc.value.retry_after_ms == 0

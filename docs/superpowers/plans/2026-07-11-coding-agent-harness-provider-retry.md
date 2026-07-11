@@ -40,14 +40,14 @@
 
 ## Task 4: Replay And CLI Safety
 
-- [ ] Add failing replay tests for valid/invalid retry event payloads.
-- [ ] Add failing CLI tests for enabled retry recovery, invalid settings, and content-free traces.
-- [ ] Confirm red tests.
-- [ ] Add offline `model_retry_event_payload` invariant and increase invariant count to 15.
-- [ ] Verify real retry traces pass replay without provider execution.
-- [ ] Verify retry settings and failures never disclose request/error/credential content.
-- [ ] Run replay/CLI tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: validate provider retry traces`.
+- [x] Add failing replay tests for valid/invalid retry event payloads.
+- [x] Add failing CLI tests for enabled retry recovery, invalid settings, and content-free traces.
+- [x] Confirm red tests.
+- [x] Add offline `model_retry_event_payload` invariant and increase invariant count to 15.
+- [x] Verify real retry traces pass replay without provider execution.
+- [x] Verify retry settings and failures never disclose request/error/credential content.
+- [x] Run replay/CLI tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: validate provider retry traces`.
 
 ## Task 5: Documentation And Verification
 

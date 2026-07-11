@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from coding_agent_harness.events.store import EventEnvelope, JsonlEventStore
+from coding_agent_harness.model.retry import normalize_retry_summary
 
 
 @dataclass(frozen=True)
@@ -43,10 +44,11 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_hook_lifecycle_order(events))
     failures.extend(_check_goal_event_payload(events))
     failures.extend(_check_goal_lifecycle_order(events))
+    failures.extend(_check_model_retry_event_payload(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=14,
+        checked_invariant_count=15,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -170,6 +172,19 @@ def _check_model_request_order(events: list[EventEnvelope]) -> list[ReplayInvari
             request_id = event.payload.get("request_id")
             if isinstance(request_id, str) and request_id:
                 prepared_by_thread.setdefault(event.thread_id, set()).add(request_id)
+        elif event.event_type in {"ModelRetryCompleted", "ModelRetryExhausted"}:
+            request_id = event.payload.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                continue
+            prepared = prepared_by_thread.get(event.thread_id, set())
+            if request_id not in prepared:
+                failures.append(
+                    ReplayInvariantFailure(
+                        invariant_id="model_request_order",
+                        event_sequence=event.sequence,
+                        message=f"{event.event_type} references unknown request_id in thread {event.thread_id}",
+                    )
+                )
         elif event.event_type in {"ModelResponseReceived", "ModelErrorReceived"}:
             request_id = event.payload.get("request_id")
             if not isinstance(request_id, str) or not request_id:
@@ -493,6 +508,44 @@ def _check_goal_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvar
     return failures
 
 
+def _check_model_retry_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    expected_fields = {
+        "request_id",
+        "attempt_count",
+        "retry_count",
+        "error_codes",
+        "delays_ms",
+        "exhausted",
+    }
+    for event in events:
+        if event.event_type not in {"ModelRetryCompleted", "ModelRetryExhausted"}:
+            continue
+        payload = event.payload
+        summary = normalize_retry_summary(
+            {key: value for key, value in payload.items() if key != "request_id"}
+        )
+        valid = (
+            set(payload) == expected_fields
+            and _is_non_empty_string(payload.get("request_id"))
+            and summary is not None
+            and summary["retry_count"] > 0
+            and (
+                event.event_type == "ModelRetryExhausted"
+            )
+            == summary["exhausted"]
+        )
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="model_retry_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid model retry event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
 def _check_secret_like_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
     failures = []
     for event in events:
@@ -578,6 +631,10 @@ def _check_context_compression_event_payload(events: list[EventEnvelope]) -> lis
             and _is_non_empty_string(payload.get("prompt_id"))
             and _is_non_empty_string(payload.get("prompt_version"))
             and _is_non_empty_string(payload.get("prompt_hash"))
+            and (
+                "provider_retry" not in payload
+                or normalize_retry_summary(payload.get("provider_retry")) is not None
+            )
             and forbidden_fields.isdisjoint(payload)
         )
         if event.event_type == "ContextCompressionCompleted":
