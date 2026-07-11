@@ -196,6 +196,11 @@
 - Verification after automatic context compression work: `make test` passed with 237 tests.
 - Post-implementation review extracted shared secret redaction into `tool_result/redaction.py`, applied it before checkpoint hashing/persistence, and corrected recompression coverage metadata to include every covered block id.
 - Verification after context-compression review hardening: `make test` passed with 239 tests.
+- Added and accepted the provider-aware CLI wiring design and implementation plan, keeping config as the sole provider source and runtime provider-neutral.
+- Added OpenAI protocol-boundary role normalization, mapping harness-only and unknown roles to `user` while preserving supported public roles.
+- Replaced script-only CLI assembly with one provider-aware path for `run`, `goal`, and `answer`; mock mode requires scripts, OpenAI mode uses workspace credentials, and conflicting inputs fail before provider construction.
+- Added stable JSON setup errors with exit code `2` and process tests proving stored credentials are not disclosed. All provider construction and OpenAI transport tests remain network-free.
+- Verification after provider-aware CLI wiring: `make test` passed with 255 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

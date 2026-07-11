@@ -40,7 +40,7 @@ No new source module is required:
 - Modify: `tests/unit/test_openai_provider.py`
 - Modify: `src/coding_agent_harness/model/openai_provider.py`
 
-- [ ] **Step 1: Write failing role-mapping tests**
+- [x] **Step 1: Write failing role-mapping tests**
 
 Add tests using `RecordingTransport`:
 
@@ -69,7 +69,7 @@ def test_openai_provider_normalizes_harness_message_roles(source_role, expected_
     assert transport.calls[0]["payload"]["input"][0]["role"] == expected_role
 ```
 
-- [ ] **Step 2: Run role tests and confirm red**
+- [x] **Step 2: Run role tests and confirm red**
 
 Run:
 
@@ -79,7 +79,7 @@ pytest tests/unit/test_openai_provider.py::test_openai_provider_normalizes_harne
 
 Expected: `context` and `tool_observation` cases fail because raw internal roles are forwarded.
 
-- [ ] **Step 3: Implement adapter-local role mapping**
+- [x] **Step 3: Implement adapter-local role mapping**
 
 Add:
 
@@ -93,7 +93,7 @@ def _normalize_role(self, role: object) -> str:
 
 Use it only inside `_message_to_input_item()`. Do not change runtime messages or context blocks.
 
-- [ ] **Step 4: Run Task 1 verification**
+- [x] **Step 4: Run Task 1 verification**
 
 ```bash
 pytest tests/unit/test_openai_provider.py tests/unit/test_model_decision.py -q
@@ -103,7 +103,7 @@ git diff --check
 
 Expected: all pass without network access.
 
-- [ ] **Step 5: Commit Task 1**
+- [x] **Step 5: Commit Task 1**
 
 ```bash
 git add src/coding_agent_harness/model/openai_provider.py tests/unit/test_openai_provider.py
@@ -117,7 +117,7 @@ git commit -m "fix: normalize OpenAI message roles"
 - Modify: `tests/unit/test_config_ingress.py`
 - Modify: `src/coding_agent_harness/cli.py`
 
-- [ ] **Step 1: Write failing assembly tests**
+- [x] **Step 1: Write failing assembly tests**
 
 Replace imports of `_runtime_from_script` with `_runtime_from_workspace`. Add a recording factory:
 
@@ -150,7 +150,7 @@ Test:
 6. missing script path raises `model_script_not_found`
 7. invalid JSON or a non-array script raises `model_script_invalid`
 
-- [ ] **Step 2: Run assembly tests and confirm red**
+- [x] **Step 2: Run assembly tests and confirm red**
 
 ```bash
 pytest tests/unit/test_config_ingress.py -q
@@ -158,7 +158,7 @@ pytest tests/unit/test_config_ingress.py -q
 
 Expected: import fails because `_runtime_from_workspace` and `CliBootstrapError` do not exist.
 
-- [ ] **Step 3: Implement CLI-local bootstrap contract**
+- [x] **Step 3: Implement CLI-local bootstrap contract**
 
 Add:
 
@@ -172,7 +172,7 @@ class CliBootstrapError(RuntimeError):
 
 Implement `_load_model_script(path)` to translate file and JSON failures into stable bootstrap codes without including file content.
 
-- [ ] **Step 4: Replace script-only assembly helper**
+- [x] **Step 4: Replace script-only assembly helper**
 
 Implement:
 
@@ -209,7 +209,7 @@ def _runtime_from_workspace(
     )
 ```
 
-- [ ] **Step 5: Run assembly tests and confirm green**
+- [x] **Step 5: Run assembly tests and confirm green**
 
 ```bash
 pytest tests/unit/test_config_ingress.py tests/unit/test_model_decision.py tests/unit/test_model_credentials.py -q
@@ -217,7 +217,7 @@ pytest tests/unit/test_config_ingress.py tests/unit/test_model_decision.py tests
 
 Expected: all pass.
 
-- [ ] **Step 6: Run Task 2 full verification**
+- [x] **Step 6: Run Task 2 full verification**
 
 ```bash
 make test
@@ -226,7 +226,7 @@ git diff --check
 
 Expected: all pass.
 
-- [ ] **Step 7: Commit Task 2**
+- [x] **Step 7: Commit Task 2**
 
 ```bash
 git add src/coding_agent_harness/cli.py tests/unit/test_config_ingress.py
@@ -240,7 +240,7 @@ git commit -m "feat: add provider-aware runtime assembly"
 - Modify: `tests/integration/test_cli_replay.py`
 - Modify: `src/coding_agent_harness/cli.py`
 
-- [ ] **Step 1: Write failing parser/process tests**
+- [x] **Step 1: Write failing parser/process tests**
 
 Add subprocess tests proving:
 
@@ -261,11 +261,11 @@ def test_mock_run_without_model_script_returns_safe_error(tmp_path):
 
 Add OpenAI settings cases for script rejection and missing credentials, plus secret non-disclosure. Keep existing mock `run`, `goal`, and `answer` success tests unchanged to prove backward compatibility.
 
-- [ ] **Step 2: Run process tests and confirm red**
+- [x] **Step 2: Run process tests and confirm red**
 
 Expected: argparse rejects missing `--model-script` before stable JSON handling, and live-provider paths cannot route.
 
-- [ ] **Step 3: Make model-script flags optional and centralize dispatch errors**
+- [x] **Step 3: Make model-script flags optional and centralize dispatch errors**
 
 Change only parser `required` flags for `run`, `goal`, and `answer`. Keep parser construction in `main()`, and move the existing post-parse command chain into `_dispatch(args) -> int`. Immediately after `args = parser.parse_args()`, use:
 
@@ -284,7 +284,7 @@ def main() -> int:
         return 2
 ```
 
-- [ ] **Step 4: Route all model-consuming commands through one helper**
+- [x] **Step 4: Route all model-consuming commands through one helper**
 
 Use:
 
@@ -305,7 +305,7 @@ def _print_bootstrap_error(code: str, provider_id: str | None) -> None:
     print(json.dumps({"error": error}, sort_keys=True), file=sys.stderr)
 ```
 
-- [ ] **Step 5: Run CLI tests and confirm green**
+- [x] **Step 5: Run CLI tests and confirm green**
 
 ```bash
 pytest tests/integration/test_cli_replay.py tests/unit/test_config_ingress.py -q
@@ -313,7 +313,7 @@ pytest tests/integration/test_cli_replay.py tests/unit/test_config_ingress.py -q
 
 Expected: all success and error paths pass without network access.
 
-- [ ] **Step 6: Run Task 3 full verification**
+- [x] **Step 6: Run Task 3 full verification**
 
 ```bash
 make test
@@ -322,7 +322,7 @@ git diff --check
 
 Expected: all pass.
 
-- [ ] **Step 7: Commit Task 3**
+- [x] **Step 7: Commit Task 3**
 
 ```bash
 git add src/coding_agent_harness/cli.py tests/integration/test_cli_replay.py
@@ -340,11 +340,11 @@ git commit -m "feat: route CLI model providers"
 - Modify: `docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-aware-cli-wiring-design.md`
 - Modify: `docs/superpowers/plans/2026-07-11-coding-agent-harness-provider-aware-cli-wiring.md`
 
-- [ ] **Step 1: Update documentation from verified behavior**
+- [x] **Step 1: Update documentation from verified behavior**
 
 Document provider selection from config, mock/live script rules, credential setup order, safe error JSON, real OpenAI `run`/`goal` examples, role normalization, no-network test strategy, and remaining provider limitations. Mark the design `implemented` only after behavior tests pass.
 
-- [ ] **Step 2: Run targeted verification**
+- [x] **Step 2: Run targeted verification**
 
 ```bash
 pytest tests/unit/test_openai_provider.py tests/unit/test_model_decision.py tests/unit/test_model_credentials.py tests/unit/test_config_ingress.py tests/integration/test_cli_replay.py -q
@@ -352,7 +352,7 @@ pytest tests/unit/test_openai_provider.py tests/unit/test_model_decision.py test
 
 Expected: all pass.
 
-- [ ] **Step 3: Run full verification**
+- [x] **Step 3: Run full verification**
 
 ```bash
 make test
@@ -362,18 +362,18 @@ rg -n "T[B]D|T[O]DO|place[h]older|^- \[ \]" docs/superpowers/specs/2026-07-11-co
 
 Expected: tests and diff checks exit `0`; the incomplete-marker scan has no output.
 
-- [ ] **Step 4: Record the exact final test count**
+- [x] **Step 4: Record the exact final test count**
 
 Append the fresh `make test` count to `AGENT_LOG.md`, then rerun `make test` and `git diff --check`.
 
-- [ ] **Step 5: Commit documentation**
+- [x] **Step 5: Commit documentation**
 
 ```bash
 git add SPEC.md PLAN.md README.md AGENT_LOG.md docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-aware-cli-wiring-design.md docs/superpowers/plans/2026-07-11-coding-agent-harness-provider-aware-cli-wiring.md
 git commit -m "docs: record provider-aware CLI wiring"
 ```
 
-- [ ] **Step 6: Final audit**
+- [x] **Step 6: Final audit**
 
 ```bash
 git status --short

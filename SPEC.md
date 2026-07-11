@@ -196,6 +196,10 @@ Defines provider-neutral model interfaces:
 
 Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, fails closed for missing credentials or model configuration, and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented.
 
+CLI `run`, `goal`, and `answer` use one provider-aware runtime assembly path. `ConfigSnapshot.model.provider` is the only provider source: mock mode requires a JSON-array `--model-script`, while non-mock mode rejects scripts and receives the workspace credential store. Expected bootstrap and provider setup failures return exit code `2` with stable JSON containing only an error code and optional provider id. Runtime receives the constructed `ModelProvider` and contains no provider-specific branch.
+
+At the OpenAI protocol boundary, supported `system`, `developer`, `user`, and `assistant` roles are preserved. Harness-only and unknown message roles are mapped to `user`; provider-neutral context blocks and metadata remain unchanged.
+
 Provider failures that raise `ModelError` are converted by runtime into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. The raw provider error message is not copied into event payloads; replay uses stable error code and provider id fields.
 
 ### decision/
@@ -379,7 +383,7 @@ MVP deterministic tests use `MockModelProvider` and require no credentials.
 - `configured`
 - `secret_ref`
 
-The CLI exposes `credentials set --secret-stdin`, `credentials status`, and `credentials clear`. CLI output must never print secret values.
+The CLI exposes `credentials set --secret-stdin`, `credentials status`, and `credentials clear`. CLI output must never print secret values. Provider bootstrap errors must also omit credential values, raw exception messages, model scripts, provider payloads, and model-visible context.
 
 Future real provider support must still include:
 

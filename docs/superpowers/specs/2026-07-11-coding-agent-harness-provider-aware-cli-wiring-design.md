@@ -1,6 +1,6 @@
 # Coding Agent Harness Provider-Aware CLI Wiring Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 

@@ -38,16 +38,26 @@ python -m coding_agent_harness.cli answer --workspace . --question-id question-0
 python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped the run"
 ```
 
-`run` and `goal` use a deterministic mock model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer. `cancel` records a user/system cancellation event for the active thread.
+With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require a deterministic model script JSON array. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and resumes the stored tool call. `ask_user` tool calls return a `question_id`; `answer` reloads the workspace-backed pending input and resumes with the submitted answer. `cancel` records a user/system cancellation event for the active thread.
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
-The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity.
+The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
 
 ## Credentials
 
-The deterministic CLI script path uses the mock provider. No API keys are required for tests; the OpenAI adapter is available through `ModelProviderFactory` when host wiring supplies an explicit model id and credential store.
+No API keys are required for deterministic scripts or tests. To run the configured OpenAI adapter, first select it in workspace config, then store a credential, and invoke the same command without `--model-script`:
+
+```bash
+mkdir -p .coding-agent
+printf '[model]\nprovider = "openai"\nmodel = "gpt-5.2"\n' > .coding-agent/settings.toml
+printf "%s" "$OPENAI_API_KEY" | python -m coding_agent_harness.cli credentials set --workspace . --provider openai --secret-stdin
+python -m coding_agent_harness.cli run --workspace . --message "inspect README and report risks"
+python -m coding_agent_harness.cli goal --workspace . --message "make the requested change" --objective "tests pass" --criteria "make test passes"
+```
 
 `credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git. The minimal OpenAI provider adapter reads through this boundary when host wiring passes a `ModelCredentialStore`, without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
+
+Expected provider setup failures exit with code `2` and write stable JSON to stderr, for example `{"error":{"code":"provider_credentials_missing","provider_id":"openai"}}`. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
 
 ## Security Boundaries
 
@@ -84,19 +94,20 @@ Malformed model decisions become failed `decision` observations and `InvalidDeci
 The decision parser performs one bounded local repair: top-level `{tool_name, args}` payloads are wrapped into the canonical decision shape and recorded with `DecisionRepaired`.
 
 `ModelProviderFactory` creates the deterministic mock provider from normalized settings, creates the minimal OpenAI provider when explicit credentials are available, and fails closed for providers whose adapters or credentials are not configured.
+The OpenAI protocol adapter preserves supported `system`, `developer`, `user`, and `assistant` roles and maps harness-only or unknown roles to `user` without changing provider-neutral context records.
 Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
 Model calls write `model.complete` telemetry spans with safe request/provider/model identity metadata. Failed model calls include safe error metadata without the raw provider message.
 
 ## Known Limits
 
-- Anthropic and other real provider adapters are deferred. The OpenAI adapter is minimal, non-streaming, and uses fake transports in tests.
+- Anthropic and other real provider adapters are deferred. The OpenAI adapter is minimal and non-streaming; adapter tests use fake transports, while an actual OpenAI CLI run requires network access.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
-- Automatic compression must be explicitly wired by the host; CLI `run`/`goal` remain deterministic mock-script paths. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
+- Automatic compression must be explicitly wired by the host. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 
 ## Distribution
