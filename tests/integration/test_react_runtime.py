@@ -2086,6 +2086,35 @@ def test_runtime_classifies_failed_test_command_observation(tmp_path):
     assert ledger_block.metadata["ok"] is False
 
 
+def test_runtime_does_not_append_protected_credential_to_context(tmp_path):
+    credential_path = tmp_path / ".coding-agent" / "credentials.json"
+    credential_path.parent.mkdir()
+    credential_path.write_text(
+        '{"openai":{"secret":"plain-private-value"}}\n',
+        encoding="utf-8",
+    )
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "read_file",
+                    "args": {"path": ".coding-agent/credentials.json"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "credential read denied"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("read credentials")
+
+    observation = next(obs for obs in result.observations if obs.tool_name == "read_file")
+    assert observation.ok is False
+    assert observation.metadata["sandbox_code"] == "protected_path"
+    assert "plain-private-value" not in observation.content
+    assert all("plain-private-value" not in block.content for block in runtime.ledger.list())
+
+
 def test_runtime_apply_patch_observation_includes_edit_summary(tmp_path):
     (tmp_path / "app.py").write_text("print('old')\n", encoding="utf-8")
     runtime = ReActRuntime.for_test(

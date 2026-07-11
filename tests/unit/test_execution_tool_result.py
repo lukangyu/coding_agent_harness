@@ -44,6 +44,66 @@ def test_sandbox_policy_rejects_workspace_path_escape(tmp_path):
     assert exc.value.code == "path_escape"
 
 
+def test_sandbox_policy_rejects_protected_credential_read(tmp_path):
+    credential_path = tmp_path / ".coding-agent" / "credentials.json"
+    credential_path.parent.mkdir()
+    credential_path.write_text("plain-private-value", encoding="utf-8")
+    policy = SandboxPolicy(tmp_path)
+
+    with pytest.raises(SandboxViolation) as exc:
+        policy.resolve_read_path(".coding-agent/credentials.json")
+
+    assert exc.value.code == "protected_path"
+
+
+def test_sandbox_policy_rejects_symlink_alias_to_protected_credential(tmp_path):
+    credential_path = tmp_path / ".coding-agent" / "credentials.json"
+    credential_path.parent.mkdir()
+    credential_path.write_text("plain-private-value", encoding="utf-8")
+    (tmp_path / "credential-alias.json").symlink_to(credential_path)
+    policy = SandboxPolicy(tmp_path)
+
+    with pytest.raises(SandboxViolation) as exc:
+        policy.resolve_read_path("credential-alias.json")
+
+    assert exc.value.code == "protected_path"
+
+
+def test_workspace_tools_do_not_disclose_protected_credential(tmp_path):
+    credential_path = tmp_path / ".coding-agent" / "credentials.json"
+    credential_path.parent.mkdir()
+    credential_path.write_text("plain-private-value", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("ordinary searchable text", encoding="utf-8")
+    handlers = WorkspaceHandlers(tmp_path)
+
+    read_result = handlers.read_file({"path": ".coding-agent/credentials.json"})
+    listed = handlers.list_files({}).stdout
+    searched = handlers.rg_search({"query": "plain-private-value"}).stdout
+    ordinary_search = handlers.rg_search({"query": "ordinary searchable"}).stdout
+
+    assert read_result.ok is False
+    assert read_result.metadata["sandbox_code"] == "protected_path"
+    assert "plain-private-value" not in read_result.stderr
+    assert ".coding-agent/credentials.json" not in listed
+    assert "plain-private-value" not in searched
+    assert "notes.txt" in ordinary_search
+
+
+def test_python_search_fallback_skips_protected_credential(tmp_path, monkeypatch):
+    credential_path = tmp_path / ".coding-agent" / "credentials.json"
+    credential_path.parent.mkdir()
+    credential_path.write_text("plain-private-value", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("plain-private-value in an ordinary file", encoding="utf-8")
+    monkeypatch.setattr("coding_agent_harness.execution.handlers.shutil.which", lambda _: None)
+    handlers = WorkspaceHandlers(tmp_path)
+
+    result = handlers.rg_search({"query": "plain-private-value"})
+
+    assert result.ok is True
+    assert "notes.txt" in result.stdout
+    assert ".coding-agent/credentials.json" not in result.stdout
+
+
 def test_write_file_rejects_parent_escape_as_sandbox_result(tmp_path):
     handlers = WorkspaceHandlers(tmp_path)
 

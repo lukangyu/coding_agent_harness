@@ -121,7 +121,7 @@ class WorkspaceHandlers:
 
     def read_file(self, args: dict[str, Any]) -> RawToolResult:
         try:
-            path = self._workspace_path(str(args["path"]))
+            path = self.sandbox_policy.resolve_read_path(str(args["path"]))
         except SandboxViolation as exc:
             return self._sandbox_result("read_file", exc)
         return RawToolResult(tool_name="read_file", ok=True, stdout=path.read_text(encoding="utf-8"))
@@ -135,7 +135,7 @@ class WorkspaceHandlers:
                 break
             if ".git" in path.relative_to(self.workspace_root).parts:
                 continue
-            if path.is_file():
+            if path.is_file() and not self.sandbox_policy.is_protected_read_path(path):
                 files.append(str(path.relative_to(self.workspace_root)))
         return RawToolResult(tool_name="list_files", ok=True, stdout="\n".join(files))
 
@@ -154,7 +154,17 @@ class WorkspaceHandlers:
         max_results = int(args.get("max_results", 100))
         if shutil.which("rg") is not None:
             completed = subprocess.run(
-                ["rg", "--line-number", "--color", "never", "--", query, "."],
+                [
+                    "rg",
+                    "--line-number",
+                    "--color",
+                    "never",
+                    "--glob",
+                    "!.coding-agent/credentials.json",
+                    "--",
+                    query,
+                    ".",
+                ],
                 cwd=self.workspace_root,
                 text=True,
                 capture_output=True,
@@ -503,7 +513,11 @@ class WorkspaceHandlers:
             if len(matches) >= max_results:
                 break
             relative = path.relative_to(self.workspace_root)
-            if ".git" in relative.parts or not path.is_file():
+            if (
+                ".git" in relative.parts
+                or not path.is_file()
+                or self.sandbox_policy.is_protected_read_path(path)
+            ):
                 continue
             try:
                 lines = path.read_text(encoding="utf-8").splitlines()

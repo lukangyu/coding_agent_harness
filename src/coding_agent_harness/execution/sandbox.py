@@ -11,6 +11,8 @@ class SandboxViolation(ValueError):
 
 
 class SandboxPolicy:
+    PROTECTED_READ_PATHS = (".coding-agent/credentials.json",)
+
     def __init__(
         self,
         workspace_root: str | Path,
@@ -21,12 +23,28 @@ class SandboxPolicy:
         self.workspace_root = Path(workspace_root).resolve()
         self.default_timeout_seconds = default_timeout_seconds
         self.max_timeout_seconds = max_timeout_seconds
+        self._protected_read_paths = frozenset(
+            (self.workspace_root / relative_path).resolve()
+            for relative_path in self.PROTECTED_READ_PATHS
+        )
 
     def resolve_workspace_path(self, path: str) -> Path:
         candidate = (self.workspace_root / path).resolve()
         if candidate != self.workspace_root and self.workspace_root not in candidate.parents:
             raise SandboxViolation("path_escape", f"path escapes workspace: {path}")
         return candidate
+
+    def resolve_read_path(self, path: str) -> Path:
+        candidate = self.resolve_workspace_path(path)
+        if self.is_protected_read_path(candidate):
+            raise SandboxViolation("protected_path", f"path is protected from Agent reads: {path}")
+        return candidate
+
+    def is_protected_read_path(self, path: str | Path) -> bool:
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            candidate = self.workspace_root / candidate
+        return candidate.resolve() in self._protected_read_paths
 
     def normalize_timeout(self, value: Any = None) -> int:
         timeout_seconds = self.default_timeout_seconds if value is None else int(value)

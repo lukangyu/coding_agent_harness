@@ -31,8 +31,8 @@ Dependencies: none.
 
 Parallel: no; Task 2 consumes this contract.
 
-- [ ] Confirm the new tests fail for missing protected-read enforcement.
-- [ ] Implement the minimal SandboxPolicy contract.
+- [x] Confirm the new tests fail for missing protected-read enforcement.
+- [x] Implement the minimal SandboxPolicy contract.
 
 ## Task 2: Workspace Query Enforcement
 
@@ -66,8 +66,8 @@ Dependencies: Task 1.
 
 Parallel: no; all changes share the workspace handler boundary.
 
-- [ ] Confirm handler/runtime tests fail for credential disclosure.
-- [ ] Implement minimal handler enforcement.
+- [x] Confirm handler/runtime tests fail for credential disclosure.
+- [x] Implement minimal handler enforcement.
 
 ## Task 3: Documentation And Verification
 
