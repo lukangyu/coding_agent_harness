@@ -272,3 +272,31 @@ def test_context_ledger_rejects_changed_appended_skill_context(tmp_path):
         )
 
     assert exc.value.code == "thread_context_incompatible"
+
+
+def test_context_projection_keeps_all_pinned_blocks_when_they_exceed_budget():
+    ledger = ContextLedger(thread_id="thread-1")
+    system = ledger.append(
+        source="system",
+        block_type="system_prompt",
+        content="s" * 40,
+        metadata={"pinned": True},
+    )
+    profile = ledger.append(
+        source="agent",
+        block_type="profile_context",
+        content="p" * 40,
+        metadata={"pinned": True},
+    )
+    skill = ledger.append(
+        source="skills",
+        block_type="skill_context",
+        content="k" * 40,
+        metadata={"pinned": True},
+    )
+    ledger.append(source="user", block_type="message", content="ordinary")
+
+    window = ContextWindowProjection(max_tokens=15).project(ledger.list(), tool_schemas=[])
+
+    assert window.blocks == [system, profile, skill]
+    assert window.estimated_tokens == 30

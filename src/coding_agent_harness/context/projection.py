@@ -42,7 +42,11 @@ class ContextWindowProjection:
         total_tokens = 0
         for block in visible_blocks:
             block_tokens = self._estimate_tokens(block.content)
-            if selected and total_tokens + block_tokens > self.max_tokens:
+            if (
+                block.metadata.get("pinned") is not True
+                and selected
+                and total_tokens + block_tokens > self.max_tokens
+            ):
                 break
             selected.append(block)
             total_tokens += block_tokens
