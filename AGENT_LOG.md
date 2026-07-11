@@ -194,6 +194,8 @@
 - Added and accepted the automatic context compression design and implementation plan, keeping policy/protocol logic in `context/` and orchestration in `runtime/`.
 - Implemented deterministic stable-prefix selection, provider-neutral model compression, versioned compression prompt, append-only checkpoint projection, safe failure fallback, retry suppression, `model.compress` telemetry, disabled-by-default config, and replay-safe compression event invariants.
 - Verification after automatic context compression work: `make test` passed with 237 tests.
+- Post-implementation review extracted shared secret redaction into `tool_result/redaction.py`, applied it before checkpoint hashing/persistence, and corrected recompression coverage metadata to include every covered block id.
+- Verification after context-compression review hardening: `make test` passed with 239 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

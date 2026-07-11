@@ -180,6 +180,7 @@ def test_compressor_builds_prompted_request_without_tools():
 ```
 
 Add missing, non-string, and blank summary cases expecting `ContextCompressionError.code == "invalid_summary"`.
+Add a secret-bearing summary case proving deterministic redaction runs before summary hashing and checkpoint persistence.
 
 - [x] **Step 6: Run compressor tests and confirm red**
 

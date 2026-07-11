@@ -67,7 +67,7 @@ Model request messages carry stable block identity, content hashes, and an expli
 The event log records a slim `ModelRequestPrepared` diagnostic event with provider/model identity, cache, and count fields, not prompt text.
 Tool observations appended to the context ledger preserve structured metadata such as classifications, edit summaries, success state, truncation state, and artifact reference summaries.
 
-Automatic context compression is disabled by default. Host code can explicitly provide `CompressionPolicy` and `ModelContextCompressor` to `ReActRuntime`. Above the configured threshold, the runtime summarizes a stable old prefix, appends a `summary_checkpoint`, places it before recent blocks in the projected window, and reuses it on later turns. Failed compression records safe `ContextCompressionFailed` and `model.compress` diagnostics and continues the normal model request.
+Automatic context compression is disabled by default. Host code can explicitly provide `CompressionPolicy` and `ModelContextCompressor` to `ReActRuntime`. Above the configured threshold, the runtime summarizes a stable old prefix, applies deterministic secret-like redaction, appends a `summary_checkpoint`, places it before recent blocks in the projected window, and reuses it on later turns. Failed compression records safe `ContextCompressionFailed` and `model.compress` diagnostics and continues the normal model request.
 
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 

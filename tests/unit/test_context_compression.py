@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from coding_agent_harness.context.compression import (
@@ -210,3 +212,33 @@ def test_compressor_rejects_invalid_summary(content):
         )
 
     assert exc.value.code == "invalid_summary"
+
+
+def test_compressor_redacts_secret_like_summary_before_hashing():
+    provider = RecordingProvider(
+        {
+            "summary": (
+                "Authorization: Bearer abc.def.secret\n"
+                "OPENAI_API_KEY=sk-secret12345\n"
+                "standalone sk-standalonesecret"
+            )
+        }
+    )
+    ledger = ContextLedger("th-1")
+    block = ledger.append(source="user", block_type="message", content="old")
+
+    result = ModelContextCompressor(provider, compression_prompt()).compress(
+        request_id="compression-secret",
+        provider_id="mock",
+        model_id="scripted",
+        blocks=[block],
+        previous_summary=None,
+        covers_through_sequence=block.sequence,
+    )
+
+    assert "abc.def.secret" not in result.summary
+    assert "sk-secret12345" not in result.summary
+    assert "sk-standalonesecret" not in result.summary
+    assert "Bearer [REDACTED:bearer_token]" in result.summary
+    assert "OPENAI_API_KEY=[REDACTED:environment_secret]" in result.summary
+    assert result.summary_hash == hashlib.sha256(result.summary.encode("utf-8")).hexdigest()

@@ -854,7 +854,6 @@ class ReActRuntime:
         checkpoint = self.ledger.append_summary_checkpoint(
             content=result.summary,
             covers_through_sequence=decision.covers_through_sequence,
-            covered_block_ids=[block.block_id for block in decision.blocks_to_compress],
         )
         self._failed_compression_coverage = None
         self._event(

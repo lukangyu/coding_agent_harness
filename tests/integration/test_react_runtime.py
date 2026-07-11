@@ -169,6 +169,40 @@ def test_runtime_suppresses_identical_failed_coverage_until_prefix_advances(tmp_
     assert any(block.block_type == "summary_checkpoint" for block in runtime.ledger.list())
 
 
+def test_runtime_recompression_records_all_covered_block_ids(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            {"summary": "first summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "first run"}}},
+            {"summary": "second summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "second run"}}},
+        ]
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+    )
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+    runtime.run_user_message("c" * 80)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="d" * 200)
+
+    result = runtime.run_user_message("e" * 400)
+
+    assert result.status == "finished"
+    latest_checkpoint = [block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint"][-1]
+    covered_through = latest_checkpoint.metadata["covers_through_sequence"]
+    expected_ids = [block.block_id for block in runtime.ledger.list() if block.sequence <= covered_through]
+    assert latest_checkpoint.metadata["covered_block_ids"] == expected_ids
+
+
 def test_runtime_turn_executes_read_file_then_finish(tmp_path):
     (tmp_path / "README.md").write_text("hello", encoding="utf-8")
     runtime = ReActRuntime.for_test(

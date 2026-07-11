@@ -112,6 +112,8 @@ The model response contract is:
 
 The compressor accepts only a non-empty string `summary`. Missing, non-string, or blank summaries raise `ContextCompressionError(code="invalid_summary")`.
 
+Before returning a valid summary, the compressor applies the deterministic secret-like redaction rules owned by `tool_result/`. The redacted summary and its hash are used for the checkpoint; obvious bearer tokens, environment secrets, and API-key patterns must not be persisted merely because the model repeated them. Redaction counts and kinds may be recorded as safe metadata, but raw matched values must not enter events or telemetry.
+
 The compression prompt must instruct the model to preserve:
 
 - user requirements and project rules

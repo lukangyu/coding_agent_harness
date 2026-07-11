@@ -9,6 +9,7 @@ from typing import Any
 from coding_agent_harness.context.ledger import ContextBlock
 from coding_agent_harness.model.provider import ModelProvider, ModelRequest, ModelResponse
 from coding_agent_harness.prompts.registry import PromptTemplate
+from coding_agent_harness.tool_result.redaction import redact_secret_like
 
 
 @dataclass(frozen=True)
@@ -266,7 +267,7 @@ class ModelContextCompressor:
                 code="invalid_summary",
                 message="compression response must contain a non-empty summary",
             )
-        normalized = summary.strip()
+        normalized, _ = redact_secret_like(summary.strip())
         return CompressionResult(
             request_id=request_id,
             response_id=response.response_id,
