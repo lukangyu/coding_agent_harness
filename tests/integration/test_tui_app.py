@@ -160,7 +160,7 @@ class StreamingBlockingBackend(BlockingBackend):
 class ProgressStreamingBlockingBackend(BlockingBackend):
     def run(self, message, thread_id):
         self.started.set()
-        self.stream_observer(ModelStreamDelta("checking " + ("r" * 3000), 1, kind="reasoning"))
+        self.stream_observer(ModelStreamDelta("checking first", 1, kind="reasoning"))
         self.progress_observer(
             RuntimeProgressUpdate(
                 kind="tool_call",
@@ -169,6 +169,7 @@ class ProgressStreamingBlockingBackend(BlockingBackend):
                 truncated=False,
             )
         )
+        self.stream_observer(ModelStreamDelta("thinking after call", 2, kind="reasoning"))
         self.progress_observer(
             RuntimeProgressUpdate(
                 kind="tool_result",
@@ -177,6 +178,7 @@ class ProgressStreamingBlockingBackend(BlockingBackend):
                 truncated=True,
             )
         )
+        self.stream_observer(ModelStreamDelta("final answer", 3, kind="text"))
         self.release.wait(timeout=2)
         return FakeBackend.run(self, message, thread_id)
 
@@ -330,7 +332,7 @@ async def test_tui_renders_streaming_text_before_final_history_refresh():
         await pilot.pause()
         await pilot.pause()
         assert backend.run_calls == [("Stream this", "thread-1")]
-        assert app._stream_text == ""
+        assert app._live_timeline == []
 
 
 @pytest.mark.asyncio
@@ -351,10 +353,33 @@ async def test_tui_renders_bounded_reasoning_tool_call_and_tool_result_progress(
         assert "Tool result · read_file" in rendered
         assert "[preview truncated]" in rendered
         assert len(rendered) < 6000
+        assert rendered.index("checking first") < rendered.index("Tool call · read_file")
+        assert rendered.index("Tool call · read_file") < rendered.index("thinking after call")
+        assert rendered.index("thinking after call") < rendered.index("Tool result · read_file")
+        assert rendered.index("Tool result · read_file") < rendered.index("final answer")
 
         backend.release.set()
         await pilot.pause()
         await pilot.pause()
+
+
+@pytest.mark.asyncio
+async def test_tui_scrolls_long_history_to_latest_message_after_render():
+    backend = FakeBackend()
+    backend.current = replace(
+        backend.current,
+        history=tuple(
+            TuiHistoryEntry("assistant", "Agent", f"message {index}\n" + ("x" * 120))
+            for index in range(60)
+        ),
+    )
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        history = app.query_one("#history-log")
+        assert history.max_scroll_y > 0
+        assert history.scroll_y == history.max_scroll_y
 
 
 @pytest.mark.asyncio

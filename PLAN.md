@@ -656,6 +656,31 @@ evidence calls.
 **Dependencies:** C9, C16-C17, C19, C22. **Parallel:** completion semantics and
 scoped handlers may split after tests fix the contracts.
 
+### Current Task C24: Chronological TUI Timeline
+
+**Goal:** Render Thinking, ToolCall, Tool result, and answer output in actual
+arrival order, consistently abbreviate long Tool output, and keep the newest
+message visible automatically.
+
+**Files:** `tui/app.py`, `tui/backend.py`, TUI backend/application tests,
+`SPEC.md`, `PLAN.md`, `README.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Replace separate reasoning/text/progress buffers with
+one typed live timeline. Coalesce only adjacent stream deltas of the same kind.
+Project persisted `model_tool_call` and correlated Observation blocks as
+ordered ToolCall/Tool-result entries. Apply the same 800-character call and
+1,200-character result limits to both live and persisted history, preserving an
+explicit truncation marker. Call RichLog `scroll_end` after every render.
+
+**Failing test first:** prove interleaved reasoning/tool updates retain order,
+large persisted Tool observations are abbreviated, and a long conversation is
+scrolled to `max_scroll_y` after rendering.
+
+**Verification:** `pytest tests/unit/test_tui_backend.py tests/integration/test_tui_app.py -q && make test`.
+
+**Dependencies:** C15, C20, C22. **Parallel:** no; backend history kinds and
+application rendering must change under one ordering contract.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.

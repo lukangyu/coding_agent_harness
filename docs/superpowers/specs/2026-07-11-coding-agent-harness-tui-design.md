@@ -58,8 +58,13 @@ The first screen is the working conversation, not a dashboard or landing page:
 +--------------------------------------------------------------------------+
 ```
 
-The transcript owns the available height. User messages, Tool observations,
-Goal feedback, summaries, and Agent output appear in one chronological stream.
+The transcript owns the available height. User messages, Thinking deltas,
+ToolCalls, Tool results, Goal feedback, summaries, and Agent output appear in
+one chronological stream. Live entries retain arrival order across reasoning
+and Tool boundaries; only adjacent deltas of the same kind may coalesce. Tool
+calls use an 800-character preview and Tool results use a 1,200-character
+preview, both with an explicit truncation marker. Every redraw scrolls to the
+newest entry.
 There are no persistent Thread or details sidebars. A compact header shows the
 active Profile, status, provider/model, and workspace without exposing Thread
 identifiers or lifecycle controls.
@@ -128,9 +133,10 @@ returns presentation records rather than exposing Store internals:
 The production `WorkspaceTuiBackend` delegates to existing composition and
 domain services. Runtime results are converted into a small `TuiRunOutcome`.
 Context history is read from the selected Thread's persisted ContextLedger and
-maps only user, assistant/final, Tool observation, Goal feedback, plan, and
-summary blocks into display entries. Pinned system/profile/skill text is not
-shown in full by default.
+maps user, assistant/final, `model_tool_call`, correlated Tool observation,
+Goal feedback, plan, and summary blocks into display entries. ToolCall and Tool
+result blocks preserve ledger order and reuse the live preview limits. Pinned
+system/profile/skill text is not shown in full by default.
 
 ## Concurrency
 

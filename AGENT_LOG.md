@@ -470,3 +470,20 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   report.
 - Final deterministic verification after the real-run fixes: `make test`
   passed with 632 tests.
+- Added Current Task C24 after user review found that separate Thinking and
+  progress buffers reordered later reasoning ahead of ToolCalls, persisted
+  Tool observations bypassed live preview limits, and transcript redraws did
+  not explicitly preserve the newest viewport.
+- Replaced separate reasoning/text/progress buffers with one arrival-ordered
+  live timeline. Adjacent same-kind stream deltas coalesce, while Tool
+  boundaries create distinct entries, so sequences such as Thinking ->
+  ToolCall -> Thinking -> ToolResult -> answer render faithfully.
+- Projected persisted `model_tool_call` and Observation blocks as ordered
+  ToolCall/ToolResult history entries. Applied 800-character call previews and
+  1,200-character result previews with `[preview truncated]` markers to both
+  live and refreshed history.
+- Added explicit RichLog `scroll_end` after every transcript render and
+  deterministic tests for interleaved ordering, persisted result truncation,
+  and `scroll_y == max_scroll_y` on long histories.
+- Final verification after chronological TUI work: focused TUI tests passed
+  with 25 tests and `make test` passed with 634 tests.

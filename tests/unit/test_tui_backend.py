@@ -25,8 +25,14 @@ def test_backend_runs_and_projects_persisted_history(tmp_path):
 
     assert outcome.status == "finished"
     assert outcome.final_message == "inspection complete"
-    assert [item.kind for item in refreshed.history] == ["user", "tool", "assistant"]
+    assert [item.kind for item in refreshed.history] == [
+        "user",
+        "tool_call",
+        "tool_result",
+        "assistant",
+    ]
     assert refreshed.history[1].label == "list_files"
+    assert refreshed.history[2].label == "list_files"
     assert refreshed.runtime_status == "finished"
 
 
@@ -136,3 +142,23 @@ def test_backend_bounds_large_history_for_terminal_rendering(tmp_path):
 
     assert len(user_entry.content) < 20_100
     assert user_entry.content.endswith("[display truncated]")
+
+
+def test_backend_bounds_persisted_tool_results_with_preview_marker(tmp_path):
+    (tmp_path / "large.txt").write_text("x" * 5_000, encoding="utf-8")
+    script = _write_script(
+        tmp_path,
+        [
+            {"tool_name": "read_file", "args": {"path": "large.txt"}},
+            {"tool_name": "finish", "args": {"message": "done"}},
+        ],
+    )
+    backend = WorkspaceTuiBackend(tmp_path, model_script_path=script)
+    thread_id = backend.snapshot().active_thread_id
+
+    backend.run("read it", thread_id)
+    history = backend.snapshot(thread_id).history
+    result = next(item for item in history if item.kind == "tool_result")
+
+    assert len(result.content) < 1_250
+    assert result.content.endswith("[preview truncated]")

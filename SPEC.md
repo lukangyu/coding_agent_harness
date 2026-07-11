@@ -342,6 +342,16 @@ continues through the existing Observation and Artifact path. UI progress
 projection must not change the append-only ContextLedger or stable cache
 prefix.
 
+The TUI consumes reasoning, answer-text, ToolCall, and Tool-result updates into
+one arrival-ordered live timeline; it must not render reasoning in a separate
+region that reorders it ahead of later Tool activity. Adjacent deltas of the
+same kind may coalesce, but crossing a Tool boundary creates a new entry.
+Persisted `model_tool_call` and Observation blocks project as ordered ToolCall
+and Tool-result history entries after a refresh. Both live and persisted Tool
+results use the same 1,200-character preview limit and explicit
+`[preview truncated]` marker. Every timeline redraw or append scrolls the
+conversation view to its newest message.
+
 The factory fails closed for missing credentials or invalid model/protocol/URL
 configuration, and fails closed with `provider_adapter_not_configured` for real
 providers whose adapters are not implemented. When `[model.retry]` is

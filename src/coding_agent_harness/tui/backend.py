@@ -400,13 +400,34 @@ class WorkspaceTuiBackend:
                 entries.append(TuiHistoryEntry("assistant", "Agent", self._display_content(block.content)))
             elif block.block_type == "summary_checkpoint":
                 entries.append(TuiHistoryEntry("summary", "Context summary", self._display_content(block.content)))
+            elif block.block_type == "model_tool_call":
+                label = str(block.metadata.get("tool_name", "tool"))
+                entries.append(
+                    TuiHistoryEntry(
+                        "tool_call",
+                        label,
+                        self._display_content(
+                            block.content,
+                            limit=800,
+                            marker="[preview truncated]",
+                        ),
+                    )
+                )
             elif block.block_type == "observation":
                 label = str(block.metadata.get("tool_name", block.source))
                 entries.append(
                     TuiHistoryEntry(
-                        "tool",
+                        "tool_result",
                         label,
-                        self._display_content(block.content),
+                        self._display_content(
+                            block.content,
+                            limit=1_200,
+                            force_truncated=(
+                                block.metadata.get("observation_truncated") is True
+                                or block.metadata.get("truncated") is True
+                            ),
+                            marker="[preview truncated]",
+                        ),
                         ok=block.metadata.get("ok"),
                     )
                 )
@@ -451,10 +472,18 @@ class WorkspaceTuiBackend:
         return str(agent.get("profile", "coding"))
 
     @staticmethod
-    def _display_content(content: str, *, limit: int = 20_000) -> str:
-        if len(content) <= limit:
+    def _display_content(
+        content: str,
+        *,
+        limit: int = 20_000,
+        force_truncated: bool = False,
+        marker: str = "[display truncated]",
+    ) -> str:
+        if not force_truncated and len(content) <= limit:
             return content
-        return f"{content[:limit]}\n\n[display truncated]"
+        if content.endswith(marker) and len(content) <= limit + len(marker) + 2:
+            return content
+        return f"{content[:limit]}\n\n{marker}"
 
     @staticmethod
     def _outcome(result: RunResult) -> TuiRunOutcome:

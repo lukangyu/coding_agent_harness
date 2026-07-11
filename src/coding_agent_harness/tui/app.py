@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from rich.text import Text
@@ -21,6 +21,15 @@ from coding_agent_harness.tui.backend import TuiBackend, TuiRunOutcome, TuiSnaps
 class SlashCommand:
     name: str
     description: str
+
+
+@dataclass(frozen=True)
+class LiveTimelineEntry:
+    kind: str
+    content: str
+    label: str = ""
+    truncated: bool = False
+    ok: bool | None = None
 
 
 SLASH_COMMANDS = (
@@ -150,9 +159,7 @@ class HarnessTuiApp(App[None]):
         self._busy = False
         self._mode = "run"
         self._local_messages: list[str] = []
-        self._stream_text = ""
-        self._reasoning_text = ""
-        self._progress_entries: list[RuntimeProgressUpdate] = []
+        self._live_timeline: list[LiveTimelineEntry] = []
         self.backend.set_stream_observer(self._stream_delta_from_worker)
         self.backend.set_progress_observer(self._progress_from_worker)
 
@@ -231,10 +238,13 @@ class HarnessTuiApp(App[None]):
                 line.append(entry.content, style="bold")
             elif entry.kind == "assistant":
                 line.append(entry.content, style="#e2e7e5")
-            elif entry.kind == "tool":
+            elif entry.kind == "tool_call":
+                line.append(f"Tool call · {entry.label}\n", style="bold #7fa79e")
+                line.append(self._indent(entry.content), style="#899590")
+            elif entry.kind == "tool_result":
                 marker = "✓" if entry.ok is not False else "×"
                 marker_style = "#79a88d" if entry.ok is not False else "#c16d67"
-                line.append(f"{marker} {entry.label}\n", style=f"bold {marker_style}")
+                line.append(f"{marker} Tool result · {entry.label}\n", style=f"bold {marker_style}")
                 line.append(self._indent(entry.content), style="#899590")
             elif entry.kind == "goal":
                 line.append(f"◆ {entry.label}\n", style="bold #c7a55e")
@@ -246,24 +256,23 @@ class HarnessTuiApp(App[None]):
             history.write(line)
         for message in self._local_messages:
             history.write(Text(message, style="#9fbcb5"))
-        if self._reasoning_text:
-            thinking = Text()
-            thinking.append("Thinking\n", style="bold #9488b3")
-            thinking.append(self._indent(self._reasoning_text), style="dim #8f9694")
-            thinking.append("\n")
-            history.write(thinking)
-        for update in self._progress_entries:
-            progress = Text()
-            if update.kind == "tool_call":
-                progress.append(f"Tool call · {update.label}\n", style="bold #7fa79e")
+        for entry in self._live_timeline:
+            live = Text()
+            if entry.kind == "reasoning":
+                live.append("Thinking\n", style="bold #9488b3")
+                live.append(self._indent(entry.content), style="dim #8f9694")
+            elif entry.kind == "text":
+                live.append(entry.content, style="#e2e7e5")
+            elif entry.kind == "tool_call":
+                live.append(f"Tool call · {entry.label}\n", style="bold #7fa79e")
+                live.append(self._indent(entry.content), style="#899590")
             else:
-                style = "bold #79a88d" if update.ok is not False else "bold #c16d67"
-                progress.append(f"Tool result · {update.label}\n", style=style)
-            progress.append(self._indent(update.content), style="#899590")
-            progress.append("\n")
-            history.write(progress)
-        if self._stream_text:
-            history.write(Text(self._stream_text, style="#e2e7e5"))
+                style = "bold #79a88d" if entry.ok is not False else "bold #c16d67"
+                live.append(f"Tool result · {entry.label}\n", style=style)
+                live.append(self._indent(entry.content), style="#899590")
+            live.append("\n")
+            history.write(live)
+        history.scroll_end(animate=False)
 
     def _render_pending(self, snapshot: TuiSnapshot) -> None:
         pending = self.query_one("#pending-panel", Static)
@@ -428,9 +437,7 @@ class HarnessTuiApp(App[None]):
 
     def _start_operation(self, kind: str, payload: object) -> None:
         if kind in {"run", "goal", "answer", "approval"}:
-            self._stream_text = ""
-            self._reasoning_text = ""
-            self._progress_entries = []
+            self._live_timeline = []
         self._set_busy(True)
         self._perform_operation(kind, payload)
 
@@ -472,7 +479,7 @@ class HarnessTuiApp(App[None]):
         self.call_from_thread(self._operation_finished, kind, outcome)
 
     def _operation_finished(self, kind: str, outcome: TuiRunOutcome) -> None:
-        self._stream_text = ""
+        self._live_timeline = []
         self._set_busy(False)
         if kind == "compact":
             self._local_messages.append(f"Context compaction: {outcome.status}")
@@ -489,17 +496,23 @@ class HarnessTuiApp(App[None]):
         self.call_from_thread(self._append_stream_delta, delta)
 
     def _append_stream_delta(self, delta: ModelStreamDelta) -> None:
-        if delta.kind == "reasoning":
-            self._reasoning_text = self._bounded_append(
-                self._reasoning_text,
-                delta.text,
-                limit=2000,
+        limit = 2000 if delta.kind == "reasoning" else 8000
+        if self._live_timeline and self._live_timeline[-1].kind == delta.kind:
+            last = self._live_timeline[-1]
+            content = self._bounded_append(last.content, delta.text, limit=limit)
+            self._live_timeline[-1] = replace(
+                last,
+                content=content,
+                truncated=content.endswith("[preview truncated]"),
             )
         else:
-            self._stream_text = self._bounded_append(
-                self._stream_text,
-                delta.text,
-                limit=8000,
+            content = self._bounded_append("", delta.text, limit=limit)
+            self._live_timeline.append(
+                LiveTimelineEntry(
+                    kind=delta.kind,
+                    content=content,
+                    truncated=content.endswith("[preview truncated]"),
+                )
             )
         if self.snapshot_data is not None:
             self._render_history(self.snapshot_data)
@@ -514,8 +527,8 @@ class HarnessTuiApp(App[None]):
             limit=limit,
             already_truncated=update.truncated,
         )
-        self._progress_entries.append(
-            RuntimeProgressUpdate(
+        self._live_timeline.append(
+            LiveTimelineEntry(
                 kind=update.kind,
                 label=update.label,
                 content=content,

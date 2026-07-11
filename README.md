@@ -162,7 +162,7 @@ Agent 可调用的一切能力都表示为 `Tool`，一次调用表示为 `ToolC
 - 离线 `MockModelProvider`、官方 OpenAI Responses Provider，以及支持 Chat Completions/Responses 的 OpenAI-compatible 中转站 Provider；
 - Provider Factory、模型身份、Token/Latency/Cache 指标；
 - 可配置的瞬时错误重试 Decorator，默认关闭；
-- TUI 有界展示模型提供的 Thinking、ToolCall 参数预览和 Tool 结果预览，长内容明确省略；
+- TUI 按实际到达顺序展示模型提供的 Thinking、ToolCall 参数预览和 Tool 结果预览，长内容明确省略，并自动滚动到最新消息；
 - Decision Schema 校验、标准化和一次有界结构修复；
 - 无效决策和 Model Error 转为 Observation，进入正常反馈循环。
 
