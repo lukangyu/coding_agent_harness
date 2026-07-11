@@ -9,6 +9,9 @@ description = "A self-coded deterministic coding agent harness for AI4SE."
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+coding-agent-harness = "coding_agent_harness.cli:main"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8",

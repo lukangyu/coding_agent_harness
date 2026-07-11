@@ -35,8 +35,8 @@ Dependencies: current package and CLI.
 
 Parallel: no; files form one distribution contract.
 
-- [ ] Confirm asset tests fail first.
-- [ ] Implement console script, safe context, application image, and CI build job.
+- [x] Confirm asset tests fail first.
+- [x] Implement console script, safe context, application image, and CI build job.
 
 ## Task 2: Runnable Quick Start And Current Docs
 
@@ -73,7 +73,7 @@ Dependencies: Task 1.
 
 Parallel: no; commands must match final assets.
 
-- [ ] Confirm current Quick Start is incomplete.
+- [x] Confirm current Quick Start is incomplete.
 - [ ] Add verified source/container Quick Start and refresh stale docs.
 
 ## Task 3: Release Verification

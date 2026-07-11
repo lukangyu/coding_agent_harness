@@ -1,7 +1,10 @@
 FROM python:3.11-slim
 
 WORKDIR /app
-COPY . /app
-RUN pip install -e ".[dev]"
+COPY pyproject.toml README.md /app/
+COPY src /app/src
+RUN pip install --no-cache-dir .
 
-CMD ["make", "test"]
+WORKDIR /workspace
+ENTRYPOINT ["coding-agent-harness"]
+CMD ["--help"]
