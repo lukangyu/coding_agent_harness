@@ -12,6 +12,7 @@ from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.execution.sandbox import SandboxPolicy, SandboxViolation
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.memory.store import MemoryStore
+from coding_agent_harness.memory.service import MemoryService, MemoryServiceError
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.workspace.symbols import SymbolIndex
 
@@ -818,39 +819,101 @@ class ThreadHandlers:
 
 
 class MemoryHandlers:
-    def __init__(self, *, store: MemoryStore, default_scope_id: str) -> None:
-        self.store = store
-        self.default_scope_id = default_scope_id
+    def __init__(
+        self,
+        *,
+        store: MemoryStore | None = None,
+        default_scope_id: str = "default",
+        service: MemoryService | None = None,
+    ) -> None:
+        if service is None:
+            if store is None:
+                raise ValueError("memory handlers require a store or service")
+            service = MemoryService(
+                store=store,
+                session_id=default_scope_id,
+                thread_id=default_scope_id,
+            )
+        self.service = service
 
     def write_memory(self, args: dict[str, Any]) -> RawToolResult:
-        content = str(args.get("content", "")).strip()
-        if not content:
-            return RawToolResult(tool_name="write_memory", ok=False, stderr="memory content must be non-empty")
-        record = self.store.write(
-            scope_id=str(args.get("scope_id", self.default_scope_id)),
-            kind=str(args.get("kind", "scratchpad")),
-            content=content,
-        )
+        try:
+            self.service.validate_legacy_scope_override(args.get("scope_id"))
+            record = self.service.write(
+                kind=args.get("kind", "scratchpad"),
+                content=args.get("content", ""),
+                tags=args.get("tags", []),
+            )
+        except MemoryServiceError as exc:
+            return self._error("write_memory", exc)
         return RawToolResult(
             tool_name="write_memory",
             ok=True,
-            stdout=f"wrote memory: {record.kind}",
-            metadata={"scope_id": record.scope_id, "kind": record.kind},
+            stdout=f"wrote memory: {record.scope}",
+            metadata={
+                "memory_id": record.memory_id,
+                "kind": record.scope,
+                "content_hash": record.content_hash,
+                "tags": list(record.tags),
+                "scope_identity": self._scope_identity(),
+            },
         )
 
     def search_memory(self, args: dict[str, Any]) -> RawToolResult:
-        query = str(args.get("query", "")).strip()
-        if not query:
-            return RawToolResult(tool_name="search_memory", ok=False, stderr="memory query must be non-empty")
-        records = self.store.search(scope_id=str(args.get("scope_id", self.default_scope_id)), query=query)
+        try:
+            self.service.validate_legacy_scope_override(args.get("scope_id"))
+            result = self.service.search(
+                query=args.get("query", ""),
+                kind=args.get("kind"),
+                tags=args.get("tags", []),
+                max_results=args.get("max_results", MemoryService.DEFAULT_MAX_RESULTS),
+            )
+        except MemoryServiceError as exc:
+            return self._error("search_memory", exc)
+        records = result.records
         return RawToolResult(
             tool_name="search_memory",
             ok=True,
             stdout="\n".join(record.content for record in records) or "no memory matches",
             metadata={
-                "matches": [
-                    {"scope_id": record.scope_id, "kind": record.kind, "content": record.content}
-                    for record in records
-                ]
+                "memory_ids": [record.memory_id for record in records],
+                "memory_kinds": [record.scope for record in records],
+                "result_count": len(records),
+                "total_matches": result.total_matches,
+                "truncated": result.truncated,
+                "scope_identity": self._scope_identity(),
             },
         )
+
+    def get_memory(self, args: dict[str, Any]) -> RawToolResult:
+        try:
+            record = self.service.get(str(args.get("memory_id", "")))
+        except MemoryServiceError as exc:
+            return self._error("get_memory", exc)
+        return RawToolResult(
+            tool_name="get_memory",
+            ok=True,
+            stdout=record.content,
+            metadata={
+                "memory_ids": [record.memory_id],
+                "memory_kinds": [record.scope],
+                "result_count": 1,
+                "truncated": False,
+                "tags": list(record.tags),
+                "scope_identity": self._scope_identity(),
+            },
+        )
+
+    def _error(self, tool_name: str, error: MemoryServiceError) -> RawToolResult:
+        return RawToolResult(
+            tool_name=tool_name,
+            ok=False,
+            stderr=error.code,
+            metadata={"error_code": error.code},
+        )
+
+    def _scope_identity(self) -> dict[str, str]:
+        return {
+            "session_id": self.service.session_id,
+            "thread_id": self.service.thread_id,
+        }

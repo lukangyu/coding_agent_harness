@@ -4,6 +4,7 @@ from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.core.contracts import ApprovedToolCall
 from coding_agent_harness.execution.handlers import ArtifactHandlers, ControlHandlers, MemoryHandlers, RawToolResult, ThreadHandlers, WorkspaceHandlers
 from coding_agent_harness.memory.store import MemoryStore
+from coding_agent_harness.memory.service import MemoryService
 
 
 class ExecutionDispatcher:
@@ -13,6 +14,7 @@ class ExecutionDispatcher:
         thread_handlers: ThreadHandlers | None = None,
         memory_handlers: MemoryHandlers | None = None,
         memory_store: MemoryStore | None = None,
+        memory_service: MemoryService | None = None,
         default_memory_scope_id: str = "default",
         artifact_store: FileArtifactStore | None = None,
     ) -> None:
@@ -21,8 +23,13 @@ class ExecutionDispatcher:
         self.memory_handlers = memory_handlers
         self.control_handlers = ControlHandlers()
         self.artifact_handlers = ArtifactHandlers(artifact_store) if artifact_store is not None else None
-        if self.memory_handlers is None and memory_store is not None:
-            self.memory_handlers = MemoryHandlers(store=memory_store, default_scope_id=default_memory_scope_id)
+        if self.memory_handlers is None and memory_service is not None:
+            self.memory_handlers = MemoryHandlers(service=memory_service)
+        elif self.memory_handlers is None and memory_store is not None:
+            self.memory_handlers = MemoryHandlers(
+                store=memory_store,
+                default_scope_id=default_memory_scope_id,
+            )
 
     def execute(self, approved: ApprovedToolCall) -> RawToolResult:
         handler_ref = approved.tool.handler_ref
@@ -65,6 +72,8 @@ class ExecutionDispatcher:
             return self._memory_handlers().write_memory(args)
         if handler_ref == "memory.search":
             return self._memory_handlers().search_memory(args)
+        if handler_ref == "memory.get":
+            return self._memory_handlers().get_memory(args)
         if handler_ref == "artifact.read":
             return self._artifact_handlers().read_artifact(args)
         if handler_ref == "artifact.list":

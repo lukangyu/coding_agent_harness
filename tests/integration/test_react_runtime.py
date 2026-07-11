@@ -12,6 +12,8 @@ from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.memory.service import MemoryService
+from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.prompts.registry import PromptTemplate
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.runtime.state import RuntimeStateStore
@@ -1558,6 +1560,7 @@ def test_runtime_executes_memory_tools_through_unified_chain(tmp_path):
         model_script=[
             {"decision": {"tool_name": "write_memory", "args": {"kind": "scratchpad", "content": "Use pytest for tests"}}},
             {"decision": {"tool_name": "search_memory", "args": {"query": "pytest"}}},
+            {"decision": {"tool_name": "get_memory", "args": {"memory_id": "memory-memory-0001"}}},
             {"decision": {"tool_name": "finish", "args": {"message": "remembered"}}},
         ],
     )
@@ -1567,9 +1570,84 @@ def test_runtime_executes_memory_tools_through_unified_chain(tmp_path):
     assert result.status == "finished"
     assert any(obs.tool_name == "write_memory" and "wrote memory" in obs.content for obs in result.observations)
     assert any(obs.tool_name == "search_memory" and "Use pytest for tests" in obs.content for obs in result.observations)
+    search = next(obs for obs in result.observations if obs.tool_name == "search_memory")
+    assert search.metadata["memory_ids"] == ["memory-memory-0001"]
+    assert search.metadata["result_count"] == 1
+    assert search.metadata["truncated"] is False
+    fetched = next(obs for obs in result.observations if obs.tool_name == "get_memory")
+    assert fetched.content == "Use pytest for tests"
+    memory_blocks = [
+        block
+        for block in runtime.ledger.list()
+        if block.source == "tool_result"
+        and block.metadata.get("memory_ids") == ["memory-memory-0001"]
+    ]
+    assert len(memory_blocks) == 2
+    assert [block.content for block in memory_blocks] == [
+        "Use pytest for tests",
+        "Use pytest for tests",
+    ]
     memory_log = tmp_path / ".coding-agent" / "memory.jsonl"
     assert memory_log.exists()
     assert "Use pytest for tests" in memory_log.read_text(encoding="utf-8")
+
+
+def test_worker_runtimes_isolate_scratchpad_and_share_session_summary(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {"decision": {"tool_name": "run_worker_thread", "args": {
+                "worker_thread_id": "runtime-thread-0002", "task": "record memory"
+            }}},
+            {"decision": {"tool_name": "write_memory", "args": {
+                "kind": "scratchpad", "content": "private worker one note"
+            }}},
+            {"decision": {"tool_name": "write_memory", "args": {
+                "kind": "session_summary", "content": "shared architecture decision"
+            }}},
+            {"decision": {"tool_name": "finish", "args": {"message": "recorded"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "first delegation done"}}},
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {"decision": {"tool_name": "run_worker_thread", "args": {
+                "worker_thread_id": "runtime-thread-0003", "task": "retrieve memory"
+            }}},
+            {"decision": {"tool_name": "search_memory", "args": {"query": "shared architecture"}}},
+            {"decision": {"tool_name": "search_memory", "args": {"query": "private worker one"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "retrieved"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "second delegation done"}}},
+        ],
+    )
+
+    first = runtime.run_user_message("first delegation")
+    second = runtime.run_user_message("second delegation")
+
+    assert first.status == second.status == "finished"
+    worker_two_ledger = ContextLedger(
+        "runtime-thread-0003",
+        tmp_path / ".coding-agent" / "context" / "runtime-thread-0003.jsonl",
+    )
+    contents = [block.content for block in worker_two_ledger.list()]
+    assert "shared architecture decision" in contents
+    assert "no memory matches" in contents
+    store = MemoryStore(tmp_path / ".coding-agent" / "memory.jsonl")
+    first_worker = MemoryService(
+        store=store,
+        session_id=runtime.session_id,
+        thread_id="runtime-thread-0002",
+    )
+    second_worker = MemoryService(
+        store=store,
+        session_id=runtime.session_id,
+        thread_id="runtime-thread-0003",
+    )
+    assert [record.content for record in first_worker.search(query="private").records] == [
+        "private worker one note"
+    ]
+    assert second_worker.search(query="private").records == ()
+    assert [record.content for record in second_worker.search(query="shared").records] == [
+        "shared architecture decision"
+    ]
 
 
 def test_runtime_executes_workspace_summary_tool(tmp_path):

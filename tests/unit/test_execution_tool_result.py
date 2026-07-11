@@ -1162,6 +1162,7 @@ def test_dispatcher_executes_memory_tools(tmp_path):
     dispatcher = ExecutionDispatcher(
         WorkspaceHandlers(tmp_path),
         memory_store=MemoryStore(tmp_path / "memory.jsonl"),
+        default_memory_scope_id="thread-1",
     )
 
     write_result = dispatcher.execute(
@@ -1201,3 +1202,60 @@ def test_dispatcher_executes_memory_tools(tmp_path):
     assert "wrote memory" in write_result.stdout
     assert search_result.ok is True
     assert "Use pytest for tests" in search_result.stdout
+    assert write_result.metadata["memory_id"]
+    assert search_result.metadata["memory_ids"] == [write_result.metadata["memory_id"]]
+    assert search_result.metadata["result_count"] == 1
+    assert search_result.metadata["truncated"] is False
+
+    get_result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=ToolCall(
+                tool_call_id="tc-get-memory",
+                tool_name="get_memory",
+                args={"memory_id": write_result.metadata["memory_id"]},
+            ),
+            tool=registry.get("get_memory"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-get-memory",
+                tool_call_id="tc-get-memory",
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+    assert get_result.ok is True
+    assert get_result.stdout == "Use pytest for tests"
+
+
+def test_memory_handler_rejects_foreign_scope_override_without_writing(tmp_path):
+    registry = ToolRegistry()
+    for tool in built_in_tools():
+        registry.register(tool)
+    path = tmp_path / "memory.jsonl"
+    dispatcher = ExecutionDispatcher(
+        WorkspaceHandlers(tmp_path),
+        memory_store=MemoryStore(path),
+        default_memory_scope_id="thread-1",
+    )
+    call = ToolCall(
+        tool_call_id="tc-foreign-memory",
+        tool_name="write_memory",
+        args={"scope_id": "thread-2", "content": "foreign"},
+    )
+
+    result = dispatcher.execute(
+        ApprovedToolCall(
+            tool_call=call,
+            tool=registry.get("write_memory"),
+            policy_decision=PolicyDecision(
+                decision_id="pd-foreign-memory",
+                tool_call_id=call.tool_call_id,
+                decision="approved",
+                reason="test",
+            ),
+        )
+    )
+
+    assert result.ok is False
+    assert result.metadata["error_code"] == "memory_scope_denied"
+    assert not path.exists() or path.read_text(encoding="utf-8") == ""

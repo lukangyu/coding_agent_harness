@@ -79,7 +79,7 @@ def built_in_skill_manifests() -> list[SkillManifest]:
         SkillManifest(
             "scratchpad_memory",
             "Write and search bounded session scratchpad memory",
-            ("write_memory", "search_memory"),
+            ("write_memory", "search_memory", "get_memory"),
             prompt_ref="builtin:skills/scratchpad_memory@1",
         ),
         SkillManifest(

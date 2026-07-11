@@ -171,8 +171,58 @@ def built_in_tools() -> list[Tool]:
             },
         ),
         _tool("finish", ToolKind.CONTROL, "Finish the run", "control.finish", can_end_run=True),
-        _tool("write_memory", ToolKind.MEMORY, "Write memory", "memory.write", can_change_memory=True),
-        _tool("search_memory", ToolKind.MEMORY, "Search memory", "memory.search"),
+        _tool(
+            "write_memory",
+            ToolKind.MEMORY,
+            "Write scoped memory",
+            "memory.write",
+            can_change_memory=True,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["scratchpad", "thread_summary", "session_summary"],
+                    },
+                    "content": {"type": "string"},
+                    "tags": {"type": "array"},
+                },
+                "required": ["content"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "search_memory",
+            ToolKind.MEMORY,
+            "Search scoped memory",
+            "memory.search",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["scratchpad", "thread_summary", "session_summary"],
+                    },
+                    "tags": {"type": "array"},
+                    "max_results": {"type": "integer"},
+                },
+                "required": ["query"],
+                "additionalProperties": True,
+            },
+        ),
+        _tool(
+            "get_memory",
+            ToolKind.MEMORY,
+            "Read one scoped memory record",
+            "memory.get",
+            input_schema={
+                "type": "object",
+                "properties": {"memory_id": {"type": "string"}},
+                "required": ["memory_id"],
+                "additionalProperties": True,
+            },
+        ),
         _tool(
             "read_artifact",
             ToolKind.ARTIFACT,

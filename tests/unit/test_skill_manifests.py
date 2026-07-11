@@ -51,6 +51,7 @@ def test_built_in_profiles_project_visible_tools_from_skills():
 
     research_tools = profiles["research"].visible_tool_names(skill_registry)
     assert "search_memory" in research_tools
+    assert "get_memory" in research_tools
     assert "apply_patch" not in research_tools
 
 

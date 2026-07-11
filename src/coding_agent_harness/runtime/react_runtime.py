@@ -35,6 +35,7 @@ from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelReque
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
 from coding_agent_harness.memory.store import MemoryStore
+from coding_agent_harness.memory.service import MemoryService
 from coding_agent_harness.prompts.registry import PromptRegistry, PromptTemplate
 from coding_agent_harness.skills.manifest import SkillRegistry, built_in_skill_manifests
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
@@ -509,8 +510,13 @@ class ReActRuntime:
                 worker_executor=worker_executor,
                 max_worker_turns=self.max_turns,
             ),
-            memory_store=MemoryStore(self.workspace_root / ".coding-agent" / "memory.jsonl"),
-            default_memory_scope_id=self.thread_id,
+            memory_service=MemoryService(
+                store=MemoryStore(
+                    self.workspace_root / ".coding-agent" / "memory.jsonl"
+                ),
+                session_id=self.session_id,
+                thread_id=self.thread_id,
+            ),
             artifact_store=self.artifact_store,
         )
         self.processor = ToolResultProcessor(artifact_store=self.artifact_store)
