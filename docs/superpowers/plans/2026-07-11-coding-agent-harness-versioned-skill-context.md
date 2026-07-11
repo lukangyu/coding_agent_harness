@@ -48,9 +48,9 @@
 
 ## Task 5: Documentation And Verification
 
-- [ ] Mark design implemented.
-- [ ] Update SPEC/PLAN/README/AGENT_LOG with Skill content, cache, migration, Worker, and limit behavior.
-- [ ] Run focused prompt/Skill/config/context/runtime/Worker/replay tests.
-- [ ] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel content smoke test.
-- [ ] Commit as `docs: record versioned skill context`.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented.
+- [x] Update SPEC/PLAN/README/AGENT_LOG with Skill content, cache, migration, Worker, and limit behavior.
+- [x] Run focused prompt/Skill/config/context/runtime/Worker/replay tests.
+- [x] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel content smoke test.
+- [x] Commit as `docs: record versioned skill context`.
+- [x] Audit a clean worktree.

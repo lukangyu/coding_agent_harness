@@ -1430,6 +1430,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add MemoryService for Thread isolation, Session summary sharing, latest-summary updates, and bounded retrieval.
 - [x] Expose structured write/search/get through the unified Tool chain and on-demand ContextLedger projection.
 - [x] Verify Worker scope behavior and cross-process/cross-Thread CLI summary persistence without adding CLI-specific memory branches.
+- [x] Resolve exact versioned Skill prompt references and aggregate profile Skills into an immutable `SkillContext`.
+- [x] Package seven built-in Skill prompts and fail closed during CLI assembly for missing, malformed, or wrong-kind references.
+- [x] Inject one append-only pinned Skill block into primary/Worker runtimes with safe per-Skill hash diagnostics.
+- [x] Upgrade old two-block Threads append-only, project all pinned blocks first, and preserve pinned instructions over context budget/compression.
 
 Current verification command:
 

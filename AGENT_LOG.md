@@ -262,6 +262,20 @@
   - `cf31291` enforce scoped summary memory
   - `759276c` expose scoped memory tools
   - `de44465` persist scoped memory across cli runs
+- Added and accepted the versioned Skill context design and plan, retaining one Tool abstraction and one ReActRuntime.
+- Added exact `<template-id>@<version>` prompt reference resolution and immutable deterministic SkillContext aggregation in existing Prompt/Skill registries.
+- Packaged seven built-in Skill prompts and added safe CLI bootstrap failures for missing, malformed, and wrong-kind Skill references.
+- Injected one aggregate pinned Skill block into primary and Worker ContextLedgers with developer-role projection and content-free hash diagnostics.
+- Added append-only migration for old two-block Thread prefixes and fail-closed detection for changed existing Skill bundles.
+- Changed ContextWindow projection to order every pinned block before ordinary history and retain all pinned instructions even when they exceed the ordinary-history token budget.
+- Verified Worker Skill context remains subordinate to the parent visible-Tool ceiling and cannot restore nested Worker management.
+- Final verification after versioned Skill context: `make test` passed with 432 tests.
+- Versioned Skill context commits:
+  - `7a92a3f` resolve versioned skill context
+  - `9269454` package built-in skill context
+  - `21f6b1c` inject pinned skill context
+  - `680caba` inject worker skill context
+  - `7649b3e` preserve pinned context over budget
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

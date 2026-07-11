@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, persisted Session/Thread lifecycle, per-Thread append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, bounded WorkerThread ReAct execution and result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, persisted Session/Thread lifecycle, per-Thread append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven Tool menus and pinned Skill context, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, bounded WorkerThread ReAct execution and result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -18,7 +18,7 @@ make test
 
 The tests use `MockModelProvider` or fake provider transports and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, automatic context compression and failure fallback, provider-neutral model contracts, OpenAI adapter normalization, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
 
-Built-in agent profiles declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so profiles change the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
+Built-in agent profiles declare default Skill ids. `SkillRegistry` resolves those declarations into existing Tool names and one immutable versioned SkillContext. The context guides capability use; actual calls still require a visible Tool schema and pass through `ToolRegistry`, governance, Hooks, execution, events, and replay.
 
 ## CLI
 
@@ -100,7 +100,7 @@ Built-in profiles use the same ReAct runtime:
 - `review`: workspace, control, and artifact tools
 - `research`: workspace, control, artifact, and scratchpad-memory tools
 
-The Coding profile can delegate through `spawn_worker_thread` followed by `run_worker_thread`. A worker executes synchronously with its own profile, append-only context, events, state, and turn budget, then returns a bounded observation to the parent. Worker tools cannot exceed the parent's configured visible-tool ceiling and cannot recursively manage other workers. `get_worker_messages` and `merge_worker_result` read both inbound tasks and outbound worker results.
+The Coding profile can delegate through `spawn_worker_thread` followed by `run_worker_thread`. A worker executes synchronously with its own profile, versioned Skill context, append-only history, events, state, and turn budget, then returns a bounded observation to the parent. Worker tools cannot exceed the parent's configured visible-tool ceiling and cannot recursively manage other workers. `get_worker_messages` and `merge_worker_result` read both inbound tasks and outbound worker results.
 
 The Research profile exposes scoped memory Tools:
 
@@ -110,7 +110,7 @@ The Research profile exposes scoped memory Tools:
 
 Scratchpad and Thread summaries are isolated to the active Thread. Session summaries are shared only among Threads in the same Session. Search/get results enter model context as bounded Tool observations on demand; the harness does not prepend all memory to every request. Memory records are append-only latest snapshots in `.coding-agent/memory.jsonl` with stable ids, hashes, timestamps, tags, and scope identity.
 
-System and profile prompts are exact versioned package artifacts. Runtime appends them once as pinned `system` and `developer` context before user messages. Compression never summarizes or replaces this prefix. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
+System, profile, and seven built-in Skill prompts are exact versioned package artifacts. Runtime aggregates the active Profile's Skill prompts into one pinned `developer` block beside pinned system/profile context. Compression never summarizes or replaces pinned blocks, and Projection retains all pinned instructions even if they exceed the configured ordinary-history budget. Existing Threads append the Skill block without rewriting history; a later incompatible bundle fails closed. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
 
 Profile identity is stored on `ThreadRecord` and remains fixed for that Thread. Use `thread create --profile ID` to start another trajectory with a different profile; changing workspace `agent.profile` affects only subsequently created default Threads.
 
@@ -195,6 +195,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scoped scratchpad and latest Thread/Session summaries are implemented; semantic ranking, embeddings, Vector/RAG, cross-Session long-term memory, and automatic background summarization are deferred.
 - Web UI and remote MCP are deferred.
+- Dynamic Skill/plugin loading, workspace-authored Skill trust, and Skill hot reload are deferred; built-in Skill prompt references are exact and package-owned.
 - The MVP runtime is sequential and supports one tool call per turn.
 - Worker execution is synchronous. Concurrent/background workers, nested workers, cancellation propagation, and direct CLI continuation of worker approval or user-input pauses are deferred.
 - Workspace Hook config supports only bounded declarative built-in effects. Dynamic Python/shell Hooks, signed plugins, trust sandboxes, Hook subprocess timeouts, and hot reload are deferred.

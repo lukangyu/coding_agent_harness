@@ -79,7 +79,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
-Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile/Skill prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
 
 ### session/ and thread/
 
@@ -115,9 +115,9 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
-Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model/profile identity, context messages, tool schemas, cache prefix hash, estimated tokens, template hashes, and projection diagnostics. System and profile templates are pinned as the first append-only blocks and project to `system` and `developer` roles; ordinary harness context remains `context`. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata. Runtime emits a replay-safe `ModelRequestPrepared` event with identity, cache, template-hash, and count fields; it must not include message content, per-message metadata, or full tool schemas.
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model/profile identity, context messages, tool schemas, cache prefix hash, estimated tokens, template hashes, and projection diagnostics. Exact system, profile, and aggregate Skill context are pinned and project to `system`, `developer`, and `developer` roles; ordinary harness context remains `context`. Every pinned block is retained even when its total exceeds `context.max_tokens`; the budget truncates ordinary history rather than silently dropping governing instructions. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata. Runtime emits a replay-safe `ModelRequestPrepared` event with identity, cache, template-hash, and count fields; it must not include message content, per-message metadata, or full tool schemas.
 
-When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, deterministically redacts secret-like summary output through the shared `tool_result/` redactor, appends the result as a `summary_checkpoint`, and re-projects the window. Pinned system/profile blocks are never summary sources and remain byte-identical before every checkpoint. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
+When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, deterministically redacts secret-like summary output through the shared `tool_result/` redactor, appends the result as a `summary_checkpoint`, and re-projects the window. Pinned system/profile/Skill blocks are never summary sources and remain byte-identical before every checkpoint. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
 
 When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
 
@@ -138,19 +138,22 @@ Defines `AgentProfile` and built-in profiles:
 
 Profiles configure context, prompts, decision contracts, tool visibility preferences, and policy presets. Profiles do not create separate runtimes. `AgentProfileRegistry` resolves the configured built-in profile and fails closed for unknown ids.
 
-Profiles declare default skill ids. Skill ids are resolved through `skills/` into existing tool names; the resolved tools still flow through `ToolRegistry`, governance, execution, events, and replay. `tools.visible="all"` means the profile menu, while an explicit list can only narrow that menu. Coding exposes edit/execution/worker tools; Plan and Review do not; Research adds scratchpad memory but not edit/execution.
+Profiles declare default skill ids. Skill ids are resolved through `skills/` into existing tool names and one versioned `SkillContext`; the resolved tools still flow through `ToolRegistry`, governance, execution, events, and replay. `tools.visible="all"` means the profile menu, while an explicit list can only narrow that menu. Coding exposes edit/execution/worker tools; Plan and Review do not; Research adds scratchpad memory but not edit/execution.
 
 ### skills/
 
 Defines declarative `SkillManifest` values and a deterministic `SkillRegistry`.
 
-Skill manifests group existing tools for profile-driven tool menu projection. They are not a second callable capability model:
+Skill manifests group existing tools and reference exact versioned operating instructions. They are not a second callable capability model:
 
 ```text
 AgentProfile -> skill ids -> SkillRegistry -> tool names -> ToolRegistry/governance
+                                     -> SkillContext -> ContextLedger
 ```
 
-MVP built-in skills include workspace navigation, code editing, command execution, conversation control, scratchpad memory, worker threads, and artifact access.
+`PromptRegistry.resolve_ref` resolves `<template-id>@<version>` exactly. `SkillRegistry.build_context` preserves Profile declaration order, requires `kind=skill`, and aggregates selected instructions into one immutable bundle with per-Skill and aggregate SHA-256 hashes. Built-in Skills include workspace navigation, code editing, command execution, conversation control, scratchpad memory, worker threads, and artifact access. Every built-in manifest has a package-owned version-1 Skill prompt; a deliberately Tool-only external manifest may omit one.
+
+Primary and Worker Threads receive profile-appropriate Skill context through the same ReActRuntime. Skill instructions cannot expand visible Tools: Worker visibility remains the Worker Profile menu intersected with the parent ceiling, with Thread-management Tools removed.
 
 Dynamic plugin loading, remote MCP skill discovery, and skill sandboxing are deferred.
 
@@ -160,13 +163,14 @@ Stores versioned context templates, including:
 
 - system prompts
 - profile prompts
+- skill prompts
 - decision contracts
 - compression prompts
 - subagent prompts
 - goal prompts
 
 Prompt templates are package-owned artifacts with version and hash metadata, included in the Python distribution rather than resolved from the current working directory.
-`PromptRegistry` supports built-in loading, external-directory loading, multiple versions per template id, exact version lookup, latest-version lookup, deterministic listing, and duplicate `(template_id, version)` rejection.
+`PromptRegistry` supports built-in loading, external-directory loading, multiple versions per template id, exact version/reference lookup, latest-version lookup, deterministic listing, and duplicate `(template_id, version)` rejection.
 
 ### context/
 
@@ -177,12 +181,13 @@ Required behavior:
 - append `ContextBlock`
 - project deterministic `ContextWindow`
 - include visible tool schemas only through `ContextWindow.tool_schemas`
+- project all pinned system/profile/Skill blocks before ordinary history
 - append `summary_checkpoint` blocks instead of rewriting history
 - deterministically select stable old prefixes through `CompressionPolicy`
 - generate validated summaries through provider-neutral `ModelContextCompressor`
 - emit cache diagnostics
 
-Projection uses the latest visible summary checkpoint as the first compact prefix and omits covered earlier visible blocks from the model window while preserving them in the append-only ledger. Automatic compression reuses that checkpoint until additional old blocks become eligible, preserving a stable cache prefix across later turns.
+Projection places every pinned block first in ledger sequence order, then uses the latest visible summary checkpoint as the compact history prefix and omits covered earlier ordinary blocks while preserving them in the append-only ledger. Existing two-block Threads append the new trailing pinned Skill block without rewriting prior records; projection moves it into the model prefix. A changed existing Skill bundle fails with `thread_context_incompatible`. Automatic compression reuses its checkpoint until additional old blocks become eligible, preserving a stable cache prefix across later turns.
 
 Runtime uses this projection as the source of model request messages and tool schemas.
 
@@ -700,6 +705,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-cli-context-compression-wiring-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-agent-profile-runtime-wiring-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-versioned-skill-context-design.md`
 
 Detailed module records live under:
 
