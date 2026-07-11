@@ -14,6 +14,7 @@ class SessionRecord:
     workspace_root: str
     status: str = "active"
     active_thread_id: str | None = None
+    title: str = "Conversation"
     created_at: str = ""
     updated_at: str = ""
 
@@ -32,11 +33,15 @@ class SessionStore:
         if self.path is not None and self.path.exists():
             self._load()
 
-    def create_session(self, workspace_root: str) -> SessionRecord:
+    def create_session(self, workspace_root: str, *, title: str = "Conversation") -> SessionRecord:
+        for existing in self.list_sessions():
+            if existing.workspace_root == workspace_root and existing.status == "active":
+                self._replace(existing, status="inactive")
         now = _now()
         session = SessionRecord(
             session_id=self.ids.new_id("session"),
             workspace_root=workspace_root,
+            title=title.strip() or "Conversation",
             created_at=now,
             updated_at=now,
         )
@@ -50,10 +55,31 @@ class SessionStore:
     def list_sessions(self) -> list[SessionRecord]:
         return [self._sessions[session_id] for session_id in sorted(self._sessions)]
 
+    def get_active_session(self, workspace_root: str) -> SessionRecord | None:
+        active = [
+            session
+            for session in self.list_sessions()
+            if session.workspace_root == workspace_root and session.status == "active"
+        ]
+        if len(active) > 1:
+            raise SessionStoreError(code="workspace_session_ambiguous")
+        return active[0] if active else None
+
+    def activate_session(self, session_id: str) -> SessionRecord:
+        target = self.get_session(session_id)
+        for session in self.list_sessions():
+            if session.workspace_root == target.workspace_root and session.session_id != session_id:
+                if session.status == "active":
+                    self._replace(session, status="inactive")
+        return self._replace(target, status="active")
+
     def set_active_thread(self, session_id: str, thread_id: str | None) -> SessionRecord:
         session = self.get_session(session_id)
-        updated = replace(session, active_thread_id=thread_id, updated_at=_now())
-        self._sessions[session_id] = updated
+        return self._replace(session, active_thread_id=thread_id)
+
+    def _replace(self, session: SessionRecord, **changes: object) -> SessionRecord:
+        updated = replace(session, updated_at=_now(), **changes)
+        self._sessions[session.session_id] = updated
         self._persist(updated)
         return updated
 

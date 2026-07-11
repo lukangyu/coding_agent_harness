@@ -402,37 +402,84 @@ def test_dispatcher_executes_workspace_service_tools(tmp_path):
     assert "not a git repository" in execute("git_diff_summary", {})
 
 
-def test_dispatcher_executes_workspace_summary_tool(tmp_path):
+def test_list_files_omits_generated_noise_and_keeps_repository_evidence(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    (workspace / "README.md").write_text("hello\n", encoding="utf-8")
-    (workspace / "src").mkdir()
-    (workspace / "src" / "main.py").write_text("print('hello')\n", encoding="utf-8")
-    registry = ToolRegistry()
-    for tool in built_in_tools():
-        registry.register(tool)
-    dispatcher = ExecutionDispatcher(WorkspaceHandlers(workspace))
-    tool_call = ToolCall(tool_call_id="tc-workspace-summary", tool_name="workspace_summary", args={"max_files": 5})
+    useful = ["README.md", "pom.xml", "src/main/java/App.java"]
+    noise = [
+        "__MACOSX/._README.md",
+        ".coding-agent/events.jsonl",
+        ".idea/workspace.xml",
+        ".m2/repository/cache.jar",
+        "target/classes/App.class",
+        "build/output.bin",
+        "node_modules/pkg/index.js",
+        "stress-test/results/run-1/report/README.md",
+        "logs/application.log",
+        "nohup.out",
+    ]
+    for relative in useful + noise:
+        path = workspace / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("content\n", encoding="utf-8")
 
-    result = dispatcher.execute(
-        ApprovedToolCall(
-            tool_call=tool_call,
-            tool=registry.get("workspace_summary"),
-            policy_decision=PolicyDecision(
-                decision_id="pd-workspace-summary",
-                tool_call_id=tool_call.tool_call_id,
-                decision="approved",
-                reason="test",
-            ),
-        )
+    result = WorkspaceHandlers(workspace).list_files({"max_files": 50})
+
+    assert result.ok is True
+    assert result.stdout.splitlines() == useful
+    assert result.metadata == {
+        "file_count": 3,
+        "listed_count": 3,
+        "truncated": False,
+        "root": ".",
+    }
+
+
+def test_list_files_preserves_relative_scope(tmp_path):
+    workspace = tmp_path / "workspace"
+    (workspace / "module-a" / "src").mkdir(parents=True)
+    (workspace / "module-a" / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+    (workspace / "module-a" / "src" / "App.java").write_text("class App {}\n", encoding="utf-8")
+    (workspace / "module-b").mkdir()
+    (workspace / "module-b" / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+
+    result = WorkspaceHandlers(workspace).list_files({"path": "module-a", "max_files": 10})
+
+    assert result.stdout.splitlines() == ["module-a/pom.xml", "module-a/src/App.java"]
+    assert result.metadata["root"] == "module-a"
+
+
+def test_read_file_supports_one_based_inclusive_line_ranges(tmp_path):
+    path = tmp_path / "large.txt"
+    path.write_text("\n".join(f"line-{index}" for index in range(1, 11)) + "\n", encoding="utf-8")
+
+    result = WorkspaceHandlers(tmp_path).read_file(
+        {"path": "large.txt", "start": 3, "end": 5}
     )
 
     assert result.ok is True
-    assert "files: 2" in result.stdout
-    assert "README.md" in result.stdout
-    assert "src/main.py" in result.stdout
-    assert result.metadata["file_count"] == 2
-    assert result.metadata["sample_paths"] == ["README.md", "src/main.py"]
+    assert result.stdout == "line-3\nline-4\nline-5\n"
+    assert result.metadata == {
+        "path": "large.txt",
+        "start": 3,
+        "end": 5,
+        "total_lines": 10,
+    }
+
+
+def test_rg_search_limits_matches_to_requested_relative_path(tmp_path):
+    (tmp_path / "module-a").mkdir()
+    (tmp_path / "module-b").mkdir()
+    (tmp_path / "module-a" / "a.txt").write_text("needle a\n", encoding="utf-8")
+    (tmp_path / "module-b" / "b.txt").write_text("needle b\n", encoding="utf-8")
+
+    result = WorkspaceHandlers(tmp_path).rg_search(
+        {"query": "needle", "path": "module-a"}
+    )
+
+    assert result.ok is True
+    assert "module-a/a.txt" in result.stdout
+    assert "module-b/b.txt" not in result.stdout
 
 
 def test_dispatcher_executes_list_symbols_tool(tmp_path):

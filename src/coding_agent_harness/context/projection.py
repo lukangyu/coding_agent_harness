@@ -35,21 +35,40 @@ class ContextWindowProjection:
                 if block.sequence > covered_through
                 and block.block_id != summary_checkpoint.block_id
             ]
-            visible_blocks = [*pinned_blocks, summary_checkpoint, *recent_blocks]
+            ordinary_candidates = [summary_checkpoint, *recent_blocks]
         else:
-            visible_blocks = [*pinned_blocks, *ordinary_blocks]
-        selected: list[ContextBlock] = []
-        total_tokens = 0
-        for block in visible_blocks:
-            block_tokens = self._estimate_tokens(block.content)
-            if (
-                block.metadata.get("pinned") is not True
-                and selected
-                and total_tokens + block_tokens > self.max_tokens
-            ):
-                break
-            selected.append(block)
-            total_tokens += block_tokens
+            ordinary_candidates = ordinary_blocks
+
+        total_tokens = sum(self._estimate_tokens(block.content) for block in pinned_blocks)
+        selected_ordinary: list[ContextBlock] = []
+        if total_tokens < self.max_tokens:
+            required_ids = {
+                block.block_id
+                for block in (
+                    summary_checkpoint,
+                    self._latest_run_anchor(ordinary_candidates),
+                    ordinary_candidates[-1] if ordinary_candidates else None,
+                )
+                if block is not None
+            }
+            selected_ordinary = [
+                block for block in ordinary_candidates if block.block_id in required_ids
+            ]
+            total_tokens += sum(
+                self._estimate_tokens(block.content) for block in selected_ordinary
+            )
+            for block in reversed(ordinary_candidates):
+                if block.block_id in required_ids:
+                    continue
+                block_tokens = self._estimate_tokens(block.content)
+                if total_tokens + block_tokens <= self.max_tokens:
+                    selected_ordinary.append(block)
+                    total_tokens += block_tokens
+            selected_ordinary = self._order_ordinary_blocks(
+                selected_ordinary,
+                summary_checkpoint,
+            )
+        selected = [*pinned_blocks, *selected_ordinary]
 
         prefix_payload = {
             "blocks": [
@@ -63,7 +82,10 @@ class ContextWindowProjection:
             ],
             "tool_schemas": tool_schemas,
         }
-        diagnostics = {"selected_blocks": len(selected)}
+        diagnostics = {
+            "selected_blocks": len(selected),
+            "omitted_blocks": len(ordinary_candidates) - len(selected_ordinary),
+        }
         if summary_checkpoint is not None and summary_checkpoint in selected:
             diagnostics["summary_checkpoint_id"] = summary_checkpoint.block_id
             diagnostics["covered_through_sequence"] = int(summary_checkpoint.metadata.get("covers_through_sequence", 0))
@@ -83,3 +105,27 @@ class ContextWindowProjection:
         if not checkpoints:
             return None
         return max(checkpoints, key=lambda block: block.sequence)
+
+    def _latest_run_anchor(self, blocks: list[ContextBlock]) -> ContextBlock | None:
+        anchors = [
+            block
+            for block in blocks
+            if block.block_type in {"message", "goal_spec", "user_input"}
+        ]
+        return max(anchors, key=lambda block: block.sequence) if anchors else None
+
+    def _order_ordinary_blocks(
+        self,
+        blocks: list[ContextBlock],
+        summary_checkpoint: ContextBlock | None,
+    ) -> list[ContextBlock]:
+        summary = (
+            [summary_checkpoint]
+            if summary_checkpoint is not None and summary_checkpoint in blocks
+            else []
+        )
+        recent = sorted(
+            (block for block in blocks if block is not summary_checkpoint),
+            key=lambda block: block.sequence,
+        )
+        return [*summary, *recent]

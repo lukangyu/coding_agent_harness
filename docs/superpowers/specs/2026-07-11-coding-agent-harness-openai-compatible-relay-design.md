@@ -22,6 +22,7 @@ timeout_seconds = 60
 - `protocol` is exactly `chat_completions` or `responses`.
 - `model` is opaque and sent unchanged, allowing relay-specific model aliases.
 - `timeout_seconds` is an integer in the bounded provider timeout range.
+- `stream` is a strict boolean, defaults to `false`, and enables SSE when true.
 - the API key is never a TOML setting. It is written through:
 
 ```bash
@@ -46,6 +47,19 @@ canonical decision shape. Text content is parsed as the normal decision JSON or
 is converted to `finish`, matching the existing Responses behavior. Chat usage
 fields (`prompt_tokens`, `completion_tokens`, `total_tokens`) are normalized to
 the provider-neutral usage schema.
+
+## Streaming
+
+Both protocols support opt-in SSE. Responses events accumulate
+`response.output_text.delta` and function-call argument deltas; Chat events
+accumulate `choices[0].delta.content` and indexed `tool_calls` fragments. Text
+deltas may be observed by Runtime/TUI, but function calls remain private to the
+adapter until the stream completes and argument JSON validates. The adapter
+then returns the same canonical `ModelResponse` used by non-streaming code.
+
+Delta content is transient and is not written to EventStore, telemetry, or
+ContextLedger. Final response metadata contains bounded stream diagnostics.
+Retries are permitted only before any text delta reaches the observer.
 
 ## Security And Failure Handling
 

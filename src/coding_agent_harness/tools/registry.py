@@ -41,12 +41,29 @@ def built_in_tools() -> list[Tool]:
             risk_level="read",
             input_schema={
                 "type": "object",
-                "properties": {"path": {"type": "string"}},
+                "properties": {
+                    "path": {"type": "string"},
+                    "start": {"type": "integer"},
+                    "end": {"type": "integer"},
+                },
                 "required": ["path"],
                 "additionalProperties": True,
             },
         ),
-        _tool("list_files", ToolKind.WORKSPACE, "List workspace files", "workspace.list_files"),
+        _tool(
+            "list_files",
+            ToolKind.WORKSPACE,
+            "List relevant workspace files within an optional relative path",
+            "workspace.list_files",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "max_files": {"type": "integer"},
+                },
+                "additionalProperties": True,
+            },
+        ),
         _tool(
             "write_file",
             ToolKind.EDIT,
@@ -67,7 +84,11 @@ def built_in_tools() -> list[Tool]:
             "workspace.rg_search",
             input_schema={
                 "type": "object",
-                "properties": {"query": {"type": "string"}},
+                "properties": {
+                    "query": {"type": "string"},
+                    "path": {"type": "string"},
+                    "max_results": {"type": "integer"},
+                },
                 "required": ["query"],
                 "additionalProperties": True,
             },
@@ -87,17 +108,6 @@ def built_in_tools() -> list[Tool]:
         _tool("git_status", ToolKind.WORKSPACE, "Inspect git status", "workspace.git_status"),
         _tool("git_diff_summary", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
         _tool("git_diff", ToolKind.WORKSPACE, "Inspect git diff summary", "workspace.git_diff_summary"),
-        _tool(
-            "workspace_summary",
-            ToolKind.WORKSPACE,
-            "Summarize workspace files and git state",
-            "workspace.summary",
-            input_schema={
-                "type": "object",
-                "properties": {"path": {"type": "string"}, "max_files": {"type": "integer"}},
-                "additionalProperties": True,
-            },
-        ),
         _tool(
             "list_symbols",
             ToolKind.WORKSPACE,

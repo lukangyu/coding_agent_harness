@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -60,8 +60,31 @@ class ModelResponse:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class ModelStreamDelta:
+    text: str
+    sequence: int
+    kind: str = "text"
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"text", "reasoning"}:
+            raise ValueError("unsupported model stream delta kind")
+
+
 class ModelProvider(Protocol):
     def complete(self, request: dict[str, Any]) -> ModelResponse:
+        ...
+
+
+@runtime_checkable
+class StreamingModelProvider(Protocol):
+    stream: bool
+
+    def complete_stream(
+        self,
+        request: dict[str, Any],
+        on_delta: Callable[[ModelStreamDelta], None],
+    ) -> ModelResponse:
         ...
 
 

@@ -6,11 +6,11 @@ Accepted for implementation on 2026-07-11 after review against `SPEC.md`, the
 single-Runtime rule, the unified Tool boundary, and the append-only Thread
 model.
 
-Revised after the first implementation review: the original three-column
-dashboard was functionally complete but did not match the requested Codex CLI
-interaction model. The accepted presentation is now conversation-first and
-single-column. This revision changes only the Textual adapter, not the Backend
-contract or Harness mechanisms.
+Revised after the second implementation review: the initial conversation-first
+revision still exposed Thread lifecycle operations to the user. The accepted
+presentation is a command-first conversation surface. Threads are internal
+Runtime work trajectories: users may inspect workers but cannot create,
+select, or archive Threads from the TUI.
 
 ## Problem
 
@@ -41,8 +41,8 @@ The first screen is the working conversation, not a dashboard or landing page:
 
 ```text
 +--------------------------------------------------------------------------+
-| CODING AGENT       Main · coding · finished        openai / gpt-5.2      |
-| /workspace/project                                      [Threads] [New] |
+| CODING AGENT       coding · finished               openai / gpt-5.2      |
+| /workspace/project                                                     |
 +--------------------------------------------------------------------------+
 | › Inspect this repository                                             |
 |                                                                        |
@@ -53,22 +53,24 @@ The first screen is the working conversation, not a dashboard or landing page:
 |                                                                        |
 | ! Approval required: run_command                         [Allow] [Deny] |
 +--------------------------------------------------------------------------+
-| Run  Write a message...                                            [↑] |
-| ^Enter send   ^T threads   ^N new   / for commands                     |
+| Write a message...                                                [↑] |
+| Enter send   Shift+Enter newline   / for commands                      |
 +--------------------------------------------------------------------------+
 ```
 
 The transcript owns the available height. User messages, Tool observations,
 Goal feedback, summaries, and Agent output appear in one chronological stream.
 There are no persistent Thread or details sidebars. A compact header shows the
-active Thread, Profile, status, provider/model, and workspace.
+active Profile, status, provider/model, and workspace without exposing Thread
+identifiers or lifecycle controls.
 
-`Ctrl+T`, the Threads header command, or `/threads` opens a modal picker. Thread
-rows show title, Profile, kind, and status. Primary Threads can be selected or
-archived; Worker rows open as read-only transcript inspection. New Threads use
-a second small modal and require a title plus one built-in Profile.
+Thread lifecycle is Runtime-owned. `/agents` displays current WorkerThreads and
+their states as read-only information. A user conversation maps to a Session:
+`/new` creates and activates a new Session, while `/resume` activates an
+existing Session. Each Session manages its own primary and Worker Threads; the
+UI does not expose Thread ids, profile pickers, selection, or archive actions.
 
-The composer has two explicit modes:
+The composer has two explicit modes selected through `/mode`:
 
 - Run: one user message
 - Goal: message, objective, and one-or-more success criteria
@@ -80,15 +82,27 @@ Runtime call is in flight.
 
 The composer recognizes local slash commands before Runtime submission:
 
-- `/threads`
-- `/new`
-- `/archive`
-- `/mode run`
-- `/mode goal`
 - `/help`
+- `/agents`
+- `/skills`
+- `/resume` opens a conversation picker and resumes the selected conversation
+- `/compact` manually requests context compression through the active Runtime
+- `/new`
+- `/mode [run|goal]`
 
-Slash commands are TUI navigation commands, not Agent Tools and not model
-context.
+`/compact` reuses the Runtime's compression policy, model compressor, events,
+and append-only SummaryCheckpoint mechanism. It reports `compacted`,
+`not_needed`, `disabled`, or `failed` deterministically and never performs a
+TUI-local summary.
+
+`/resume` exposes user Sessions, not Threads: rows contain only a conversation
+title and resumable status. Selecting one activates that Session, after which
+its active primary Thread is resolved internally. Worker trajectories never
+appear in this picker and remain visible only through `/agents`.
+
+Slash commands are TUI commands, not Agent Tools and not model context. Typing
+`/` opens a prefix-filtered command palette beneath the composer. `Enter`
+submits a message or complete command; `Shift+Enter` inserts a newline.
 
 The package exposes `little_code` as the ergonomic interactive entry point.
 With no arguments it launches the TUI in the current directory. The existing
@@ -100,11 +114,11 @@ automation-compatible form.
 `TuiBackend` is a typed protocol consumed by the Textual application. It
 returns presentation records rather than exposing Store internals:
 
-- `snapshot()` returns workspace, provider/model, active Thread, Thread list,
-  selected Thread history, and Runtime state
-- `select_thread(thread_id)`
-- `create_thread(title, profile_id)`
-- `archive_thread(thread_id)`
+- `snapshot()` returns workspace, provider/model, active trajectory, workers,
+  active history, and Runtime state
+- `start_new_conversation()` creates and activates a Session
+- `resume_conversation(session_id)` activates an existing workspace Session
+- `compact_context(thread_id)` invokes Runtime manual compression
 - `run(message, thread_id)`
 - `run_goal(message, objective, criteria, thread_id)`
 - `submit_approval(approval_id, decision)`
@@ -143,12 +157,13 @@ to import and run the Harness without constructing a Textual App.
 1. Installed CLI exposes `tui --workspace` and starts without a model call.
 2. Initial render shows a compact session header, one chronological transcript,
    an inline pending-control area, and a bottom composer with no sidebars.
-3. Thread create/select/archive uses persistent lifecycle services.
+3. `/new` and `/resume` create or activate persistent Sessions; no Thread
+   lifecycle operation is exposed to the user.
 4. Normal and Goal submission call the same Runtime assembly as CLI.
 5. Runtime execution does not block the Textual message loop.
 6. Approval and answer resume existing persisted requests.
 7. History and terminal status survive app restart.
 8. Mock backend pilot tests cover interaction without network access.
 9. The complete deterministic Harness suite still passes.
-10. Thread navigation is available through a modal and slash command without
-    reducing transcript width.
+10. Session resume is available through a modal without reducing transcript
+    width; Worker inspection remains read-only through `/agents`.

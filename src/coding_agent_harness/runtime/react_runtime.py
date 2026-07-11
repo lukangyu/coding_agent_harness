@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -37,7 +38,13 @@ from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.mock_provider import MockModelProvider
-from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
+from coding_agent_harness.model.provider import (
+    ModelError,
+    ModelProvider,
+    ModelRequest,
+    ModelStreamDelta,
+    StreamingModelProvider,
+)
 from coding_agent_harness.model.retry import normalize_retry_summary
 from coding_agent_harness.memory.store import MemoryStore
 from coding_agent_harness.memory.service import MemoryService
@@ -46,6 +53,7 @@ from coding_agent_harness.skills.manifest import SkillContext, SkillRegistry, bu
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
+from coding_agent_harness.tool_result.redaction import redact_secret_like
 from coding_agent_harness.runtime.state import RuntimeStateStore
 from coding_agent_harness.runtime.worker import WorkerRuntimeCoordinator
 
@@ -58,6 +66,19 @@ class RunResult:
     question_id: str | None = None
     observations: list[Observation] = field(default_factory=list)
     events: list[EventEnvelope] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class RuntimeProgressUpdate:
+    kind: str
+    label: str
+    content: str
+    truncated: bool = False
+    ok: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"tool_call", "tool_result"}:
+            raise ValueError("unsupported runtime progress kind")
 
 
 @dataclass(frozen=True)
@@ -443,10 +464,10 @@ class ReActRuntime:
         model: ModelProvider,
         registry: ToolRegistry,
         visible_tool_names: set[str],
-        max_turns: int = 10,
+        max_turns: int = 50,
         model_provider_id: str = "runtime",
         model_id: str = "runtime-default",
-        context_max_tokens: int = 4000,
+        context_max_tokens: int = 200_000,
         compression_policy: CompressionPolicy | None = None,
         context_compressor: ModelContextCompressor | None = None,
         agent_profile: AgentProfile | None = None,
@@ -462,9 +483,13 @@ class ReActRuntime:
         state_store: RuntimeStateStore | None = None,
         worker_execution_enabled: bool = True,
         hook_chain: HookChain | None = None,
+        stream_observer: Callable[[ModelStreamDelta], None] | None = None,
+        progress_observer: Callable[[RuntimeProgressUpdate], None] | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.model = model
+        self.stream_observer = stream_observer
+        self.progress_observer = progress_observer
         self.model_provider_id = model_provider_id
         self.model_id = model_id
         self.context_max_tokens = context_max_tokens
@@ -499,6 +524,7 @@ class ReActRuntime:
         self.session_id = session_id
         self.current_run_id: str | None = None
         self.current_turn_id: str | None = None
+        self._goal_mode_active = False
         self.parser = DecisionParser()
         self.goal_governor = GoalGovernor()
         self.hook_chain = hook_chain or HookChain()
@@ -689,10 +715,10 @@ class ReActRuntime:
         workspace_root: str | Path,
         model_script: list[dict[str, Any]],
         visible_tool_names: set[str] | None = None,
-        max_turns: int = 10,
+        max_turns: int = 50,
         model_provider_id: str = "runtime",
         model_id: str = "runtime-default",
-        context_max_tokens: int = 4000,
+        context_max_tokens: int = 200_000,
         compression_policy: CompressionPolicy | None = None,
         context_compressor: ModelContextCompressor | None = None,
         agent_profile: AgentProfile | None = None,
@@ -701,6 +727,7 @@ class ReActRuntime:
         skill_context: SkillContext | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
+        progress_observer: Callable[[RuntimeProgressUpdate], None] | None = None,
     ) -> "ReActRuntime":
         registry = cls.default_registry()
         model = MockModelProvider(model_script)
@@ -721,6 +748,7 @@ class ReActRuntime:
             skill_context=skill_context,
             approval_store=approval_store,
             user_input_store=user_input_store,
+            progress_observer=progress_observer,
         )
 
     def run_user_message(self, content: str) -> RunResult:
@@ -964,6 +992,16 @@ class ReActRuntime:
 
         return self._run_loop(goal_spec=goal_spec, observations=observations, final_message=final_message)
 
+    def compact_context(self) -> str:
+        """Manually compact eligible context through the normal compression mechanism."""
+        if self.context_compressor is None:
+            return "disabled"
+        policy = self.compression_policy or CompressionPolicy(
+            max_tokens=self.context_max_tokens,
+            min_blocks=1,
+        )
+        return self._compress_context_if_needed(-1, force=True, policy=policy)
+
     def _run_loop(
         self,
         *,
@@ -972,6 +1010,7 @@ class ReActRuntime:
         final_message: str | None = None,
     ) -> RunResult:
         status = "failed"
+        self._goal_mode_active = goal_spec is not None
         for turn_index in range(1, self.max_turns + 1):
             self.current_turn_id = f"{self.current_run_id}-turn-{turn_index:04d}"
             self._compress_context_if_needed(turn_index)
@@ -980,7 +1019,17 @@ class ReActRuntime:
             model_request = self._build_model_request(request_id)
             self._event("ModelRequestPrepared", self._model_request_event_payload(model_request))
             try:
-                response = self.model.complete(model_request.to_dict())
+                if (
+                    self.stream_observer is not None
+                    and isinstance(self.model, StreamingModelProvider)
+                    and self.model.stream
+                ):
+                    response = self.model.complete_stream(
+                        model_request.to_dict(),
+                        self.stream_observer,
+                    )
+                else:
+                    response = self.model.complete(model_request.to_dict())
             except ModelError as exc:
                 provider_retry = normalize_retry_summary(exc.retry_summary)
                 if provider_retry is not None and provider_retry["retry_count"] > 0:
@@ -1027,19 +1076,64 @@ class ReActRuntime:
                     )
                 )
             provider_retry = normalize_retry_summary(response.metadata.get("provider_retry"))
+            stream_summary = self._stream_summary(response.metadata)
             if provider_retry is not None and provider_retry["retry_count"] > 0:
                 self._model_retry_event(
                     "ModelRetryCompleted",
                     request_id=request_id,
                     summary=provider_retry,
                 )
-            self._event("ModelResponseReceived", {"response_id": response.response_id, "request_id": request_id})
+            self._event(
+                "ModelResponseReceived",
+                {
+                    "response_id": response.response_id,
+                    "request_id": request_id,
+                    **stream_summary,
+                },
+            )
             self._model_span(
                 request_id,
                 response.usage,
                 response.cache,
                 provider_retry=provider_retry,
+                stream_summary=stream_summary,
             )
+            natural_final = response.content.get("final_message")
+            if isinstance(natural_final, str):
+                if goal_spec is None:
+                    final_message = natural_final
+                    self.ledger.append(
+                        source="agent",
+                        block_type="final_message",
+                        content=final_message,
+                    )
+                    self._event("RunFinished", {"message": final_message})
+                    status = "finished"
+                    break
+                observation = Observation(
+                    tool_name="decision",
+                    content=(
+                        "Goal mode requires the finish Tool to request evidence "
+                        "evaluation; continue working or call finish."
+                    ),
+                    ok=False,
+                    metadata={"classification": "goal_finish_required"},
+                )
+                observations.append(observation)
+                self.ledger.append(
+                    source="decision",
+                    block_type="observation",
+                    content=observation.content,
+                    metadata=observation.metadata,
+                )
+                self._event(
+                    "InvalidDecisionReceived",
+                    {
+                        "response_id": response.response_id,
+                        "reason": "goal_finish_required",
+                    },
+                )
+                continue
             try:
                 parse_result = self.parser.parse_result(response.content)
             except InvalidDecision as exc:
@@ -1054,6 +1148,25 @@ class ReActRuntime:
                 self._event("InvalidDecisionReceived", {"response_id": response.response_id, "reason": str(exc)})
                 continue
             tool_call = parse_result.tool_call
+            if parse_result.repaired:
+                self._event(
+                    "DecisionRepaired",
+                    {
+                        "response_id": response.response_id,
+                        "repair_reason": parse_result.repair_reason,
+                    },
+                )
+            if tool_call.tool_name == "finish" and goal_spec is None:
+                message = tool_call.args.get("message")
+                final_message = message if isinstance(message, str) else ""
+                self.ledger.append(
+                    source="agent",
+                    block_type="final_message",
+                    content=final_message,
+                )
+                self._event("RunFinished", {"message": final_message})
+                status = "finished"
+                break
             self._tool_call_counter += 1
             decision_payload = response.content.get("decision", response.content)
             tool_call_id = tool_call.tool_call_id
@@ -1068,16 +1181,18 @@ class ReActRuntime:
                 turn_id=self.current_turn_id,
                 source_response_id=response.response_id,
             )
-            if parse_result.repaired:
-                self._event(
-                    "DecisionRepaired",
-                    {
-                        "response_id": response.response_id,
-                        "repair_reason": parse_result.repair_reason,
-                    },
-                )
             self._event("ToolCallProposed", {"tool_name": tool_call.tool_name})
+            self._emit_tool_call_progress(tool_call)
+            repeated_observation = self._repeated_tool_call_observation(tool_call)
+            if repeated_observation is not None:
+                observations.append(repeated_observation)
+                self._append_tool_exchange(tool_call, repeated_observation)
+                self._emit_tool_result_progress(repeated_observation)
+                continue
             tool_result = self.tool_execution.run(tool_call)
+            if tool_result.observation is not None:
+                self._append_tool_exchange(tool_call, tool_result.observation)
+                self._emit_tool_result_progress(tool_result.observation)
 
             if tool_result.status == "input_required":
                 question_id = tool_result.user_input.question_id if tool_result.user_input is not None else None
@@ -1207,7 +1322,6 @@ class ReActRuntime:
 
             if tool_result.observation is not None:
                 observations.append(tool_result.observation)
-                self._append_tool_observation(tool_result.observation)
         else:
             status = "budget_exceeded"
             self._event(
@@ -1244,6 +1358,7 @@ class ReActRuntime:
         self._run_counter += 1
         self.current_run_id = f"runtime-run-{self._run_counter:04d}"
         self.current_turn_id = None
+        self._tool_call_signature_counts: dict[str, int] = {}
         return self.current_run_id
 
     def _emit_run_started(
@@ -1275,13 +1390,46 @@ class ReActRuntime:
     def _thread_events(self) -> list[EventEnvelope]:
         return list(self.events.replay(thread_id=self.thread_id))
 
-    def _append_tool_observation(self, observation: Observation) -> None:
+    def _append_tool_exchange(
+        self,
+        tool_call: ToolCall,
+        observation: Observation,
+    ) -> None:
+        arguments = json.dumps(
+            tool_call.args,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        redacted_arguments, _ = redact_secret_like(arguments)
+        self.ledger.append(
+            source="model",
+            block_type="model_tool_call",
+            content=redacted_arguments,
+            metadata={
+                "tool_name": tool_call.tool_name,
+                "tool_call_id": tool_call.tool_call_id,
+            },
+        )
+        self._append_tool_observation(
+            observation,
+            tool_call_id=tool_call.tool_call_id,
+        )
+
+    def _append_tool_observation(
+        self,
+        observation: Observation,
+        *,
+        tool_call_id: str | None = None,
+    ) -> None:
         metadata = {
             **observation.metadata,
             "tool_name": observation.tool_name,
             "ok": observation.ok,
             "observation_truncated": observation.truncated,
         }
+        if tool_call_id is not None:
+            metadata["tool_call_id"] = tool_call_id
         metadata.setdefault("truncated", observation.truncated)
         if observation.artifact_refs:
             metadata["artifact_refs"] = [
@@ -1294,6 +1442,92 @@ class ReActRuntime:
             ]
         self.ledger.append(source="tool_result", block_type="observation", content=observation.content, metadata=metadata)
 
+    def _repeated_tool_call_observation(
+        self,
+        tool_call: ToolCall,
+    ) -> Observation | None:
+        signature_payload = json.dumps(
+            {"tool_name": tool_call.tool_name, "args": tool_call.args},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        signature_hash = hashlib.sha256(signature_payload.encode("utf-8")).hexdigest()
+        previous_count = self._tool_call_signature_counts.get(signature_hash, 0)
+        self._tool_call_signature_counts[signature_hash] = previous_count + 1
+        if previous_count == 0:
+            return None
+        repeat_count = previous_count + 1
+        observation = Observation(
+            tool_name=tool_call.tool_name,
+            content=(
+                f"Repeated tool call blocked: {tool_call.tool_name} already ran "
+                "with identical arguments in this Run. Choose different arguments, "
+                "narrow the path or query, or use another targeted Tool such as "
+                "read_file or rg_search."
+            ),
+            ok=False,
+            metadata={
+                "classification": "repeated_tool_call",
+                "repeat_count": repeat_count,
+                "signature_hash": signature_hash,
+            },
+        )
+        self._event(
+            "RepeatedToolCallBlocked",
+            {
+                "tool_name": tool_call.tool_name,
+                "repeat_count": repeat_count,
+                "signature_hash": signature_hash,
+            },
+        )
+        return observation
+
+    def _emit_tool_call_progress(self, tool_call: ToolCall) -> None:
+        if self.progress_observer is None:
+            return
+        content = json.dumps(tool_call.args, ensure_ascii=False, sort_keys=True)
+        preview, truncated = self._progress_preview(content, limit=800)
+        self.progress_observer(
+            RuntimeProgressUpdate(
+                kind="tool_call",
+                label=tool_call.tool_name,
+                content=preview,
+                truncated=truncated,
+            )
+        )
+
+    def _emit_tool_result_progress(self, observation: Observation) -> None:
+        if self.progress_observer is None:
+            return
+        preview, truncated = self._progress_preview(
+            observation.content,
+            limit=1200,
+            already_truncated=observation.truncated,
+        )
+        self.progress_observer(
+            RuntimeProgressUpdate(
+                kind="tool_result",
+                label=observation.tool_name,
+                content=preview,
+                truncated=truncated,
+                ok=observation.ok,
+            )
+        )
+
+    @staticmethod
+    def _progress_preview(
+        content: str,
+        *,
+        limit: int,
+        already_truncated: bool = False,
+    ) -> tuple[str, bool]:
+        redacted, _ = redact_secret_like(content)
+        truncated = already_truncated or len(redacted) > limit
+        if not truncated:
+            return redacted, False
+        return f"{redacted[:limit]}\n[preview truncated]", True
+
     def _model_span(
         self,
         request_id: str,
@@ -1301,6 +1535,7 @@ class ReActRuntime:
         cache: dict[str, Any] | str,
         *,
         provider_retry: dict[str, Any] | None = None,
+        stream_summary: dict[str, Any] | None = None,
     ) -> None:
         metadata = {
             "request_id": request_id,
@@ -1311,6 +1546,8 @@ class ReActRuntime:
         }
         if provider_retry is not None:
             metadata["provider_retry"] = provider_retry
+        if stream_summary:
+            metadata.update(stream_summary)
         self.telemetry.append(
             TelemetrySpan(
                 trace_id=f"trace-{request_id}",
@@ -1323,6 +1560,25 @@ class ReActRuntime:
             )
         )
 
+    @staticmethod
+    def _stream_summary(metadata: dict[str, Any]) -> dict[str, Any]:
+        if metadata.get("stream") is not True:
+            return {}
+        chunk_count = metadata.get("stream_chunk_count")
+        protocol = metadata.get("stream_protocol")
+        if (
+            not isinstance(chunk_count, int)
+            or isinstance(chunk_count, bool)
+            or not 0 <= chunk_count <= 1_000_000
+            or protocol not in {"responses", "chat_completions"}
+        ):
+            return {}
+        return {
+            "stream": True,
+            "stream_protocol": protocol,
+            "stream_chunk_count": chunk_count,
+        }
+
     def _model_retry_event(
         self,
         event_type: str,
@@ -1332,14 +1588,21 @@ class ReActRuntime:
     ) -> None:
         self._event(event_type, {"request_id": request_id, **summary})
 
-    def _compress_context_if_needed(self, turn_index: int) -> None:
-        if self.compression_policy is None or self.context_compressor is None:
-            return
-        decision = self.compression_policy.evaluate(self.ledger.list())
+    def _compress_context_if_needed(
+        self,
+        turn_index: int,
+        *,
+        force: bool = False,
+        policy: CompressionPolicy | None = None,
+    ) -> str:
+        active_policy = policy or self.compression_policy
+        if active_policy is None or self.context_compressor is None:
+            return "disabled"
+        decision = active_policy.evaluate(self.ledger.list(), force=force)
         if not decision.should_compress or decision.covers_through_sequence is None:
-            return
-        if decision.covers_through_sequence == self._failed_compression_coverage:
-            return
+            return "not_needed"
+        if not force and decision.covers_through_sequence == self._failed_compression_coverage:
+            return "not_needed"
 
         self._compression_request_counter += 1
         request_id = f"context-compression-{self._compression_request_counter:04d}"
@@ -1389,7 +1652,7 @@ class ReActRuntime:
                     ),
                 },
             )
-            return
+            return "failed"
 
         checkpoint = self.ledger.append_summary_checkpoint(
             content=result.summary,
@@ -1431,6 +1694,7 @@ class ReActRuntime:
                 ),
             },
         )
+        return "compacted"
 
     def _compression_span(
         self,
@@ -1498,6 +1762,13 @@ class ReActRuntime:
             return "system"
         if block.block_type in {"profile_context", "skill_context"}:
             return "developer"
+        if block.block_type == "model_tool_call":
+            return "assistant_tool_call"
+        if (
+            block.block_type == "observation"
+            and block.metadata.get("tool_call_id") is not None
+        ):
+            return "tool_observation"
         return "context"
 
     def _context_block_message_metadata(self, block: ContextBlock) -> dict[str, Any]:
@@ -1522,6 +1793,7 @@ class ReActRuntime:
             "blocked_threshold",
             "schema_version",
             "tool_name",
+            "tool_call_id",
             "question_id",
             "covers_through_sequence",
             "covered_block_ids",
@@ -1546,7 +1818,12 @@ class ReActRuntime:
         return metadata
 
     def _visible_tool_schemas(self) -> list[dict[str, Any]]:
-        visible_tools = [tool for tool in self.registry.list_all() if tool.name in self.visible_tool_names]
+        visible_tools = [
+            tool
+            for tool in self.registry.list_all()
+            if tool.name in self.visible_tool_names
+            and (tool.name != "finish" or self._goal_mode_active)
+        ]
         return [tool.to_schema_view() for tool in sorted(visible_tools, key=lambda tool: tool.name)]
 
     def _finish_result(self, result: RunResult) -> RunResult:
@@ -1585,7 +1862,11 @@ class ReActRuntime:
         for block in blocks:
             if block.sequence <= goal_start:
                 continue
-            if block.block_type == "observation" and block.source == "tool_result":
+            if (
+                block.block_type == "observation"
+                and block.source == "tool_result"
+                and block.metadata.get("tool_name") != "finish"
+            ):
                 observations.append(
                     Observation(
                         tool_name=str(block.metadata.get("tool_name", "unknown")),

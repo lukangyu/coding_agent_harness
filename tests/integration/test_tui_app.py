@@ -2,13 +2,17 @@ from dataclasses import replace
 from threading import Event
 
 import pytest
+from textual.widgets import Label
 
-from coding_agent_harness.tui.app import HarnessTuiApp
+from coding_agent_harness.tui.app import SLASH_COMMANDS, HarnessTuiApp
+from coding_agent_harness.model.provider import ModelStreamDelta
+from coding_agent_harness.runtime.react_runtime import RuntimeProgressUpdate
 from coding_agent_harness.tui.backend import (
     TuiHistoryEntry,
     TuiPendingApproval,
     TuiPendingQuestion,
     TuiRunOutcome,
+    TuiSessionItem,
     TuiSnapshot,
     TuiThreadItem,
 )
@@ -22,10 +26,16 @@ class FakeBackend:
         self.approval_calls = []
         self.create_calls = []
         self.archive_calls = []
+        self.new_conversation_calls = 0
+        self.compact_calls = []
+        self.stream_observer = None
+        self.progress_observer = None
         self.current = TuiSnapshot(
             workspace="/workspace/demo",
             provider_id="mock",
             model_id="scripted",
+            active_session_id="session-1",
+            sessions=(TuiSessionItem("session-1", "Conversation 1", "active", True),),
             active_thread_id="thread-1",
             selected_thread_id="thread-1",
             threads=(
@@ -38,6 +48,12 @@ class FakeBackend:
 
     def snapshot(self, thread_id=None):
         return self.current
+
+    def set_stream_observer(self, observer):
+        self.stream_observer = observer
+
+    def set_progress_observer(self, observer):
+        self.progress_observer = observer
 
     def select_thread(self, thread_id):
         self.current = replace(self.current, selected_thread_id=thread_id)
@@ -63,6 +79,37 @@ class FakeBackend:
             selected_thread_id="thread-1",
             active_thread_id="thread-1",
         )
+
+    def start_new_conversation(self):
+        self.new_conversation_calls += 1
+        created = TuiThreadItem("thread-2", "Conversation", "coding", "primary", "ready", True)
+        self.current = replace(
+            self.current,
+            active_session_id="session-2",
+            sessions=tuple(replace(item, status="inactive", is_active=False) for item in self.current.sessions)
+            + (TuiSessionItem("session-2", "Conversation 2", "active", True),),
+            active_thread_id=created.thread_id,
+            selected_thread_id=created.thread_id,
+            threads=tuple(replace(item, is_active=False) for item in self.current.threads) + (created,),
+            history=(),
+            runtime_status="idle",
+        )
+        return self.current
+
+    def resume_conversation(self, conversation_id):
+        self.current = replace(
+            self.current,
+            active_session_id=conversation_id,
+            sessions=tuple(
+                replace(item, status="active" if item.session_id == conversation_id else "inactive", is_active=item.session_id == conversation_id)
+                for item in self.current.sessions
+            ),
+        )
+        return self.current
+
+    def compact_context(self, thread_id):
+        self.compact_calls.append(thread_id)
+        return TuiRunOutcome(status="not_needed")
 
     def run(self, message, thread_id):
         self.run_calls.append((message, thread_id))
@@ -101,6 +148,39 @@ class BlockingBackend(FakeBackend):
         return super().run(message, thread_id)
 
 
+class StreamingBlockingBackend(BlockingBackend):
+    def run(self, message, thread_id):
+        self.started.set()
+        self.stream_observer(ModelStreamDelta("partial ", 1))
+        self.stream_observer(ModelStreamDelta("answer", 2))
+        self.release.wait(timeout=2)
+        return FakeBackend.run(self, message, thread_id)
+
+
+class ProgressStreamingBlockingBackend(BlockingBackend):
+    def run(self, message, thread_id):
+        self.started.set()
+        self.stream_observer(ModelStreamDelta("checking " + ("r" * 3000), 1, kind="reasoning"))
+        self.progress_observer(
+            RuntimeProgressUpdate(
+                kind="tool_call",
+                label="read_file",
+                content='{"path":"README.md"}',
+                truncated=False,
+            )
+        )
+        self.progress_observer(
+            RuntimeProgressUpdate(
+                kind="tool_result",
+                label="read_file",
+                content="README content " + ("x" * 3000),
+                truncated=True,
+            )
+        )
+        self.release.wait(timeout=2)
+        return FakeBackend.run(self, message, thread_id)
+
+
 @pytest.mark.asyncio
 async def test_tui_renders_conversation_first_shell_without_sidebars():
     backend = FakeBackend()
@@ -111,9 +191,11 @@ async def test_tui_renders_conversation_first_shell_without_sidebars():
         assert "CODING AGENT" in str(app.query_one("#brand").render())
         assert len(app.query("#thread-panel")) == 0
         assert len(app.query("#details-panel")) == 0
+        assert len(app.query("#threads-button")) == 0
+        assert len(app.query("#new-thread-button")) == 0
+        assert len(app.query("#mode-select")) == 0
         session_status = str(app.query_one("#session-status").render())
         model_status = str(app.query_one("#model-status").render())
-        assert "Main" in session_status
         assert "coding" in session_status
         assert "mock" in model_status
         assert any("Inspect README" in line.text for line in app.query_one("#history-log").lines)
@@ -136,12 +218,13 @@ async def test_tui_submits_run_and_refreshes_history():
 
 
 @pytest.mark.asyncio
-async def test_tui_goal_mode_requires_and_submits_goal_fields():
+async def test_tui_goal_mode_is_selected_by_slash_command_and_submits_goal_fields():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(120, 36)) as pilot:
-        app.query_one("#mode-select").value = "goal"
+        app.query_one("#composer").text = "/mode goal"
+        app.action_submit()
         await pilot.pause()
         assert app.query_one("#goal-fields").display is True
 
@@ -193,24 +276,18 @@ async def test_tui_completes_approval_and_question_flows():
 
 
 @pytest.mark.asyncio
-async def test_tui_creates_and_archives_threads_from_dialog():
+async def test_tui_new_starts_conversation_without_exposing_thread_management():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(120, 36)) as pilot:
-        await pilot.click("#new-thread-button")
-        app.query_one("#new-thread-title").value = "Review changes"
-        app.query_one("#new-thread-profile").value = "review"
-        await pilot.click("#new-thread-create")
+        app.query_one("#composer").text = "/new"
+        app.action_submit()
         await pilot.pause()
         await pilot.pause()
-        assert backend.create_calls == [("Review changes", "review")]
-
-        await pilot.click("#threads-button")
-        assert app.query_one("#thread-picker-list") is not None
-        app.query_one("#thread-picker-archive").press()
-        await pilot.pause()
-        assert backend.archive_calls == ["thread-2"]
+        assert backend.new_conversation_calls == 1
+        assert backend.create_calls == []
+        assert backend.archive_calls == []
 
 
 @pytest.mark.asyncio
@@ -235,6 +312,52 @@ async def test_tui_keeps_event_loop_responsive_and_compacts_narrow_layout():
 
 
 @pytest.mark.asyncio
+async def test_tui_renders_streaming_text_before_final_history_refresh():
+    backend = StreamingBlockingBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.query_one("#composer").text = "Stream this"
+        app.action_submit()
+        await pilot.pause()
+        assert backend.started.wait(timeout=1)
+        await pilot.pause()
+
+        assert any("partial answer" in line.text for line in app.query_one("#history-log").lines)
+        assert backend.run_calls == []
+
+        backend.release.set()
+        await pilot.pause()
+        await pilot.pause()
+        assert backend.run_calls == [("Stream this", "thread-1")]
+        assert app._stream_text == ""
+
+
+@pytest.mark.asyncio
+async def test_tui_renders_bounded_reasoning_tool_call_and_tool_result_progress():
+    backend = ProgressStreamingBlockingBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.query_one("#composer").text = "Inspect"
+        app.action_submit()
+        await pilot.pause()
+        assert backend.started.wait(timeout=1)
+        await pilot.pause()
+
+        rendered = "\n".join(line.text for line in app.query_one("#history-log").lines)
+        assert "Thinking" in rendered
+        assert "Tool call · read_file" in rendered
+        assert "Tool result · read_file" in rendered
+        assert "[preview truncated]" in rendered
+        assert len(rendered) < 6000
+
+        backend.release.set()
+        await pilot.pause()
+        await pilot.pause()
+
+
+@pytest.mark.asyncio
 async def test_tui_keeps_core_controls_visible_at_80_by_24():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)
@@ -248,39 +371,133 @@ async def test_tui_keeps_core_controls_visible_at_80_by_24():
 
 
 @pytest.mark.asyncio
-async def test_tui_supports_codex_style_local_slash_commands():
+async def test_tui_slash_palette_filters_commands_and_commands_are_read_only():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(100, 30)) as pilot:
-        app.query_one("#composer").text = "/mode goal"
-        app.query_one("#send-button").press()
+        composer = app.query_one("#composer")
+        composer.text = "/"
         await pilot.pause()
-        assert app.query_one("#mode-select").value == "goal"
-        assert backend.run_calls == []
+        palette = app.query_one("#command-palette")
+        assert palette.display is True
+        rendered = str(palette.render())
+        for command in ("/agents", "/skills", "/resume", "/compact", "/new", "/mode", "/help"):
+            assert command in rendered
+        assert palette.region.height >= len(SLASH_COMMANDS) + 2
 
-        app.query_one("#composer").text = "/threads"
-        app.query_one("#send-button").press()
+        composer.text = "/ag"
         await pilot.pause()
-        assert app.query_one("#thread-picker-list") is not None
+        filtered = str(palette.render())
+        assert "/agents" in filtered
+        assert "/skills" not in filtered
+
+        composer.text = "/agents"
+        app.action_submit()
+        await pilot.pause()
+        assert any("Research" in line.text and "worker-1" in line.text for line in app.query_one("#history-log").lines)
+        assert backend.run_calls == []
 
 
 @pytest.mark.asyncio
-async def test_tui_worker_thread_view_is_read_only():
+async def test_tui_help_skills_resume_compact_and_mode_commands():
+    backend = FakeBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 32)) as pilot:
+        for command, expected in (
+            ("/skills", "workspace_navigation"),
+            ("/compact", "not_needed"),
+            ("/help", "/agents"),
+        ):
+            app.query_one("#composer").text = command
+            app.action_submit()
+            await pilot.pause()
+            assert any(expected in line.text for line in app.query_one("#history-log").lines)
+
+        assert backend.compact_calls == ["thread-1"]
+
+        app.query_one("#composer").text = "/mode goal"
+        app.action_submit()
+        await pilot.pause()
+        assert app.query_one("#goal-fields").display is True
+        assert "goal" in str(app.query_one("#composer-hint").render()).lower()
+
+
+@pytest.mark.asyncio
+async def test_tui_resume_switches_session_without_showing_threads():
     backend = FakeBackend()
     backend.current = replace(
         backend.current,
-        selected_thread_id="worker-1",
-        history=(TuiHistoryEntry("assistant", "Worker", "Research result"),),
+        sessions=(
+            TuiSessionItem("session-1", "Current conversation", "active", True),
+            TuiSessionItem("session-2", "Earlier conversation", "inactive", False),
+        ),
+    )
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.query_one("#composer").text = "/resume"
+        app.action_submit()
+        await pilot.pause()
+        resume_list = app.query_one("#resume-list")
+        assert "Earlier conversation" in str(
+            resume_list.children[1].query_one(Label).render()
+        )
+        assert "thread-" not in str(app.screen.render())
+        resume_list.index = 1
+        await pilot.pause()
+        app.query_one("#resume-confirm").press()
+        await pilot.pause()
+        await pilot.pause()
+        assert backend.current.active_session_id == "session-2"
+
+
+@pytest.mark.asyncio
+async def test_tui_resume_defaults_to_active_session_not_active_thread():
+    backend = FakeBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.query_one("#composer").text = "/resume"
+        app.action_submit()
+        await pilot.pause()
+        app.query_one("#resume-confirm").press()
+        await pilot.pause()
+        await pilot.pause()
+        assert backend.current.active_session_id == "session-1"
+
+
+@pytest.mark.asyncio
+async def test_tui_enter_submits_and_shift_enter_inserts_newline():
+    backend = FakeBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        composer = app.query_one("#composer")
+        composer.focus()
+        await pilot.press("h", "i", "shift+enter", "t", "h", "e", "r", "e")
+        assert composer.text == "hi\nthere"
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.pause()
+        assert backend.run_calls == [("hi\nthere", "thread-1")]
+
+
+@pytest.mark.asyncio
+async def test_tui_never_selects_worker_thread_as_user_conversation():
+    backend = FakeBackend()
+    backend.current = replace(
+        backend.current,
+        history=(TuiHistoryEntry("assistant", "Agent", "Main result"),),
     )
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(120, 36)) as pilot:
         await pilot.pause()
-        assert app.query_one("#composer").disabled is True
-        assert app.query_one("#mode-select").disabled is True
-        assert app.query_one("#send-button").disabled is True
-        assert "read-only" in str(app.query_one("#composer-hint").render())
+        assert app.query_one("#composer").disabled is False
+        assert app.query_one("#send-button").disabled is False
+        assert app.snapshot_data.selected_thread_id == "thread-1"
 
 
 @pytest.mark.asyncio

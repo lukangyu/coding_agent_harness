@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from coding_agent_harness.agent.profile import AgentProfileRegistry
 from coding_agent_harness.config.loader import ConfigLoader
@@ -10,7 +10,12 @@ from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
-from coding_agent_harness.runtime.react_runtime import RunResult, UserInputStore
+from coding_agent_harness.model.provider import ModelStreamDelta
+from coding_agent_harness.runtime.react_runtime import (
+    RunResult,
+    RuntimeProgressUpdate,
+    UserInputStore,
+)
 from coding_agent_harness.runtime.state import RuntimeStateStore
 from coding_agent_harness.thread.store import ThreadRecord
 
@@ -21,6 +26,14 @@ class TuiThreadItem:
     title: str
     profile_id: str
     kind: str
+    status: str
+    is_active: bool
+
+
+@dataclass(frozen=True)
+class TuiSessionItem:
+    session_id: str
+    title: str
     status: str
     is_active: bool
 
@@ -51,6 +64,8 @@ class TuiSnapshot:
     workspace: str
     provider_id: str
     model_id: str
+    active_session_id: str
+    sessions: tuple[TuiSessionItem, ...]
     active_thread_id: str | None
     selected_thread_id: str | None
     threads: tuple[TuiThreadItem, ...]
@@ -76,13 +91,21 @@ class TuiRunOutcome:
 
 
 class TuiBackend(Protocol):
+    def set_stream_observer(
+        self,
+        observer: Callable[[ModelStreamDelta], None] | None,
+    ) -> None: ...
+
+    def set_progress_observer(
+        self,
+        observer: Callable[[RuntimeProgressUpdate], None] | None,
+    ) -> None: ...
+
     def snapshot(self, thread_id: str | None = None) -> TuiSnapshot: ...
 
-    def select_thread(self, thread_id: str) -> TuiSnapshot: ...
+    def start_new_conversation(self) -> TuiSnapshot: ...
 
-    def create_thread(self, title: str, profile_id: str) -> ThreadRecord: ...
-
-    def archive_thread(self, thread_id: str) -> ThreadRecord: ...
+    def resume_conversation(self, conversation_id: str) -> TuiSnapshot: ...
 
     def run(self, message: str, thread_id: str | None) -> TuiRunOutcome: ...
 
@@ -101,6 +124,8 @@ class TuiBackend(Protocol):
 
     def cancel(self, thread_id: str | None) -> TuiRunOutcome: ...
 
+    def compact_context(self, thread_id: str | None) -> TuiRunOutcome: ...
+
 
 class WorkspaceTuiBackend:
     """Maps TUI operations onto existing workspace services and Runtime ingress."""
@@ -118,6 +143,24 @@ class WorkspaceTuiBackend:
         self._selected_thread_id: str | None = None
         self._runtimes: dict[str, object] = {}
         self._goal_counter = 0
+        self._stream_observer: Callable[[ModelStreamDelta], None] | None = None
+        self._progress_observer: Callable[[RuntimeProgressUpdate], None] | None = None
+
+    def set_stream_observer(
+        self,
+        observer: Callable[[ModelStreamDelta], None] | None,
+    ) -> None:
+        self._stream_observer = observer
+        for runtime in self._runtimes.values():
+            runtime.stream_observer = observer
+
+    def set_progress_observer(
+        self,
+        observer: Callable[[RuntimeProgressUpdate], None] | None,
+    ) -> None:
+        self._progress_observer = observer
+        for runtime in self._runtimes.values():
+            runtime.progress_observer = observer
 
     def snapshot(self, thread_id: str | None = None) -> TuiSnapshot:
         snapshot = ConfigLoader().load(self.workspace)
@@ -131,8 +174,7 @@ class WorkspaceTuiBackend:
             active = status.active_thread
 
         threads = lifecycle.list_threads(include_workers=True)
-        requested = thread_id or self._selected_thread_id or active.thread_id
-        selected = next((item for item in threads if item.thread_id == requested), active)
+        selected = active
         self._selected_thread_id = selected.thread_id
         state = RuntimeStateStore(
             self.workspace / ".coding-agent" / "runtime-state" / f"{selected.thread_id}.json"
@@ -146,10 +188,25 @@ class WorkspaceTuiBackend:
         )
         settings = snapshot.normalized_settings
         model_settings = settings.get("model", {})
+        sessions = [
+            session
+            for session in lifecycle.session_store.list_sessions()
+            if session.workspace_root == str(self.workspace)
+        ]
         return TuiSnapshot(
             workspace=str(self.workspace),
             provider_id=str(model_settings.get("provider", "mock")),
             model_id=str(model_settings.get("model", "scripted")),
+            active_session_id=status.session.session_id,
+            sessions=tuple(
+                TuiSessionItem(
+                    session_id=session.session_id,
+                    title=session.title,
+                    status=session.status,
+                    is_active=session.session_id == status.session.session_id,
+                )
+                for session in sessions
+            ),
             active_thread_id=active.thread_id,
             selected_thread_id=selected.thread_id,
             threads=tuple(
@@ -191,6 +248,40 @@ class WorkspaceTuiBackend:
         )
         self._selected_thread_id = record.thread_id
         return record
+
+    def start_new_conversation(self) -> TuiSnapshot:
+        snapshot = ConfigLoader().load(self.workspace)
+        lifecycle = self._lifecycle()
+        session_count = len(
+            [
+                item
+                for item in lifecycle.session_store.list_sessions()
+                if item.workspace_root == str(self.workspace)
+            ]
+        )
+        lifecycle.session_store.create_session(
+            str(self.workspace), title=f"Conversation {session_count + 1}"
+        )
+        record = lifecycle.create_primary_thread(
+            profile_id=self._configured_profile(snapshot.normalized_settings),
+            title="Main",
+        )
+        self._selected_thread_id = record.thread_id
+        return self.snapshot()
+
+    def resume_conversation(self, conversation_id: str) -> TuiSnapshot:
+        lifecycle = self._lifecycle()
+        session = lifecycle.session_store.get_session(conversation_id)
+        if session.workspace_root != str(self.workspace):
+            raise KeyError(conversation_id)
+        lifecycle.session_store.activate_session(conversation_id)
+        record = lifecycle.resolve_primary_thread(
+            default_profile_id=self._configured_profile(
+                ConfigLoader().load(self.workspace).normalized_settings
+            )
+        )
+        self._selected_thread_id = record.thread_id
+        return self.snapshot()
 
     def archive_thread(self, thread_id: str) -> ThreadRecord:
         archived = self._lifecycle().archive_primary_thread(thread_id)
@@ -261,6 +352,10 @@ class WorkspaceTuiBackend:
         )
         return self._outcome(runtime.submit_cancel(submission))
 
+    def compact_context(self, thread_id: str | None) -> TuiRunOutcome:
+        runtime = self._runtime(thread_id)
+        return TuiRunOutcome(status=runtime.compact_context())
+
     def _runtime(self, thread_id: str | None, *, allow_empty_mock_script: bool = False):
         target = thread_id or self.snapshot().active_thread_id
         if target is None:
@@ -275,6 +370,8 @@ class WorkspaceTuiBackend:
                 requested_thread_id=target,
                 allow_empty_mock_script=allow_empty_mock_script,
             )
+            self._runtimes[target].stream_observer = self._stream_observer
+            self._runtimes[target].progress_observer = self._progress_observer
         return self._runtimes[target]
 
     def _lifecycle(self):

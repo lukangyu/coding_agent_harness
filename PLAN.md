@@ -398,9 +398,9 @@ evidence.
 
 ### Current Task C15: Terminal User Interface
 
-**Goal:** Add a usable terminal workspace for Thread navigation, Context
-inspection, normal/Goal runs, and pending approval or user-input continuation
-without introducing another Agent runtime.
+**Goal:** Add a usable terminal workspace for command-first conversation,
+read-only Worker inspection, normal/Goal runs, and pending approval or
+user-input continuation without introducing another Agent runtime.
 
 **Files:** `tui/backend.py`, `tui/app.py`, `tui/__init__.py`, `cli.py`,
 `pyproject.toml`, TUI unit/integration tests, `README.md`, `SPEC.md`, `PLAN.md`,
@@ -425,10 +425,13 @@ split only after the typed adapter contract is fixed.
 
 **Presentation revision:** The first three-column implementation passed its
 mechanism tests but did not satisfy the requested Codex CLI interaction model.
-Keep `TuiBackend` unchanged and replace the dashboard shell with a single
-chronological transcript, compact session header, bottom composer, inline
-pending controls, modal Thread picker, and local slash commands. Add failing
-tests that prohibit persistent sidebars and prove picker/slash workflows.
+Use one transcript, compact session header, bottom composer, inline pending
+controls, and a filtered slash-command palette. Do not expose Thread
+create/select/archive controls: lifecycle is Runtime-owned and `/agents` is
+read-only. A conversation maps to Session: `/new` creates a Session and
+`/resume` activates a prior Session; neither is a public Thread operation.
+`Enter` submits and `Shift+Enter` retains a newline. Add failing
+tests for these constraints before implementation.
 
 **Launch revision:** Add an installed `little_code` console script that starts
 the same TUI with `Path.cwd()` as the default workspace, while preserving
@@ -460,12 +463,205 @@ and gives a content-free compatible-provider credential remediation error.
 **Dependencies:** C4, C13. **Parallel:** payload/normalization tests may split
 from CLI remediation tests after the configuration contract is fixed.
 
+### Current Task C17: OpenAI Streaming Output
+
+**Goal:** Add opt-in end-to-end SSE streaming for official OpenAI Responses and
+OpenAI-compatible Chat Completions/Responses while preserving one Runtime and
+final-only Tool dispatch.
+
+**Files:** `model/provider.py`, `model/openai_provider.py`, `model/retry.py`,
+`model/factory.py`, `runtime/react_runtime.py`, `tui/backend.py`, `tui/app.py`,
+provider/runtime/TUI tests, `SPEC.md`, `README.md`, `PLAN.md`, `AGENT_LOG.md`,
+and the compatible-provider design record.
+
+**Implementation notes:** Keep `ModelProvider.complete` as the minimum port and
+add an optional streaming port. Parse SSE in the OpenAI transport, accumulate
+protocol-specific text/function fragments, emit only text deltas to an
+ephemeral observer, and return the existing complete `ModelResponse`. Never
+dispatch partial tool arguments or persist delta content. Retry only before
+the first observed delta. Configure with strict boolean `model.stream`, default
+false.
+
+**Failing test first:** prove Responses and Chat text/tool streams normalize,
+partial tool JSON never dispatches, Factory validates stream settings, retry
+does not duplicate emitted text, Runtime observes ordered deltas, and TUI
+renders transient output before final history refresh.
+
+**Verification:** `pytest tests/unit/test_openai_provider.py tests/integration/test_react_runtime.py tests/integration/test_tui_app.py -q && make test`.
+
+**Dependencies:** C9, C13, C15, C16. **Parallel:** SSE parser and TUI projection
+may split after the provider-neutral stream contract is fixed.
+
+### Current Task C18: Global User Configuration
+
+**Goal:** Allow `little_code` to reuse model settings and credentials from any
+workspace while retaining workspace overrides and isolation.
+
+**Files:** `config/paths.py`, `config/loader.py`, `model/credentials.py`,
+`cli.py`, config/credential/runtime tests, `README.md`, `SPEC.md`, `PLAN.md`,
+`AGENT_LOG.md`, and `SPEC_PROCESS.md`.
+
+**Implementation notes:** Resolve the global directory from
+`LITTLE_CODE_CONFIG_HOME`, then `$XDG_CONFIG_HOME/little_code`, then
+`~/.config/little_code`. Merge defaults < global settings < workspace settings
+< explicit overrides. Keep project rules workspace-local. Compose workspace
+credentials over a global fallback; mutations always target one explicit
+scope selected by `--workspace` or `--global`. Tests must force an isolated
+global directory so developer credentials cannot affect deterministic runs.
+Allow `model.api_key` only in the global settings file as an explicit plaintext
+fallback; strip it before ConfigSnapshot creation and reject the same field in
+workspace settings.
+
+**Failing test first:** prove global loading, project precedence, malformed
+global rejection, global credential CLI lifecycle, workspace credential
+precedence, and Runtime construction in a fresh workspace using only global
+configuration.
+
+**Verification:** `pytest tests/unit/test_config_ingress.py tests/integration/test_cli_replay.py -q && make test`.
+
+**Dependencies:** C4, C13, C16, C17. **Parallel:** config merge and credential
+fallback may split after the global-path contract is fixed.
+
+### Current Task C19: Remove Redundant Workspace Summary Tool
+
+**Goal:** Make real repository analysis progress through composable
+`list_files`, `rg_search`, `read_file`, repository-state, and symbol Tools
+instead of exhausting the Run by repeating a redundant broad summary Tool.
+
+**Files:** `execution/handlers.py`, `tools/registry.py`,
+`execution/dispatcher.py`, `skills/manifest.py`, workspace/runtime/Skill tests,
+`SPEC.md`, `PLAN.md`, `README.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Delete `workspace_summary` from the built-in Tool
+registry, dispatcher, handler, workspace-navigation Skill, current docs, and
+behavioral tests. Strengthen `list_files` as the bounded structural navigation
+primitive by filtering common generated/noise directories and files while
+preserving relative-path scoping. Keep `rg_search` and `read_file` responsible
+for targeted evidence. Do not add a replacement summary abstraction, a second
+planner, workspace agent, or Tool system.
+
+**Failing test first:** prove built-in Tools and the workspace-navigation Skill
+do not expose `workspace_summary`, then prove `list_files` omits generated/noise
+paths while retaining manifests, source files, and scoped subdirectory paths.
+
+**Verification:** `pytest tests/unit/test_skill_manifests.py tests/unit/test_execution_tool_result.py tests/unit/test_runtime_tool_chain.py tests/integration/test_react_runtime.py -q && make test`, followed by a clean real-provider Run over `/home/lu/projects/dianping` whose trace uses targeted workspace Tools and reaches `finish` with file-backed analysis.
+
+**Dependencies:** C9, C13, C16-C18. **Parallel:** no; handler output and Runtime
+progress semantics must be verified together against the real relay behavior.
+
+### Current Task C20: Bounded TUI Reasoning And Tool Progress
+
+**Goal:** Let users see what the active model and Tool chain are doing without
+dumping unlimited reasoning, arguments, or raw Tool output into the terminal.
+
+**Files:** `model/provider.py`, `model/openai_provider.py`,
+`runtime/react_runtime.py`, `tui/backend.py`, `tui/app.py`, provider/runtime/TUI
+tests, `SPEC.md`, `PLAN.md`, `README.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Extend stream deltas with a backward-compatible kind
+for answer text versus provider-supplied reasoning. Add an optional Runtime
+host progress observer that receives only redacted and bounded ToolCall and
+Observation previews. TUI renders `Thinking`, `Tool call`, and `Tool result`
+entries during a Run, with explicit truncation markers and stable layout. Do
+not persist reasoning or Tool arguments in ContextLedger/events/telemetry; do
+not bypass the existing Observation/Artifact path for complete results.
+
+**Failing test first:** prove compatible Chat streams classify
+`reasoning_content`, Runtime progress emits bounded secret-redacted ToolCall and
+result previews, and TUI renders all three categories while omitting long tails.
+
+**Verification:** `pytest tests/unit/test_openai_provider.py tests/integration/test_react_runtime.py tests/integration/test_tui_app.py tests/unit/test_tui_backend.py -q && make test`, then inspect a real `dianping` Run in `little_code`.
+
+**Dependencies:** C9, C15-C17, C19. **Parallel:** provider stream typing may
+split from TUI rendering only after the progress contracts are fixed.
+
+### Current Task C21: Repeated ToolCall Guard And Recent Context Suffix
+
+**Goal:** Ensure every ReAct turn can observe its newest Tool feedback and stop
+identical ToolCalls from consuming the Run budget without execution progress.
+
+**Files:** `context/projection.py`, `runtime/react_runtime.py`, context/runtime
+tests, `SPEC.md`, `PLAN.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Reset a canonical ToolCall signature map at each Run.
+Reject the second identical signature before ToolExecutionCoordinator dispatch,
+append a failed bounded Observation, and emit a slim replay event. Rework
+ContextWindow selection to preserve pinned blocks, the latest active user/goal
+anchor, an applicable SummaryCheckpoint, and the newest suffix that fits;
+ordinary output order remains chronological. Keep append-only storage and one
+Runtime.
+
+**Failing test first:** prove an identical call has one
+`ToolExecutionStarted`, produces model-visible repeated-call feedback, and lets
+the next scripted decision progress. Prove a full projection contains the
+latest user anchor and newest Observation while omitting older oversized
+observations.
+
+**Verification:** `pytest tests/unit/test_context_projection.py tests/integration/test_react_runtime.py -q && make test`, followed by a clean real-provider `dianping` Run that reaches `finish` with targeted file evidence.
+
+**Dependencies:** C9, C10, C17, C19. **Parallel:** no; real-loop behavior
+depends on both mechanisms together.
+
+### Current Task C22: Correlated Native Tool History
+
+**Goal:** Let real tool-calling models recognize their prior calls and results
+through native protocol history so subsequent decisions progress from evidence.
+
+**Files:** `runtime/react_runtime.py`, `model/openai_provider.py`, Runtime/model
+tests, `SPEC.md`, `PLAN.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Append a secret-redacted provider-neutral
+`model_tool_call` ContextBlock and correlate the following Observation by
+`tool_call_id`. Project dedicated assistant-call/tool-observation roles in
+ModelRequest. Map only at the adapter boundary: Chat Completions uses
+assistant `tool_calls` plus `role=tool`; Responses uses `function_call` plus
+`function_call_output`. Keep event payloads slim and one Runtime.
+
+**Failing test first:** prove Runtime's second request contains a matched
+provider-neutral exchange without event argument content; prove both OpenAI
+protocol payloads produce native matched call/output items.
+
+**Verification:** `pytest tests/unit/test_openai_provider.py tests/integration/test_react_runtime.py -q && make test`, followed by a clean real `dianping` analysis that uses `rg_search`, reads distinct key files, and reaches `finish`.
+
+**Dependencies:** C9, C16-C17, C21. **Parallel:** Runtime history and adapter
+mapping may split only after the provider-neutral roles and metadata are fixed.
+
+### Current Task C23: Natural ReAct Completion And Scoped Reads
+
+**Goal:** End normal ReAct Runs from model final text, reserve `finish` for Goal
+evaluation, and make targeted file/search parameters perform their documented
+scope.
+
+**Files:** `model/openai_provider.py`, `runtime/react_runtime.py`,
+`execution/handlers.py`, `tools/registry.py`, provider/runtime/tool tests,
+`SPEC.md`, `PLAN.md`, `README.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Normalize non-ToolCall model text as `final_message`.
+Hide `finish` from normal Run schemas and handle final text without Tool
+dispatch; expose and execute `finish` only when Goal mode is explicitly active.
+Keep a no-dispatch compatibility conversion for old Mock `finish` envelopes.
+Set the product Turn limit to 50. Implement 1-based inclusive `start`/`end`
+line ranges on the unified `read_file` Tool and optional relative `path` scope
+on `rg_search`; the ripgrep and Python fallback paths must agree.
+
+**Failing test first:** prove normal final text finishes with no Tool events,
+normal schemas omit `finish`, Goal schemas contain it, and legacy finish does
+not dispatch. Prove ranged reads return only requested lines and scoped search
+cannot match outside its target.
+
+**Verification:** targeted Provider/Runtime/Tool tests plus `make test`, then a
+fresh real `dianping` Run that reaches natural final text after distinct scoped
+evidence calls.
+
+**Dependencies:** C9, C16-C17, C19, C22. **Parallel:** completion semantics and
+scoped handlers may split after tests fix the contracts.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.
 They are intentionally preserved for chronology, but their early in-memory
 stores, prompt layout, and final-document wording were superseded by Current
-Tasks C1-C16 above.
+Tasks C1-C18 above.
 
 ## Task 1: Project Scaffold And Test Entry Point
 
@@ -1734,7 +1930,9 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Added deterministic `HookChain`, `ApprovalStore`, and coordinator-level approval resume.
 - [x] Added `ApprovalSubmitted` ingress normalization and same-thread/new-run approval resume.
 - [x] Added workspace service tools: `list_files`, `rg_search`, `git_status`, and `git_diff_summary`.
-- [x] Add `workspace_summary` as a compact model-facing workspace observation tool.
+- [x] Added `workspace_summary` during early hardening; Current Task C19 removes
+  it after real-provider evaluation showed that the overlapping abstraction
+  encouraged repeated broad scans instead of targeted evidence collection.
 - [x] Add `list_symbols` backed by a lightweight Python AST symbol index.
 - [x] Added edit tools: `apply_patch`, file-backed checkpoints, `rollback_to_checkpoint`, and conflict reporting.
 - [x] Extend `apply_patch` to accept deterministic unified-diff input in the same tool contract, with atomic preflight, checkpoint metadata, and conflict reporting.

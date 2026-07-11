@@ -105,6 +105,24 @@ def test_backend_creates_selects_and_archives_primary_threads(tmp_path):
     assert archived.status == "archived"
 
 
+def test_backend_starts_new_conversation_without_public_thread_parameters(tmp_path):
+    backend = WorkspaceTuiBackend(tmp_path)
+    initial = backend.snapshot()
+
+    refreshed = backend.start_new_conversation()
+
+    assert refreshed.active_session_id != initial.active_session_id
+    assert refreshed.active_thread_id != initial.active_thread_id
+    assert refreshed.selected_thread_id == refreshed.active_thread_id
+    assert refreshed.selected_thread.title == "Main"
+    assert len(refreshed.sessions) == 2
+
+    resumed = backend.resume_conversation(initial.active_session_id)
+
+    assert resumed.active_session_id == initial.active_session_id
+    assert resumed.active_thread_id == initial.active_thread_id
+
+
 def test_backend_bounds_large_history_for_terminal_rendering(tmp_path):
     script = _write_script(
         tmp_path,

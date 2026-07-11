@@ -56,7 +56,6 @@ MVP built-ins:
   - `rg_search`
   - `git_status`
   - `git_diff_summary`
-  - `workspace_summary`
 - `code_editing`
   - `write_file`
   - `apply_patch`

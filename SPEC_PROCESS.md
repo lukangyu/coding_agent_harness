@@ -202,12 +202,13 @@ make test
 Latest observed result:
 
 ```text
-595 passed
+619 passed
 ```
 
-The pre-TUI course-ready baseline was `556 passed`; the additional 20 tests
-cover the TUI backend, Textual interactions, CLI entry point, documentation,
-bounded rendering, and narrow/short terminal behavior.
+The pre-TUI course-ready baseline was `556 passed`; subsequent tests cover the
+TUI backend, Session switching, manual context compression, Textual
+interactions, CLI entry point, provider compatibility, bounded rendering, and
+narrow/short terminal behavior.
 
 ## Final Requirement Evidence
 
@@ -244,7 +245,7 @@ TDD first reproduced missing `coding_agent_harness.tui` collection errors.
 Implementation then added:
 
 - a typed `TuiBackend` port and workspace-backed adapter
-- Thread create/select/archive and Primary/Worker inspection
+- Session new/resume and read-only Worker inspection without public Thread controls
 - persisted Context and Runtime-state projection
 - normal Run, explicit Goal, approval, answer, and cancel ingress
 - a non-blocking Textual application with narrow and short terminal layouts
@@ -258,7 +259,7 @@ and a Composer that initially crowded Thread rows out of a 24-line terminal.
 An isolated Wheel installation resolved Textual, exposed `tui --help`, and
 started the installed TUI in a pseudo-terminal. A follow-up presentation review
 replaced the three-column dashboard with a Codex CLI-style single transcript,
-compact status header, bottom composer, modal Thread picker, and local slash
+compact status header, bottom composer, Session resume picker, and local slash
 commands. The installed `little_code` entry point was then verified from an
 arbitrary temporary directory with that directory selected as the workspace.
 Final TUI revision suite: 576 passed.
@@ -284,7 +285,7 @@ Deterministic evidence covers:
   custom model and visible Tool schemas, and receives a terminal response
 
 No real relay credentials or external network are required by the suite.
-Final `make test`: 595 passed.
+Latest `make test`: 619 passed.
 
 ## Running Decisions Log
 
@@ -299,3 +300,6 @@ Final `make test`: 595 passed.
 | 2026-07-10 | Defer real providers until deterministic MVP is passing. | accepted |
 | 2026-07-11 | Implement Textual TUI as an ingress/application adapter over the existing single Runtime. | accepted |
 | 2026-07-11 | Add one OpenAI-compatible provider strategy with configurable Chat Completions/Responses protocol. | accepted |
+| 2026-07-11 | Map user conversations to Sessions; keep Thread lifecycle internal and expose Workers read-only. | accepted |
+| 2026-07-11 | Add opt-in SSE streaming for OpenAI Responses and compatible Chat/Responses with final-only Tool dispatch. | accepted |
+| 2026-07-11 | Add global user config and credential fallback with workspace override precedence. | accepted |

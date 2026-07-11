@@ -80,22 +80,28 @@ The runnable minimum includes:
 
 - `coding-agent-harness tui --workspace PATH`
 - `little_code` using the current directory as its default workspace
-- a modal Primary/Worker Thread picker with create, activate, refresh, and archive
-- a conversation view projected from the selected Thread's ContextLedger
+- a conversation view projected from the active primary Thread's ContextLedger
+- read-only WorkerThread inspection without user Thread lifecycle controls
 - normal Run and explicit Goal submission modes
 - non-blocking Runtime execution so the terminal remains responsive
 - pending approval approve/deny controls
 - pending `ask_user` answer submission
-- provider, model, Profile, Thread, and Runtime status visibility
+- provider, model, Profile, and Runtime status visibility
 - a conversation-first single-column layout without persistent management sidebars
-- local `/threads`, `/new`, `/archive`, `/mode`, and `/help` navigation commands
+- local `/help`, `/agents`, `/skills`, `/resume`, `/compact`, `/new`, and
+  `/mode` commands with a filtered palette
+- `/new` creates a user-visible Session and `/resume` switches Sessions through
+  a title/status picker while keeping Primary Thread ids and Workers hidden
+- `/compact` manually invokes Runtime context compression and records the same
+  request/completion/failure events and SummaryCheckpoint as automatic compression
+- `Enter` submission and `Shift+Enter` multiline input
 - bounded error presentation without traceback or secret values
 
 The TUI must use the same workspace-local stores and Runtime composition path
-as the CLI. Selecting a Thread changes the active Primary Thread through
-`ThreadLifecycleService`; submitting a message constructs or resumes the same
-`ReActRuntime`; approval and answer controls use the existing normalized
-ingress objects and one-shot state machines.
+as the CLI. Thread creation, reuse, worker coordination, and closure remain
+Runtime or lifecycle-service decisions. Submitting a message constructs or
+resumes the same `ReActRuntime`; approval and answer controls use the existing
+normalized ingress objects and one-shot state machines.
 
 TUI rendering is an application concern. Tests may use an in-memory backend or
 Textual pilot, but core Agent behavior must remain testable without importing
@@ -105,10 +111,29 @@ or launching the TUI.
 
 Loads deterministic settings and project rules:
 
+- `$XDG_CONFIG_HOME/little_code/settings.toml` or
+  `~/.config/little_code/settings.toml`
 - `.coding-agent/settings.toml`
 - `.coding-agent/project-rules.md`
 - built-in defaults
 - explicit overrides
+
+Precedence is built-in defaults, global settings, workspace settings, then
+explicit overrides. `LITTLE_CODE_CONFIG_HOME` may replace the global directory
+for isolated tests or managed installations. Project rules remain
+workspace-local and are never loaded globally.
+
+Real-provider credentials use the same scope model. Workspace credentials are
+checked first, then the global credential store. Set/status/clear operations
+must explicitly select `--workspace PATH` or `--global`; secrets are never
+copied between scopes automatically.
+
+As an explicit plaintext fallback, the user-level `settings.toml` may contain
+`model.api_key`. ConfigLoader must remove this field before normalized settings,
+hashes, Runtime options, events, or telemetry are constructed. Workspace
+`settings.toml` must reject `model.api_key` to reduce accidental Git commits.
+The global-file fallback is documented as plaintext and is lower assurance than
+the owner-only credential store.
 
 Each run uses an immutable `ConfigSnapshot`.
 Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile/Skill prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
@@ -148,11 +173,26 @@ MVP runtime is a sequential `TurnCoordinator`, not a distributed actor system.
 
 Runtime also writes a lightweight per-Thread state projection under `.coding-agent/runtime-state/<thread_id>.json`. The projection is derived from events and run results; it is not a second source of truth. It stores only the current resumable state: status, last event sequence, pending approval id, pending question id, and final message. Terminal projection statuses include `finished`, `cancelled`, `budget_exceeded`, and `model_error`.
 
-When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before returning `budget_exceeded` so replay and eval can distinguish a supervisor stop from an unclassified failure.
+The product default is `runtime.max_turns = 50`, which leaves enough steps for
+multi-file repository analysis while retaining a hard Supervisor bound; tests
+and constrained workspaces may configure a smaller value. When the limit is
+exhausted, runtime emits `RunBudgetExceeded` before returning
+`budget_exceeded` so replay and eval can distinguish a supervisor stop from an
+unclassified failure.
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
-Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model/profile identity, context messages, tool schemas, cache prefix hash, estimated tokens, template hashes, and projection diagnostics. Exact system, profile, and aggregate Skill context are pinned and project to `system`, `developer`, and `developer` roles; ordinary harness context remains `context`. Every pinned block is retained even when its total exceeds `context.max_tokens`; the budget truncates ordinary history rather than silently dropping governing instructions. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata. Runtime emits a replay-safe `ModelRequestPrepared` event with identity, cache, template-hash, and count fields; it must not include message content, per-message metadata, or full tool schemas.
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model/profile identity, context messages, tool schemas, cache prefix hash, estimated tokens, template hashes, and projection diagnostics. The default context budget is 200,000 estimated tokens and may be explicitly reduced for constrained providers or deterministic tests. Exact system, profile, and aggregate Skill context are pinned and project to `system`, `developer`, and `developer` roles; ordinary harness context remains `context`. Every pinned block is retained even when its total exceeds `context.max_tokens`; the budget truncates ordinary history rather than silently dropping governing instructions. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata. Runtime emits a replay-safe `ModelRequestPrepared` event with identity, cache, template-hash, and count fields; it must not include message content, per-message metadata, or full tool schemas.
+
+Every completed model-selected Tool exchange is represented in ContextLedger as
+a provider-neutral `model_tool_call` block followed by its correlated
+Observation carrying the same `tool_call_id`. This applies to successful,
+failed, validation, repeated-call, and finish feedback that may precede another
+turn. Model-generated argument JSON is secret-redacted before persistence;
+events keep only slim Tool identity fields. The Chat Completions adapter maps
+the pair to `assistant.tool_calls` and `role=tool`; the Responses adapter maps
+it to `function_call` and `function_call_output`. Runtime never constructs
+provider-specific history objects.
 
 When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, deterministically redacts secret-like summary output through the shared `tool_result/` redactor, appends the result as a `summary_checkpoint`, and re-projects the window. Pinned system/profile/Skill blocks are never summary sources and remain byte-identical before every checkpoint. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
 
@@ -224,7 +264,19 @@ Required behavior:
 - generate validated summaries through provider-neutral `ModelContextCompressor`
 - emit cache diagnostics
 
-Projection places every pinned block first in ledger sequence order, then uses the latest visible summary checkpoint as the compact history prefix and omits covered earlier ordinary blocks while preserving them in the append-only ledger. Existing two-block Threads append the new trailing pinned Skill block without rewriting prior records; projection moves it into the model prefix. A changed existing Skill bundle fails with `thread_context_incompatible`. Automatic compression reuses its checkpoint until additional old blocks become eligible, preserving a stable cache prefix across later turns.
+Projection places every pinned block first in ledger sequence order. It then
+keeps the latest active user message, Goal, or user-input block as an anchor and
+fills the remaining ordinary budget from the newest visible blocks backward;
+selected ordinary blocks are sent chronologically. The latest visible summary
+checkpoint replaces covered earlier ordinary blocks and remains before its
+recent suffix. A full window must never preserve an old ordinary prefix while
+silently dropping every newly appended Tool Observation; the newest feedback is
+retained even when that single block exceeds the nominal ordinary remainder.
+Existing two-block Threads append the new trailing pinned Skill block without
+rewriting prior records; projection moves it into the model prefix. A changed
+existing Skill bundle fails with `thread_context_incompatible`. Automatic
+compression reuses its checkpoint until additional old blocks become eligible,
+preserving a stable pinned cache prefix across later turns.
 
 Runtime uses this projection as the source of model request messages and tool schemas.
 
@@ -241,10 +293,16 @@ Defines provider-neutral model interfaces:
 - provider-neutral `ModelError`
 - configured provider routing
 - optional `RetryingModelProvider`
+- optional `StreamingModelProvider` and ephemeral `ModelStreamDelta`
 - deterministic `ModelRetryPolicy`
 - usage and cache metrics
 
-Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, and creates the same adapter for `provider="openai_compatible"` with a configurable endpoint and protocol.
+Runtime depends only on the `ModelProvider` port and feature-detects the
+optional `StreamingModelProvider` port. `ModelProviderFactory` converts
+normalized settings into a provider instance for host/CLI wiring. It creates
+`MockModelProvider` for `provider="mock"` and `OpenAIModelProvider` for
+`provider="openai"` or `provider="openai_compatible"` when explicit model and
+credential settings are available.
 
 `openai_compatible` supports both standard OpenAI request shapes:
 
@@ -255,6 +313,7 @@ base_url = "https://relay.example.com/v1"
 protocol = "chat_completions" # chat_completions or responses
 model = "relay-model-id"
 timeout_seconds = 60
+stream = true # optional; defaults to false
 ```
 
 `model` is an opaque provider model id and is sent unchanged. The compatible
@@ -263,6 +322,25 @@ URL, model id, protocol, timeout, and credential id are validated before any
 network call. Keys and authorization headers never belong in TOML. `openai`
 continues to default to the official Responses API, while
 `openai_compatible` defaults to Chat Completions for relay compatibility.
+
+When `stream = true`, the OpenAI adapter uses SSE for Responses and Chat
+Completions. Text deltas may be forwarded to an ephemeral Runtime observer.
+Function name and argument fragments must not become a `ToolCall` until the
+stream terminates, complete argument JSON validates, and the normal Decision
+pipeline accepts it. ContextLedger and EventStore receive only final complete
+facts; delta content is not persisted. Final response metadata records only
+bounded stream diagnostics such as chunk count and protocol.
+
+Provider-supplied reasoning deltas are typed separately from answer-text
+deltas and may be projected by an interactive host as a bounded `Thinking`
+preview. This is an ephemeral UI projection, not a new Context block and not a
+claim that all model-internal reasoning is available. Runtime also exposes an
+optional host progress observer for bounded, secret-redacted ToolCall argument
+previews and Tool-result previews. Long reasoning, arguments, and results are
+truncated with an explicit omission marker; complete durable Tool output
+continues through the existing Observation and Artifact path. UI progress
+projection must not change the append-only ContextLedger or stable cache
+prefix.
 
 The factory fails closed for missing credentials or invalid model/protocol/URL
 configuration, and fails closed with `provider_adapter_not_configured` for real
@@ -273,9 +351,16 @@ Runtime-specific loops.
 
 CLI `run`, `goal`, and `answer` use one provider-aware runtime assembly path. `ConfigSnapshot.model.provider` is the only provider source: mock mode requires a JSON-array `--model-script`, while non-mock mode rejects scripts and receives the workspace credential store. Expected bootstrap and provider setup failures return exit code `2` with stable JSON containing only an error code and optional provider id. Runtime receives the constructed `ModelProvider` and contains no provider-specific branch.
 
-At the OpenAI protocol boundary, supported `system`, `developer`, `user`, and `assistant` roles are preserved. Harness-only and unknown message roles are mapped to `user`; provider-neutral context blocks and metadata remain unchanged.
+At the OpenAI protocol boundary, supported `system`, `developer`, `user`, and
+`assistant` roles are preserved. Harness-only ordinary roles are mapped to
+`user`; the provider-neutral correlated Tool exchange roles are mapped to each
+protocol's native assistant-call and tool-output items.
 
 Adapters classify `ModelError` as permanent or retryable. The deterministic retry policy allows 1..5 total attempts, bounded exponential or numeric Retry-After delay, and no jitter. Every attempt reuses the exact provider-neutral request and does not mutate ContextLedger. OpenAI 408/409/429/5xx and timeout/network errors are retryable; ordinary 4xx, configuration/credential failures, and invalid responses are permanent.
+
+Streaming retry is allowed only before the first externally observed text
+delta. Once output has been emitted, failure terminates instead of replaying
+duplicate text.
 
 Successful retry and exhaustion produce bounded summaries in response/error metadata. Runtime emits content-free `ModelRetryCompleted`/`ModelRetryExhausted` events and aggregate telemetry; compression carries the same summary in its existing events/spans. Final failures are converted into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. Raw provider error messages, bodies, headers, credentials, and requests are not copied into events or telemetry.
 
@@ -370,8 +455,25 @@ Secret-like output is redacted before truncation and artifact storage so model-v
 ### workspace/
 
 Provides file-tree, search, git status, diff summary, lightweight symbol indexing, and workspace diagnostics behind tools.
-`workspace_summary` returns a compact model-facing summary: file counts, representative paths, git status, and git diff stat. It is an observation tool, not a replacement for deterministic context projection.
+Repository navigation uses composable evidence Tools instead of a high-level summary Tool. `list_files` provides a bounded path listing, excludes common VCS, harness-state, IDE, dependency-cache, build-output, coverage, operating-system metadata, and generated binary paths, and accepts a relative `path` so the model can narrow scope. `rg_search` locates manifests, declarations, configuration, and call sites; `read_file` supplies the source evidence; `git_status`, `git_diff_summary`, and `list_symbols` add focused repository state. The removed `workspace_summary` abstraction duplicated these capabilities and encouraged repeated broad scans without evidence progress.
 `list_symbols` uses deterministic local indexing for Python functions, async functions, classes, and methods. Full LSP-backed symbol indexing is deferred.
+
+The Runtime maintains canonical ToolCall signatures per Run. The first call is
+resolved and governed normally; a second identical `(tool_name, args)` call is
+intercepted before dispatch and becomes a bounded failed
+`repeated_tool_call` Observation. The feedback tells the model to change scope,
+arguments, or Tool and is appended through the normal ContextLedger path. No
+Tool-specific loop or second planner is introduced, and counters reset when a
+new Run starts.
+
+Normal ReAct Runs do not expose `finish` in the model Tool menu. A provider
+response with ordinary non-ToolCall text is normalized to a provider-neutral
+`final_message`, and Runtime appends the final answer and ends the Run without
+Tool resolution, governance, or execution events. `finish` is exposed only
+during explicit Goal mode, where it means “request objective evaluation” and
+must pass GoalGovernor evidence checks before the Run can end. Runtime accepts
+legacy scripted normal-mode `finish` decisions only as a compatibility final
+envelope and never dispatches them as ToolCalls.
 
 ### edit/
 
@@ -629,7 +731,6 @@ MVP tools:
 - `read_file`
 - `write_file`
 - `search_workspace`
-- `workspace_summary`
 - `list_symbols`
 - `git_status`
 - `git_diff`
@@ -760,6 +861,8 @@ The project is acceptable when:
   that can select/create Threads, submit normal and explicit Goal runs, render
   persisted Context, and complete pending approval or user-input flows through
   the existing Runtime mechanisms
+- TUI runs project bounded `Thinking`, ToolCall, and Tool-result previews while
+  work is in progress, without exposing unlimited reasoning or raw large output
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
 - risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic
@@ -767,6 +870,9 @@ The project is acceptable when:
 - OpenAI-compatible relay configuration sends the configured model id unchanged
   through either Chat Completions or Responses format and fails closed before
   network access for invalid endpoint/protocol/timeout settings
+- noisy repositories can be navigated through bounded `list_files` scopes,
+  targeted `rg_search`, and evidence-bearing `read_file` calls without a
+  redundant high-level workspace summary Tool
 
 Required deterministic demos:
 
@@ -799,7 +905,7 @@ Resolved implementation decisions:
 Deferred decisions:
 
 - richer unified-diff patch metadata support for binary patches, renames, mode changes, and fuzzy matching
-- additional real provider API adapters, streaming, fallback/multi-model routing, circuit breaking, and adapter-specific credential validation
+- additional real provider API adapters, fallback/multi-model routing, circuit breaking, and adapter-specific credential validation
 - Docker sandboxing
 - vector/RAG long-term memory
 - Web UI and remote MCP integration; the local TUI is implemented separately

@@ -46,7 +46,7 @@ class CompressionPolicy:
         self.target_ratio = target_ratio
         self.min_blocks = min_blocks
 
-    def evaluate(self, blocks: list[ContextBlock]) -> CompressionDecision:
+    def evaluate(self, blocks: list[ContextBlock], *, force: bool = False) -> CompressionDecision:
         visible = sorted(
             (block for block in blocks if block.visibility == "model_visible"),
             key=lambda block: block.sequence,
@@ -65,7 +65,7 @@ class CompressionPolicy:
         target_tokens = max(1, int(self.max_tokens * self.target_ratio))
         summary_reserve_tokens = max(64, min(512, target_tokens // 4))
 
-        if estimated_tokens < trigger_tokens:
+        if estimated_tokens < trigger_tokens and not force:
             return self._decision(
                 should_compress=False,
                 reason="below_trigger",
@@ -99,7 +99,7 @@ class CompressionPolicy:
 
         return CompressionDecision(
             should_compress=True,
-            reason="compression_required",
+            reason="manual_compression_requested" if force else "compression_required",
             estimated_tokens=estimated_tokens,
             trigger_tokens=trigger_tokens,
             target_tokens=target_tokens,

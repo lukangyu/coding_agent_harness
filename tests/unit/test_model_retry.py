@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.model.provider import ModelError, ModelResponse, ModelStreamDelta
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.retry import ModelRetryPolicy, RetryingModelProvider
 
@@ -26,6 +26,26 @@ class SequencedProvider:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+
+class FailingStreamingProvider:
+    stream = True
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, request):
+        raise AssertionError("stream path expected")
+
+    def complete_stream(self, request, on_delta):
+        self.calls += 1
+        on_delta(ModelStreamDelta("partial", 1))
+        raise ModelError(
+            code="provider_unavailable",
+            message="stream interrupted",
+            provider_id="test",
+            retryable=True,
+        )
 
 
 def response(response_id="response-1"):
@@ -64,6 +84,25 @@ def test_retry_policy_computes_deterministic_exponential_and_server_delays():
     assert [policy.delay_ms(attempt) for attempt in (1, 2, 3, 4)] == [100, 200, 400, 500]
     assert policy.delay_ms(2, retry_after_ms=350) == 350
     assert policy.delay_ms(2, retry_after_ms=900) == 500
+
+
+def test_retry_provider_does_not_replay_stream_after_observed_delta():
+    provider = FailingStreamingProvider()
+    sleeper = RecordingSleeper()
+    retrying = RetryingModelProvider(
+        provider,
+        ModelRetryPolicy(enabled=True, max_attempts=3),
+        sleeper=sleeper,
+    )
+    seen = []
+
+    with pytest.raises(ModelError) as exc:
+        retrying.complete_stream({"request_id": "stream-request"}, seen.append)
+
+    assert [delta.text for delta in seen] == ["partial"]
+    assert provider.calls == 1
+    assert sleeper.delays == []
+    assert exc.value.retry_summary["attempt_count"] == 1
 
 
 def test_retry_provider_recovers_transient_failure_with_same_request_identity():

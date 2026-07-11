@@ -1,4 +1,4 @@
-from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
+from coding_agent_harness.runtime.react_runtime import ReActRuntime, RuntimeProgressUpdate, UserInputStore
 import json
 from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.cli import _runtime_from_workspace
@@ -11,7 +11,7 @@ from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
-from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.model.provider import ModelError, ModelResponse, ModelStreamDelta
 from coding_agent_harness.model.retry import ModelRetryPolicy, RetryingModelProvider
 from coding_agent_harness.memory.service import MemoryService
 from coding_agent_harness.memory.store import MemoryStore
@@ -40,6 +40,95 @@ class SequencedRecordingProvider:
             usage={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
             cache={"cached_input_tokens": 2, "cache_hit": True},
         )
+
+
+class StreamingFinishProvider:
+    stream = True
+
+    def __init__(self):
+        self.requests = []
+
+    def complete(self, request):
+        raise AssertionError("runtime should use complete_stream")
+
+    def complete_stream(self, request, on_delta):
+        self.requests.append(request)
+        on_delta(ModelStreamDelta("streamed ", 1))
+        on_delta(ModelStreamDelta("answer", 2))
+        return ModelResponse(
+            response_id="stream-response",
+            request_id=request["request_id"],
+            content={"decision": {"tool_name": "finish", "args": {"message": "streamed answer"}}},
+            metadata={
+                "stream": True,
+                "stream_protocol": "responses",
+                "stream_chunk_count": 2,
+            },
+        )
+
+
+def test_runtime_observes_stream_deltas_but_persists_only_final_decision(tmp_path):
+    provider = StreamingFinishProvider()
+    seen = []
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        stream_observer=seen.append,
+    )
+
+    result = runtime.run_user_message("stream the answer")
+
+    assert result.status == "finished"
+    assert [delta.text for delta in seen] == ["streamed ", "answer"]
+    assert result.final_message == "streamed answer"
+    assert all(block.block_type != "model_stream_delta" for block in runtime.ledger.list())
+    assert all(event.event_type != "ModelStreamDeltaReceived" for event in result.events)
+    received = next(event for event in result.events if event.event_type == "ModelResponseReceived")
+    assert received.payload["stream_chunk_count"] == 2
+    span = next(item for item in runtime.telemetry.replay() if item.name == "model.complete")
+    assert span.metadata["stream_protocol"] == "responses"
+
+
+def test_runtime_emits_bounded_redacted_tool_progress_without_persisting_call_args(tmp_path):
+    secret = "sk-1234567890abcdef"
+    content = f"token={secret}\n" + ("x" * 3000)
+    (tmp_path / "large.txt").write_text(content, encoding="utf-8")
+    progress: list[RuntimeProgressUpdate] = []
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {
+                "decision": {
+                    "tool_name": "read_file",
+                    "args": {
+                        "path": "large.txt",
+                        "note": secret,
+                        "zz_detail": "q" * 1600,
+                    },
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ],
+        progress_observer=progress.append,
+    )
+
+    result = runtime.run_user_message("inspect")
+
+    assert result.status == "finished"
+    tool_call = next(item for item in progress if item.kind == "tool_call")
+    tool_result = next(item for item in progress if item.kind == "tool_result")
+    assert tool_call.label == tool_result.label == "read_file"
+    assert tool_call.truncated is True
+    assert tool_result.truncated is True
+    assert secret not in tool_call.content
+    assert secret not in tool_result.content
+    assert "[REDACTED:api_key]" in tool_call.content
+    assert tool_call.content.endswith("[preview truncated]")
+    assert tool_result.content.endswith("[preview truncated]")
+    assert all("note" not in event.payload for event in result.events)
+    assert all(block.block_type != "runtime_progress" for block in runtime.ledger.list())
 
 
 class NoWaitSleeper:
@@ -177,7 +266,14 @@ def test_runtime_accepts_injected_hook_chain_without_policy_replacement(tmp_path
         hook_chain=chain,
     )
 
-    result = runtime.run_user_message("try to finish")
+    result = runtime.run_goal_message(
+        "try to finish",
+        goal_spec=GoalSpec(
+            goal_id="goal-hook-finish",
+            objective="finish through governance",
+            success_criteria=["fact:tool:read_file:succeeded"],
+        ),
+    )
 
     assert result.status == "blocked"
     pre_hook = next(event for event in result.events if event.event_type == "PreHookEvaluated")
@@ -612,6 +708,40 @@ def test_runtime_compresses_context_before_normal_model_request(tmp_path):
     for event in result.events:
         if event.event_type.startswith("ContextCompression"):
             assert {"content", "summary", "messages", "source_blocks", "prompt"}.isdisjoint(event.payload)
+
+
+def test_runtime_manual_compaction_works_when_automatic_compression_is_disabled(tmp_path):
+    provider = SequencedRecordingProvider([{"summary": "manual summary"}])
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted",
+        context_max_tokens=1000,
+        compression_policy=None,
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+    )
+    old = runtime.ledger.append(
+        source="tool_result", block_type="observation", content="old observation"
+    )
+    runtime.ledger.append(source="user", block_type="message", content="latest request")
+    runtime.ledger.append(
+        source="tool_result", block_type="observation", content="latest observation"
+    )
+
+    status = runtime.compact_context()
+
+    assert status == "compacted"
+    checkpoint = next(
+        block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint"
+    )
+    assert checkpoint.content == "manual summary"
+    assert checkpoint.metadata["covered_block_ids"] == [old.block_id]
+    event_types = [event.event_type for event in runtime.events.replay()]
+    assert "ContextCompressionRequested" in event_types
+    assert "ContextCompressionCompleted" in event_types
 
 
 def test_workspace_runtime_uses_enabled_compression_before_normal_model_request(tmp_path):
@@ -1654,7 +1784,7 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert request["messages"][0]["content"] == "read README"
     assert request["messages"][0]["metadata"]["source"] == "user"
     assert request["messages"][0]["metadata"]["block_type"] == "message"
-    assert {schema["name"] for schema in request["tool_schemas"]} == {"finish", "read_file"}
+    assert {schema["name"] for schema in request["tool_schemas"]} == {"read_file"}
     assert "cache_prefix_hash" in request["metadata"]
     assert request["metadata"]["thread_id"] == runtime.thread_id
     assert request["metadata"]["context_window"]["selected_blocks"] == 1
@@ -1668,7 +1798,7 @@ def test_runtime_passes_context_window_and_visible_tools_to_model(tmp_path):
     assert prepared_event.payload["cache_prefix_hash"] == request["metadata"]["cache_prefix_hash"]
     assert prepared_event.payload["estimated_tokens"] == request["metadata"]["estimated_tokens"]
     assert prepared_event.payload["selected_blocks"] == 1
-    assert prepared_event.payload["tool_schema_count"] == 2
+    assert prepared_event.payload["tool_schema_count"] == 1
     assert "messages" not in prepared_event.payload
     assert "tool_schemas" not in prepared_event.payload
     assert response_event.payload["request_id"] == prepared_event.payload["request_id"]
@@ -2023,24 +2153,55 @@ def test_worker_runtimes_isolate_scratchpad_and_share_session_summary(tmp_path):
     ]
 
 
-def test_runtime_executes_workspace_summary_tool(tmp_path):
-    (tmp_path / "README.md").write_text("hello\n", encoding="utf-8")
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "main.py").write_text("print('hello')\n", encoding="utf-8")
+def test_runtime_builtin_tool_menu_does_not_expose_workspace_summary(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
         model_script=[
-            {"decision": {"tool_name": "workspace_summary", "args": {"max_files": 10}}},
-            {"decision": {"tool_name": "finish", "args": {"message": "summarized"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
         ],
     )
 
-    result = runtime.run_user_message("summarize workspace")
+    request = runtime._build_model_request("tool-menu-check")
+
+    assert "workspace_summary" not in {schema["name"] for schema in request.tool_schemas}
+
+
+def test_runtime_blocks_identical_tool_call_before_second_dispatch_and_feeds_back(tmp_path):
+    (tmp_path / "README.md").write_text("evidence\n", encoding="utf-8")
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "list_files", "args": {"path": "."}}},
+            {"decision": {"tool_name": "list_files", "args": {"path": "."}}},
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("inspect")
 
     assert result.status == "finished"
-    summary = next(obs for obs in result.observations if obs.tool_name == "workspace_summary")
-    assert "files: 2" in summary.content
-    assert "src/main.py" in summary.content
+    started = [
+        event.payload["tool_name"]
+        for event in result.events
+        if event.event_type == "ToolExecutionStarted"
+    ]
+    assert started.count("list_files") == 1
+    repeated = [
+        observation
+        for observation in result.observations
+        if observation.metadata.get("classification") == "repeated_tool_call"
+    ]
+    assert len(repeated) == 1
+    assert repeated[0].tool_name == "list_files"
+    assert repeated[0].ok is False
+    assert "choose different arguments" in repeated[0].content.lower()
+    assert any(
+        block.block_type == "observation"
+        and block.metadata.get("classification") == "repeated_tool_call"
+        for block in runtime.ledger.list()
+    )
+    assert any(event.event_type == "RepeatedToolCallBlocked" for event in result.events)
 
 
 def test_runtime_executes_list_symbols_tool(tmp_path):
@@ -2224,3 +2385,90 @@ def test_runtime_rejects_run_command_invalid_purpose_enum(tmp_path):
     observation = next(obs for obs in result.observations if obs.tool_name == "run_command")
     assert observation.ok is False
     assert observation.content == "tool argument purpose must be one of: test, lint, typecheck, build"
+
+
+def test_runtime_projects_correlated_tool_call_and_observation_into_next_request(tmp_path):
+    (tmp_path / "README.md").write_text("evidence\n", encoding="utf-8")
+    provider = SequencedRecordingProvider(
+        [
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ]
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"read_file", "finish"},
+    )
+
+    result = runtime.run_user_message("inspect")
+
+    assert result.status == "finished"
+    exchange = [
+        message
+        for message in provider.requests[1]["messages"]
+        if message["role"] in {"assistant_tool_call", "tool_observation"}
+    ]
+    assert [message["role"] for message in exchange] == [
+        "assistant_tool_call",
+        "tool_observation",
+    ]
+    assert exchange[0]["content"] == '{"path":"README.md"}'
+    assert exchange[0]["metadata"]["tool_name"] == "read_file"
+    assert exchange[0]["metadata"]["tool_call_id"] == exchange[1]["metadata"]["tool_call_id"]
+    assert exchange[1]["content"] == "evidence\n"
+    assert all("README.md" not in json.dumps(event.payload) for event in result.events)
+
+
+def test_normal_runtime_finishes_from_natural_model_text_without_tool_dispatch(tmp_path):
+    provider = SequencedRecordingProvider([{"final_message": "analysis complete"}])
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"read_file", "finish"},
+    )
+
+    result = runtime.run_user_message("analyze")
+
+    assert result.status == "finished"
+    assert result.final_message == "analysis complete"
+    assert "finish" not in {tool["name"] for tool in provider.requests[0]["tool_schemas"]}
+    assert not any(event.event_type == "ToolCallProposed" for event in result.events)
+    assert not any(event.event_type == "ToolExecutionStarted" for event in result.events)
+
+
+def test_finish_schema_is_visible_only_when_goal_mode_is_active(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[],
+        visible_tool_names={"read_file", "finish"},
+    )
+
+    runtime._goal_mode_active = False
+    normal = runtime._build_model_request("normal")
+    runtime._goal_mode_active = True
+    goal = runtime._build_model_request("goal")
+
+    assert {tool["name"] for tool in normal.tool_schemas} == {"read_file"}
+    assert {tool["name"] for tool in goal.tool_schemas} == {"read_file", "finish"}
+
+
+def test_legacy_normal_finish_envelope_becomes_final_without_tool_dispatch(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "finish", "args": {"message": "legacy done"}}},
+        ],
+    )
+
+    result = runtime.run_user_message("finish naturally")
+
+    assert result.status == "finished"
+    assert result.final_message == "legacy done"
+    assert not any(
+        event.event_type == "ToolExecutionStarted"
+        and event.payload.get("tool_name") == "finish"
+        for event in result.events
+    )

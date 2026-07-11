@@ -9,6 +9,7 @@ from typing import Any
 
 from coding_agent_harness.agent.profile import AgentProfileRegistry
 from coding_agent_harness.config.loader import ConfigLoadError, ConfigLoader
+from coding_agent_harness.config.paths import global_credentials_path, global_settings_path
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ConfigSnapshot
@@ -91,14 +92,20 @@ def main() -> int:
     credentials = subparsers.add_parser("credentials")
     credential_subparsers = credentials.add_subparsers(dest="credential_command", required=True)
     credential_set = credential_subparsers.add_parser("set")
-    credential_set.add_argument("--workspace", required=True)
+    credential_set_scope = credential_set.add_mutually_exclusive_group(required=True)
+    credential_set_scope.add_argument("--workspace")
+    credential_set_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_set.add_argument("--provider", required=True)
     credential_set.add_argument("--secret-stdin", action="store_true", required=True)
     credential_status = credential_subparsers.add_parser("status")
-    credential_status.add_argument("--workspace", required=True)
+    credential_status_scope = credential_status.add_mutually_exclusive_group(required=True)
+    credential_status_scope.add_argument("--workspace")
+    credential_status_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_status.add_argument("--provider", required=True)
     credential_clear = credential_subparsers.add_parser("clear")
-    credential_clear.add_argument("--workspace", required=True)
+    credential_clear_scope = credential_clear.add_mutually_exclusive_group(required=True)
+    credential_clear_scope.add_argument("--workspace")
+    credential_clear_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_clear.add_argument("--provider", required=True)
 
     session = subparsers.add_parser("session")
@@ -204,7 +211,11 @@ def _dispatch(args: argparse.Namespace) -> int:
             return 0 if report.ok else 1
         return 2
     if args.command == "credentials":
-        store = _credential_store(Path(args.workspace))
+        store = (
+            _global_credential_store()
+            if args.global_scope
+            else _credential_store(Path(args.workspace))
+        )
         if args.credential_command == "set":
             status = store.set(args.provider, sys.stdin.read().strip())
             print(json.dumps(_credential_status_to_dict(status), sort_keys=True))
@@ -448,7 +459,7 @@ def _context_runtime_options(
     if not isinstance(context_settings, dict):
         raise CliBootstrapError(code="context_configuration_invalid", provider_id=provider_id)
 
-    max_tokens = context_settings.get("max_tokens", 4000)
+    max_tokens = context_settings.get("max_tokens", 200_000)
     if type(max_tokens) is not int or max_tokens < 1:
         raise CliBootstrapError(code="context_configuration_invalid", provider_id=provider_id)
 
@@ -459,10 +470,12 @@ def _context_runtime_options(
     if not isinstance(enabled, bool):
         raise CliBootstrapError(code="context_compression_configuration_invalid", provider_id=provider_id)
     if not enabled:
+        registry = prompt_registry or PromptRegistry().load_builtin()
+        prompt = registry.get("builtin.compression.context-summary", version="1")
         return {
             "context_max_tokens": max_tokens,
             "compression_policy": None,
-            "context_compressor": None,
+            "context_compressor": ModelContextCompressor(model, prompt),
         }
 
     trigger_ratio = compression_settings.get("trigger_ratio", 0.8)
@@ -614,7 +627,7 @@ def _hook_runtime_options(
 
 
 def _max_turns(snapshot: ConfigSnapshot) -> int:
-    value = snapshot.normalized_settings.get("runtime", {}).get("max_turns", 10)
+    value = snapshot.normalized_settings.get("runtime", {}).get("max_turns", 50)
     return int(value)
 
 
@@ -700,7 +713,18 @@ def _pending_control_thread_id(
 
 
 def _credential_store(workspace: Path) -> ModelCredentialStore:
-    return ModelCredentialStore(workspace / ".coding-agent" / "credentials.json")
+    return ModelCredentialStore(
+        workspace / ".coding-agent" / "credentials.json",
+        fallback=_global_credential_store(),
+    )
+
+
+def _global_credential_store() -> ModelCredentialStore:
+    return ModelCredentialStore(
+        global_credentials_path(),
+        scope="global",
+        plaintext_settings_path=global_settings_path(),
+    )
 
 
 def _credential_status_to_dict(status: ProviderCredentialStatus) -> dict:
@@ -713,7 +737,7 @@ def _print_bootstrap_error(code: str, provider_id: str | None) -> None:
         error["provider_id"] = provider_id
     if code == "provider_credentials_missing" and provider_id in {"openai", "openai_compatible"}:
         error["setup_command"] = (
-            "coding-agent-harness credentials set --workspace WORKSPACE "
+            "coding-agent-harness credentials set --global "
             f"--provider {provider_id} --secret-stdin"
         )
     print(json.dumps({"error": error}, sort_keys=True), file=sys.stderr)

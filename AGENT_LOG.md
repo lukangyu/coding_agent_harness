@@ -392,3 +392,81 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Extended the existing OpenAI adapter with `chat_completions` and `responses` strategies, custom base URL/model/timeout settings, provider-aware errors, and compatible credential lookup.
 - Added strict relay URL/protocol/model/timeout validation, empty-tool-call compatibility, usage/cache normalization, and an offline local HTTP relay Runtime test.
 - Final OpenAI-compatible verification: `make test` passed with 595 tests.
+- Revised the TUI ownership model after review: user conversations now map to
+  Sessions, `/new` creates a Session, `/resume` activates a prior Session, and
+  Primary/Worker Thread lifecycle stays internal to Runtime and lifecycle services.
+- Replaced visible Thread buttons, picker, archive controls, and Run/Goal select
+  with a slash-command palette, `/agents`, `/skills`, `/resume`, `/compact`,
+  `/new`, `/mode`, and `/help`; Enter sends and Shift+Enter inserts a newline.
+- Added a real Runtime manual-compaction entry point reusing CompressionPolicy,
+  ModelContextCompressor, events, telemetry, and append-only SummaryCheckpoint.
+- Verified the final command palette visually at 120x36 and 80x24, corrected
+  command clipping, and passed the complete deterministic suite with 603 tests.
+- Added and accepted Current Task C17 for opt-in OpenAI SSE streaming before
+  implementation, preserving the provider-neutral Runtime boundary.
+- Added `StreamingModelProvider`, SSE transport parsing, Responses and Chat
+  stream assemblers, strict `model.stream` configuration, and bounded stream
+  diagnostics without persisting delta content.
+- Wired ordered text deltas through Runtime and TUI while retaining final-only
+  Decision parsing and Tool dispatch. Streaming retry stops after the first
+  externally observed delta to prevent duplicate output.
+- Verified both protocols with fake transports, a real local HTTP SSE relay,
+  partial Tool JSON rejection, retry behavior, Runtime telemetry, and live TUI
+  projection. Final `make test`: 612 passed.
+- Added and accepted Current Task C18 for global user configuration. Settings
+  now merge defaults < global < workspace < explicit overrides; project rules
+  remain workspace-local.
+- Added explicit `credentials --global` lifecycle and workspace-over-global
+  credential fallback without copying secrets between scopes. Test runs force
+  an isolated global directory through `LITTLE_CODE_CONFIG_HOME`.
+- Verified a fresh workspace can construct its real Provider using only global
+  settings and credentials. Final `make test`: 617 passed.
+- Added an explicit global-settings plaintext API-key fallback. ConfigLoader
+  strips `model.api_key` before snapshot/hash construction, workspace settings
+  reject the field, and CredentialStore reads it only from the user-level file.
+- Documented the plaintext threat model and manual clear behavior. Final
+  `make test`: 619 passed.
+- Diagnosed a real `njusehub.info` stream failure: later Chat Completions
+  tool-call deltas sent an empty function name, which incorrectly overwrote
+  the initial `workspace_summary` name. Empty name fragments are now ignored;
+  a real relay request normalized successfully and the suite remains at 619
+  passed.
+- Added and accepted Current Tasks C19-C23 after repeated real-provider
+  `dianping` runs exposed navigation, context, protocol-history, completion,
+  and scoped-read defects that deterministic happy-path tests had missed.
+- Removed the redundant `workspace_summary` Tool from Registry, dispatcher,
+  handler, Skill projection, current docs, and tests. Strengthened `list_files`
+  and `rg_search` noise filtering for IDE, Maven cache, build output, macOS
+  metadata, stress-result bundles, logs, and binaries; prioritized manifests
+  and README files without introducing another summary abstraction.
+- Added bounded TUI `Thinking`, ToolCall, and Tool-result progress projection.
+  Provider reasoning deltas are typed separately; Runtime previews are
+  secret-redacted and explicitly truncated, while full results remain in the
+  existing Observation/Artifact path.
+- Reworked ContextWindow selection to preserve pinned instructions, the active
+  user anchor, and the newest feedback suffix. Raised the default context budget
+  to 200,000 estimated tokens and the product Turn limit to 50.
+- Added a deterministic per-Run repeated ToolCall signature guard. Identical
+  calls are blocked before dispatcher execution and produce model-visible
+  `repeated_tool_call` feedback with slim replay events.
+- Added append-only provider-neutral `model_tool_call` blocks correlated to
+  Tool observations. Chat Completions now receives native
+  `assistant.tool_calls -> role=tool` history and Responses receives native
+  `function_call -> function_call_output` items.
+- Corrected completion semantics: normal ReAct menus hide `finish` and ordinary
+  model text becomes `final_message` without Tool dispatch. Explicit Goal mode
+  alone exposes `finish` for GoalGovernor evaluation; old Mock finish envelopes
+  remain a no-dispatch compatibility input.
+- Implemented 1-based inclusive `read_file(start,end)` ranges and relative
+  `rg_search(path)` scope. This fixed real loops caused by repeatedly returning
+  the first 4,000 characters or searching the entire repository.
+- Real relay verification used clean Sessions `workspace-session-0004` through
+  `workspace-session-0007`. The final run on `workspace-thread-0007` reached
+  natural `RunFinished` at Turn 50 with no finish Tool execution, no repeated
+  calls, three scoped file listings, and 46 distinct file/range reads covering
+  README, Maven modules, startup/configuration, controllers, services,
+  listeners, Lua scripts, cache/login/reconciliation/reliable-message code,
+  SQL, and risk paths. It produced a complete Chinese architecture and risk
+  report.
+- Final deterministic verification after the real-run fixes: `make test`
+  passed with 632 tests.

@@ -45,3 +45,38 @@ def test_credential_store_writes_workspace_local_file(tmp_path):
     assert credentials_path.exists()
     payload = json.loads(credentials_path.read_text(encoding="utf-8"))
     assert payload["openai"]["secret"] == "secret"
+
+
+def test_workspace_credential_store_falls_back_to_global_and_overrides_locally(tmp_path):
+    global_store = ModelCredentialStore(
+        tmp_path / "global" / "credentials.json", scope="global"
+    )
+    global_store.set("openai_compatible", "global-secret")
+    workspace_store = ModelCredentialStore(
+        tmp_path / "workspace" / "credentials.json",
+        fallback=global_store,
+    )
+
+    assert workspace_store.get_secret("openai_compatible") == "global-secret"
+    assert workspace_store.status("openai_compatible").secret_ref == "global:openai_compatible"
+
+    workspace_store.set("openai_compatible", "workspace-secret")
+
+    assert workspace_store.get_secret("openai_compatible") == "workspace-secret"
+    assert workspace_store.status("openai_compatible").secret_ref == "workspace:openai_compatible"
+
+
+def test_global_credential_store_reads_plaintext_settings_fallback(tmp_path):
+    settings = tmp_path / "settings.toml"
+    settings.write_text(
+        '[model]\nprovider = "openai_compatible"\napi_key = "settings-secret"\n',
+        encoding="utf-8",
+    )
+    store = ModelCredentialStore(
+        tmp_path / "credentials.json",
+        scope="global",
+        plaintext_settings_path=settings,
+    )
+
+    assert store.get_secret("openai_compatible") == "settings-secret"
+    assert store.status("openai_compatible").secret_ref == "global_settings:openai_compatible"

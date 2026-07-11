@@ -50,6 +50,21 @@ def test_session_store_reloads_latest_snapshot_and_continues_ids(tmp_path):
     ).active_thread_id is None
 
 
+def test_session_store_switches_active_session_within_workspace():
+    store = SessionStore(DeterministicIdProvider(prefix="workspace"))
+    first = store.create_session("/tmp/work", title="First conversation")
+    second = store.create_session("/tmp/work", title="Second conversation")
+
+    assert store.get_session(first.session_id).status == "inactive"
+    assert store.get_active_session("/tmp/work").session_id == second.session_id
+
+    resumed = store.activate_session(first.session_id)
+
+    assert resumed.status == "active"
+    assert store.get_session(second.session_id).status == "inactive"
+    assert store.get_active_session("/tmp/work").session_id == first.session_id
+
+
 def test_thread_store_reloads_snapshots_messages_and_continues_ids(tmp_path):
     thread_path = tmp_path / "threads.jsonl"
     message_path = tmp_path / "messages.jsonl"

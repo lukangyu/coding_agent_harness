@@ -162,15 +162,16 @@ Agent 可调用的一切能力都表示为 `Tool`，一次调用表示为 `ToolC
 - 离线 `MockModelProvider`、官方 OpenAI Responses Provider，以及支持 Chat Completions/Responses 的 OpenAI-compatible 中转站 Provider；
 - Provider Factory、模型身份、Token/Latency/Cache 指标；
 - 可配置的瞬时错误重试 Decorator，默认关闭；
+- TUI 有界展示模型提供的 Thinking、ToolCall 参数预览和 Tool 结果预览，长内容明确省略；
 - Decision Schema 校验、标准化和一次有界结构修复；
 - 无效决策和 Model Error 转为 Observation，进入正常反馈循环。
 
 ### 统一 Tool 系统
 
-- 工作区：`read_file`、`list_files`、`rg_search`、`workspace_summary`、`list_symbols`、`git_status`、`git_diff`、`git_diff_summary`；
+- 工作区：`read_file`、`list_files`、`rg_search`、`list_symbols`、`git_status`、`git_diff`、`git_diff_summary`；
 - 编辑：`write_file`、`apply_patch`、`rollback_to_checkpoint`；
 - 执行：`run_command`，通过 `purpose=test|lint|typecheck|build` 形成客观反馈；
-- 控制：`ask_user`、`update_plan`、`finish`；
+- 控制：`ask_user`、`update_plan`；`finish` 仅在显式 Goal 模式注入，用于请求目标验收；
 - Artifact：`read_artifact`、`list_artifacts`；
 - 记忆：`write_memory`、`search_memory`、`get_memory`；
 - Worker：spawn、run、send、list、close、get messages、merge result 的完整管理链路。
@@ -255,7 +256,7 @@ workspace=$(mktemp -d)
 cat > "$workspace/model.json" <<'JSON'
 [
   {"decision": {"tool_name": "list_files", "args": {"path": "."}}},
-  {"decision": {"tool_name": "finish", "args": {"message": "workspace inspected"}}}
+  {"final_message": "workspace inspected"}
 ]
 JSON
 
@@ -317,27 +318,39 @@ TUI 是现有 Harness 的交互适配器，不是另一套 Agent。它与 CLI �
 
 界面采用类似 Codex CLI 的单列对话布局，并提供：
 
-- 顶部状态行：显示 Workspace、Thread、Profile、Provider、Model 与 Runtime 状态；
+- 顶部状态行：显示 Workspace、Profile、Provider、Model 与 Runtime 状态；
 - 单列 Conversation：连续显示用户消息、Tool Observation、Goal Feedback、摘要与 Agent 输出；
-- Thread Picker：通过 `Ctrl+T` 或 `/threads` 打开，新建、切换和归档 Thread；Worker 轨迹为只读检查视图；
-- 底部 Composer：通过明确的 `Run` / `Goal` 模式提交任务；
+- Slash Command Palette：输入 `/` 即可查看并按前缀过滤当前命令；
+- Session 对话：`/new` 创建新 Session，`/resume` 按标题恢复历史 Session；用户不直接管理 Thread；
+- Worker 查看：`/agents` 只读显示当前 Session 中的子 Agent，不允许用户切换到 Worker Thread；
+- 底部 Composer：普通输入默认为 Run，使用 `/mode goal` 显式进入 Goal 模式；
 - Goal 输入：填写 Objective 和一条或多条 Success Criteria，不会从普通消息自动推断 Goal；
 - 审批操作条：危险 ToolCall 暂停时显示 Tool 与原因，可执行 `Allow` 或 `Deny`；
 - 提问恢复：`ask_user` 暂停时，Composer 自动切换为回答入口；
 - 后台执行：模型和 Runtime 调用在线程 Worker 中运行，终端输入循环不会被冻结；
 - 窄屏模式：80×24 终端仍保留状态行、Conversation、Composer 和审批/回答操作。
 
-Composer 还支持本地命令：`/threads`、`/new`、`/archive`、`/mode run`、`/mode goal` 和 `/help`。这些命令只控制 TUI，不会发送给模型。
+Composer 支持以下本地命令。这些命令不会发送给模型：
+
+| 命令 | 作用 |
+| --- | --- |
+| `/help` | 显示全部命令 |
+| `/new` | 创建并切换到新的用户 Session |
+| `/resume` | 从历史 Session 列表恢复对话 |
+| `/agents` | 只读查看当前 Worker/Subagent |
+| `/skills` | 查看当前 Profile 注入的 Skill |
+| `/compact` | 手动调用 Runtime 上下文压缩并写入 SummaryCheckpoint |
+| `/mode run` | 切换为普通运行模式 |
+| `/mode goal` | 显式切换为 Goal 模式 |
 
 常用快捷键：
 
 | 快捷键 | 操作 |
 | --- | --- |
-| `Ctrl+Enter` | 发送消息或回答 |
-| `Ctrl+T` | 打开 Thread Picker |
-| `Ctrl+N` | 新建 Thread |
+| `Enter` | 发送消息、回答或执行 Slash Command |
+| `Shift+Enter` | 在输入框中插入换行 |
 | `Ctrl+R` | 刷新 Workspace |
-| `Ctrl+C` | 提交当前 Thread 的取消请求 |
+| `Ctrl+C` | 提交当前运行的取消请求 |
 | `Ctrl+Q` | 退出 TUI |
 
 使用 OpenAI 时不传 `--model-script`，凭据仍通过 `credentials set --secret-stdin` 配置。TUI 只显示稳定错误码，不把异常文本、模型原始载荷或 Secret 写入通知。
@@ -389,6 +402,8 @@ max_turns = 12
 visible = "all"
 ```
 
+默认值为 `max_turns = 50`；上例展示如何为成本敏感的工作区主动收紧预算。
+
 启用 Provider Retry：
 
 ```toml
@@ -403,7 +418,7 @@ max_delay_ms = 2000
 
 ```toml
 [context]
-max_tokens = 4000
+max_tokens = 200000
 
 [context.compression]
 enabled = true
@@ -462,6 +477,51 @@ coding-agent-harness credentials clear --workspace . --provider openai
 
 ## OpenAI 兼容中转站
 
+模型配置支持用户级全局配置。默认位置为：
+
+```text
+~/.config/little_code/settings.toml
+~/.config/little_code/credentials.json
+```
+
+优先级为：内置默认值 < 全局配置 < 当前项目 `.coding-agent/settings.toml`。
+因此通常只需全局配置一次；个别项目需要不同模型时再添加项目配置覆盖。
+
+全局 API Key 使用以下命令设置，不需要在每个项目重复配置：
+
+```bash
+read -s API_KEY
+printf "%s" "$API_KEY" | coding-agent-harness credentials set \
+  --global \
+  --provider openai_compatible \
+  --secret-stdin
+unset API_KEY
+```
+
+检查或清除全局凭据：
+
+```bash
+coding-agent-harness credentials status --global --provider openai_compatible
+coding-agent-harness credentials clear --global --provider openai_compatible
+```
+
+使用 `--workspace PATH` 设置的项目凭据优先于全局凭据，适合某个项目需要
+单独账号的情况。全局和项目 Secret 不会被自动复制。
+
+也可以按明确的明文风险接受方式，直接在全局 `settings.toml` 中填写：
+
+```toml
+[model]
+provider = "openai_compatible"
+api_key = "在这里填写 API Key"
+```
+
+该字段只允许出现在用户级全局配置中，项目 `.coding-agent/settings.toml`
+出现 `api_key` 会被拒绝。ConfigLoader 会在创建 ConfigSnapshot 前删除该
+字段，因此它不会进入配置 Hash、Runtime、事件或 Telemetry。但文件仍是
+本地明文，拥有相应文件系统权限的进程可以读取；使用后请确保权限为
+`0600`。若使用这种方式，清除凭据需要手工删除 `api_key` 行。
+
 支持使用 OpenAI-compatible 中转站、自定义模型名称和两种 OpenAI 请求格式。创建或修改 `.coding-agent/settings.toml`：
 
 ```toml
@@ -471,6 +531,7 @@ protocol = "chat_completions"
 base_url = "https://relay.example.com/v1"
 model = "relay-model-id"
 timeout_seconds = 60
+stream = true
 ```
 
 字段说明：
@@ -481,6 +542,15 @@ timeout_seconds = 60
 - `base_url`：填写 API 根地址，例如 `https://relay.example.com/v1`，不要包含 `/chat/completions` 或 `/responses`；
 - `model`：中转站提供的模型 ID 或别名，Harness 会原样发送；
 - `timeout_seconds`：请求超时，允许 `1` 到 `600` 秒。
+- `stream = true`：启用 SSE 流式输出；默认 `false`，便于兼容不支持流式响应的中转站。
+
+流式模式支持官方 OpenAI Responses、OpenAI-compatible Responses 和 Chat
+Completions。TUI 会区分显示文本增量与模型提供的 reasoning 增量，并在
+Tool 执行阶段显示脱敏、有长度上限的 ToolCall 参数和 Tool 结果预览；长
+内容明确标记省略。函数名和参数会在 Provider 内部完整缓冲，只有流结束且
+JSON/Decision 校验通过后才允许执行 Tool。增量内容不逐片写入
+ContextLedger 或 EventStore，最终完整 Tool 结果仍由 Observation/Artifact
+机制管理并可确定性回放。
 
 通过安全凭据入口设置中转站 API Key：
 
@@ -584,7 +654,7 @@ docker run --rm -it \
 
 ## 已知限制
 
-- 当前真实 Provider 支持官方 OpenAI Responses 和 OpenAI-compatible Chat Completions/Responses，但仍是非流式实现；Anthropic、Provider Fallback、Streaming 和复杂 Model Routing 尚未实现；
+- 当前真实 Provider 支持官方 OpenAI Responses 和 OpenAI-compatible Chat Completions/Responses，并可选择 SSE 流式输出；Anthropic、Provider Fallback 和复杂 Model Routing 尚未实现；
 - Runtime 当前顺序执行，每 Turn 一个 ToolCall；Worker 同步运行，不支持并发、嵌套 Worker 和完整取消传播；
 - 没有 Docker/OS 强 Sandbox，`run_command` 仍是宿主进程；
 - Memory 为文件型 Scope Memory，没有 Embedding、Vector/RAG 和跨 Session 长期语义记忆；

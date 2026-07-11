@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tomllib
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from coding_agent_harness.core.contracts import ConfigSnapshot
+from coding_agent_harness.config.paths import global_settings_path
 
 
 class ConfigLoadError(RuntimeError):
@@ -17,12 +19,34 @@ class ConfigLoadError(RuntimeError):
 
 
 class ConfigLoader:
-    def __init__(self, env: dict[str, str] | None = None) -> None:
-        self.env = env or {}
+    def __init__(
+        self,
+        env: dict[str, str] | None = None,
+        global_config_dir: str | Path | None = None,
+    ) -> None:
+        self.env = dict(os.environ) if env is None else dict(env)
+        self._global_config_dir = Path(global_config_dir) if global_config_dir is not None else None
 
     def load(self, workspace_root: str | Path, overrides: dict[str, Any] | None = None) -> ConfigSnapshot:
         root = Path(workspace_root)
         settings = self.default_settings()
+        settings_path_global = (
+            self._global_config_dir / "settings.toml"
+            if self._global_config_dir is not None
+            else global_settings_path(self.env)
+        )
+        if settings_path_global.exists():
+            try:
+                global_settings = tomllib.loads(
+                    settings_path_global.read_text(encoding="utf-8")
+                )
+            except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+                raise ConfigLoadError() from exc
+            global_settings = deepcopy(global_settings)
+            global_model = global_settings.get("model")
+            if isinstance(global_model, dict):
+                global_model.pop("api_key", None)
+            settings = self._deep_merge(settings, global_settings)
         settings_path = root / ".coding-agent" / "settings.toml"
         if settings_path.exists():
             try:
@@ -31,6 +55,9 @@ class ConfigLoader:
                 )
             except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
                 raise ConfigLoadError() from exc
+            workspace_model = workspace_settings.get("model")
+            if isinstance(workspace_model, dict) and "api_key" in workspace_model:
+                raise ConfigLoadError()
             settings = self._deep_merge(settings, workspace_settings)
         if overrides:
             settings = self._deep_merge(settings, overrides)
@@ -59,7 +86,7 @@ class ConfigLoader:
             },
             "context": {
                 "token_estimator": "approx_char_div_4",
-                "max_tokens": 8000,
+                "max_tokens": 200_000,
                 "compression": {
                     "enabled": False,
                     "trigger_ratio": 0.8,
@@ -84,7 +111,7 @@ class ConfigLoader:
                 },
             },
             "runtime": {
-                "max_turns": 10,
+                "max_turns": 50,
             },
             "tools": {
                 "visible": "all",

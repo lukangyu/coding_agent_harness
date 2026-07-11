@@ -113,6 +113,50 @@ class ArtifactHandlers:
 
 
 class WorkspaceHandlers:
+    _IGNORED_DIRECTORY_NAMES = frozenset(
+        {
+            ".coding-agent",
+            ".git",
+            ".gradle",
+            ".idea",
+            ".m2",
+            ".pytest_cache",
+            ".venv",
+            ".vscode",
+            "__MACOSX",
+            "__pycache__",
+            "arthas-output",
+            "bower_components",
+            "build",
+            "coverage",
+            "dist",
+            "node_modules",
+            "out",
+            "target",
+            "venv",
+        }
+    )
+    _IGNORED_FILE_SUFFIXES = frozenset(
+        {".class", ".jar", ".log", ".o", ".obj", ".out", ".pyc", ".pyo", ".so"}
+    )
+    _PROJECT_ENTRY_NAMES = frozenset(
+        {
+            "build.gradle",
+            "build.gradle.kts",
+            "cargo.toml",
+            "composer.json",
+            "gemfile",
+            "go.mod",
+            "makefile",
+            "package.json",
+            "pom.xml",
+            "pyproject.toml",
+            "requirements.txt",
+            "settings.gradle",
+            "settings.gradle.kts",
+        }
+    )
+
     def __init__(self, workspace_root: str | Path, timeout_seconds: int = 30, sandbox_policy: SandboxPolicy | None = None) -> None:
         self.sandbox_policy = sandbox_policy or SandboxPolicy(workspace_root, default_timeout_seconds=timeout_seconds)
         self.workspace_root = self.sandbox_policy.workspace_root
@@ -124,20 +168,66 @@ class WorkspaceHandlers:
             path = self.sandbox_policy.resolve_read_path(str(args["path"]))
         except SandboxViolation as exc:
             return self._sandbox_result("read_file", exc)
-        return RawToolResult(tool_name="read_file", ok=True, stdout=path.read_text(encoding="utf-8"))
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        total_lines = len(lines)
+        start = args.get("start", 1)
+        end = args.get("end", total_lines)
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or start < 1
+            or end < start
+        ):
+            return RawToolResult(
+                tool_name="read_file",
+                ok=False,
+                stderr="read_file range must use positive 1-based lines with end >= start",
+            )
+        if total_lines and start > total_lines:
+            return RawToolResult(
+                tool_name="read_file",
+                ok=False,
+                stderr=f"read_file start line {start} exceeds file length {total_lines}",
+            )
+        effective_end = min(end, total_lines)
+        relative = str(path.relative_to(self.workspace_root))
+        return RawToolResult(
+            tool_name="read_file",
+            ok=True,
+            stdout="".join(lines[start - 1 : effective_end]),
+            metadata={
+                "path": relative,
+                "start": start,
+                "end": effective_end,
+                "total_lines": total_lines,
+            },
+        )
 
     def list_files(self, args: dict[str, Any]) -> RawToolResult:
         root = self._workspace_path(str(args.get("path", ".")))
         max_files = int(args.get("max_files", 200))
-        files = []
+        candidates: list[Path] = []
         for path in sorted(root.rglob("*")):
-            if len(files) >= max_files:
-                break
-            if ".git" in path.relative_to(self.workspace_root).parts:
+            relative = path.relative_to(self.workspace_root)
+            if self._is_ignored_workspace_path(relative):
                 continue
             if path.is_file() and not self.sandbox_policy.is_protected_read_path(path):
-                files.append(str(path.relative_to(self.workspace_root)))
-        return RawToolResult(tool_name="list_files", ok=True, stdout="\n".join(files))
+                candidates.append(relative)
+        candidates.sort(key=self._workspace_path_sort_key)
+        files = [str(path) for path in candidates[:max_files]]
+        total_files = len(candidates)
+        relative_root = str(root.relative_to(self.workspace_root)) or "."
+        return RawToolResult(
+            tool_name="list_files",
+            ok=True,
+            stdout="\n".join(files),
+            metadata={
+                "file_count": total_files,
+                "listed_count": len(files),
+                "truncated": total_files > len(files),
+                "root": relative_root,
+            },
+        )
 
     def write_file(self, args: dict[str, Any]) -> RawToolResult:
         try:
@@ -152,6 +242,11 @@ class WorkspaceHandlers:
     def rg_search(self, args: dict[str, Any]) -> RawToolResult:
         query = str(args["query"])
         max_results = int(args.get("max_results", 100))
+        try:
+            root = self._workspace_path(str(args.get("path", ".")))
+        except SandboxViolation as exc:
+            return self._sandbox_result("rg_search", exc)
+        relative_root = str(root.relative_to(self.workspace_root)) or "."
         if shutil.which("rg") is not None:
             completed = subprocess.run(
                 [
@@ -159,11 +254,10 @@ class WorkspaceHandlers:
                     "--line-number",
                     "--color",
                     "never",
-                    "--glob",
-                    "!.coding-agent/credentials.json",
+                    *self._rg_ignore_globs(),
                     "--",
                     query,
-                    ".",
+                    relative_root,
                 ],
                 cwd=self.workspace_root,
                 text=True,
@@ -185,44 +279,17 @@ class WorkspaceHandlers:
                 stderr=completed.stderr,
                 exit_code=completed.returncode,
             )
-        return RawToolResult(tool_name="rg_search", ok=True, stdout=self._python_search(query, max_results))
+        return RawToolResult(
+            tool_name="rg_search",
+            ok=True,
+            stdout=self._python_search(query, max_results, root=root),
+        )
 
     def git_status(self, args: dict[str, Any]) -> RawToolResult:
         return self._git_summary(["git", "status", "--short"], "git_status", "clean")
 
     def git_diff_summary(self, args: dict[str, Any]) -> RawToolResult:
         return self._git_summary(["git", "diff", "--stat"], "git_diff_summary", "no diff")
-
-    def workspace_summary(self, args: dict[str, Any]) -> RawToolResult:
-        root = self._workspace_path(str(args.get("path", ".")))
-        max_files = int(args.get("max_files", 50))
-        files = []
-        for path in sorted(root.rglob("*")):
-            relative = path.relative_to(self.workspace_root)
-            if ".git" in relative.parts or ".coding-agent" in relative.parts or not path.is_file():
-                continue
-            files.append(str(relative))
-        sample_paths = files[:max_files]
-        git_status = self.git_status({}).stdout.strip()
-        git_diff = self.git_diff_summary({}).stdout.strip()
-        lines = [
-            f"files: {len(files)}",
-            "sample_paths:",
-            *(f"- {path}" for path in sample_paths),
-            f"git_status: {git_status}",
-            f"git_diff: {git_diff}",
-        ]
-        return RawToolResult(
-            tool_name="workspace_summary",
-            ok=True,
-            stdout="\n".join(lines),
-            metadata={
-                "file_count": len(files),
-                "sample_paths": sample_paths,
-                "git_status": git_status,
-                "git_diff": git_diff,
-            },
-        )
 
     def list_symbols(self, args: dict[str, Any]) -> RawToolResult:
         try:
@@ -507,14 +574,55 @@ class WorkspaceHandlers:
             lines.append(line)
         return "\n".join(lines)
 
-    def _python_search(self, query: str, max_results: int) -> str:
+    def _is_ignored_workspace_path(self, relative: Path) -> bool:
+        parts = relative.parts
+        return (
+            any(part in self._IGNORED_DIRECTORY_NAMES for part in parts[:-1])
+            or relative.name in self._IGNORED_DIRECTORY_NAMES
+            or relative.suffix.lower() in self._IGNORED_FILE_SUFFIXES
+            or any(
+                parts[index : index + 2] == ("stress-test", "results")
+                for index in range(max(0, len(parts) - 1))
+            )
+        )
+
+    def _workspace_path_sort_key(self, relative: Path) -> tuple[int, int, str]:
+        name = relative.name.lower()
+        if name.startswith("readme") or name in self._PROJECT_ENTRY_NAMES:
+            priority = 0
+        elif len(relative.parts) <= 2:
+            priority = 1
+        elif relative.suffix.lower() in {".toml", ".yaml", ".yml", ".json", ".xml"}:
+            priority = 2
+        else:
+            priority = 3
+        return priority, len(relative.parts), str(relative)
+
+    def _rg_ignore_globs(self) -> list[str]:
+        globs: list[str] = []
+        for name in sorted(self._IGNORED_DIRECTORY_NAMES):
+            globs.extend(("--glob", f"!**/{name}/**"))
+        globs.extend(("--glob", "!**/stress-test/results/**"))
+        for suffix in sorted(self._IGNORED_FILE_SUFFIXES):
+            globs.extend(("--glob", f"!*{suffix}"))
+        return globs
+
+    def _python_search(
+        self,
+        query: str,
+        max_results: int,
+        *,
+        root: Path | None = None,
+    ) -> str:
         matches = []
-        for path in sorted(self.workspace_root.rglob("*")):
+        search_root = root or self.workspace_root
+        paths = [search_root] if search_root.is_file() else sorted(search_root.rglob("*"))
+        for path in paths:
             if len(matches) >= max_results:
                 break
             relative = path.relative_to(self.workspace_root)
             if (
-                ".git" in relative.parts
+                self._is_ignored_workspace_path(relative)
                 or not path.is_file()
                 or self.sandbox_policy.is_protected_read_path(path)
             ):

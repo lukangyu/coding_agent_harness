@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from rich.text import Text
@@ -8,134 +9,96 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, ListItem, ListView, RichLog, Select, Static, TextArea
+from textual.widgets import Button, Input, Label, ListItem, ListView, RichLog, Static, TextArea
 
+from coding_agent_harness.agent.profile import AgentProfileRegistry
+from coding_agent_harness.model.provider import ModelStreamDelta
+from coding_agent_harness.runtime.react_runtime import RuntimeProgressUpdate
 from coding_agent_harness.tui.backend import TuiBackend, TuiRunOutcome, TuiSnapshot, WorkspaceTuiBackend
 
 
-class ThreadListItem(ListItem):
-    def __init__(self, thread_id: str, title: str, metadata: str) -> None:
-        super().__init__(Label(f"{title}\n[dim]{metadata}[/dim]", markup=True))
-        self.thread_id = thread_id
+@dataclass(frozen=True)
+class SlashCommand:
+    name: str
+    description: str
 
 
-class NewThreadScreen(ModalScreen[tuple[str, str] | None]):
+SLASH_COMMANDS = (
+    SlashCommand("/agents", "Inspect active worker agents"),
+    SlashCommand("/skills", "Show skills injected by this profile"),
+    SlashCommand("/resume", "Resume an existing conversation"),
+    SlashCommand("/compact", "Manually compact conversation context"),
+    SlashCommand("/new", "Start a new conversation"),
+    SlashCommand("/mode", "Show or set run or goal mode"),
+    SlashCommand("/help", "Show available commands"),
+)
+
+
+class Composer(TextArea):
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "shift+enter":
+            event.prevent_default()
+            event.stop()
+            self.insert("\n")
+        elif event.key == "enter":
+            event.prevent_default()
+            event.stop()
+            self.app.action_submit()
+
+
+class ConversationItem(ListItem):
+    def __init__(self, conversation_id: str, title: str, status: str) -> None:
+        super().__init__(Label(f"{title}\n[dim]{status}[/dim]", markup=True))
+        self.conversation_id = conversation_id
+
+
+class ResumeConversationScreen(ModalScreen[str | None]):
     CSS = """
-    NewThreadScreen { align: center middle; background: $background 65%; }
-    #new-thread-dialog { width: 54; height: auto; padding: 1 2; border: solid #52796f; background: #15191d; }
-    #new-thread-dialog Input, #new-thread-dialog Select { margin-top: 1; }
-    #new-thread-actions { height: 3; margin-top: 1; align-horizontal: right; }
-    #new-thread-actions Button { margin-left: 1; }
-    """
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="new-thread-dialog"):
-            yield Static("[b]New thread[/b]")
-            yield Input(placeholder="Thread title", id="new-thread-title")
-            yield Select(
-                [
-                    ("Coding", "coding"),
-                    ("Plan", "plan"),
-                    ("Review", "review"),
-                    ("Research", "research"),
-                ],
-                value="coding",
-                allow_blank=False,
-                id="new-thread-profile",
-            )
-            with Horizontal(id="new-thread-actions"):
-                yield Button("Cancel", id="new-thread-cancel")
-                yield Button("Create", id="new-thread-create", variant="primary")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "new-thread-cancel":
-            self.dismiss(None)
-            return
-        title = self.query_one("#new-thread-title", Input).value.strip()
-        profile = self.query_one("#new-thread-profile", Select).value
-        if not title:
-            self.notify("A thread title is required", severity="warning")
-            return
-        self.dismiss((title, str(profile)))
-
-
-class ThreadPickerScreen(ModalScreen[tuple[str, str | None] | None]):
-    CSS = """
-    ThreadPickerScreen { align: center middle; background: $background 65%; }
-    #thread-picker-dialog { width: 68; height: 24; padding: 1 2; border: solid #52796f; background: #15191d; }
-    #thread-picker-heading { height: 2; text-style: bold; }
-    #thread-picker-list { height: 1fr; background: transparent; }
-    #thread-picker-list ListItem { height: 3; padding: 0 1; }
-    #thread-picker-list ListItem.--highlight { background: #29413b; color: #f2f5f4; }
-    #thread-picker-actions { height: 3; margin-top: 1; align-horizontal: right; }
-    #thread-picker-actions Button { margin-left: 1; }
+    ResumeConversationScreen { align: center middle; background: $background 65%; }
+    #resume-dialog { width: 64; height: 22; padding: 1 2; border: solid #52796f; background: #15191d; }
+    #resume-heading { height: 2; text-style: bold; }
+    #resume-list { height: 1fr; background: transparent; }
+    #resume-list ListItem { height: 3; padding: 0 1; }
+    #resume-list ListItem.--highlight { background: #29413b; color: #f2f5f4; }
+    #resume-actions { height: 3; align-horizontal: right; }
     """
 
     def __init__(self, snapshot: TuiSnapshot) -> None:
         super().__init__()
         self.snapshot = snapshot
-        self.selected_thread_id = snapshot.selected_thread_id
+        self.selected_id = snapshot.active_session_id
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="thread-picker-dialog"):
-            yield Static("Threads", id="thread-picker-heading")
+        conversations = self.snapshot.sessions
+        with Vertical(id="resume-dialog"):
+            yield Static("Resume conversation", id="resume-heading")
             yield ListView(
-                *[
-                    ThreadListItem(
-                        item.thread_id,
-                        f"{'*' if item.is_active else ' '} {item.title}",
-                        f"{item.profile_id} / {item.kind} / {item.status}",
-                    )
-                    for item in self.snapshot.threads
-                ],
-                id="thread-picker-list",
+                *(ConversationItem(item.session_id, item.title, item.status) for item in conversations),
+                id="resume-list",
             )
-            with Horizontal(id="thread-picker-actions"):
-                yield Button("New", id="thread-picker-new", variant="primary")
-                yield Button("Open", id="thread-picker-open")
-                yield Button("Archive", id="thread-picker-archive", variant="warning")
-                yield Button("Close", id="thread-picker-close")
-
-    def on_mount(self) -> None:
-        for index, item in enumerate(self.snapshot.threads):
-            if item.thread_id == self.snapshot.selected_thread_id:
-                self.query_one("#thread-picker-list", ListView).index = index
-                break
+            with Horizontal(id="resume-actions"):
+                yield Button("Cancel", id="resume-cancel")
+                yield Button("Resume", id="resume-confirm", variant="primary")
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
-        if isinstance(event.item, ThreadListItem):
-            self.selected_thread_id = event.item.thread_id
+        if isinstance(event.item, ConversationItem):
+            self.selected_id = event.item.conversation_id
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        if isinstance(event.item, ThreadListItem):
-            self.dismiss(("select", event.item.thread_id))
+        if isinstance(event.item, ConversationItem):
+            self.dismiss(event.item.conversation_id)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        button_id = event.button.id
-        if button_id == "thread-picker-close":
+        if event.button.id == "resume-cancel":
             self.dismiss(None)
-        elif button_id == "thread-picker-new":
-            self.dismiss(("new", None))
-        elif button_id == "thread-picker-open" and self.selected_thread_id is not None:
-            self.dismiss(("select", self.selected_thread_id))
-        elif button_id == "thread-picker-archive" and self.selected_thread_id is not None:
-            selected = next(
-                (item for item in self.snapshot.threads if item.thread_id == self.selected_thread_id),
-                None,
-            )
-            if selected is None or selected.kind != "primary":
-                self.notify("Only primary threads can be archived", severity="warning")
-                return
-            self.dismiss(("archive", self.selected_thread_id))
+        elif event.button.id == "resume-confirm" and self.selected_id is not None:
+            self.dismiss(self.selected_id)
 
 
 class HarnessTuiApp(App[None]):
     TITLE = "Coding Agent Harness"
     SUB_TITLE = "Conversation"
     BINDINGS = [
-        ("ctrl+enter", "submit", "Send"),
-        ("ctrl+t", "threads", "Threads"),
-        ("ctrl+n", "new_thread", "New"),
         ("ctrl+r", "refresh_workspace", "Refresh"),
         ("ctrl+c", "cancel_run", "Cancel"),
         ("ctrl+q", "quit", "Quit"),
@@ -147,34 +110,32 @@ class HarnessTuiApp(App[None]):
     #brand { width: 20; padding: 1 0 0 1; color: #f0f4f2; text-style: bold; }
     #session-status { width: 1fr; padding-top: 1; color: #b5c2be; }
     #model-status { width: auto; max-width: 28; padding: 1 1 0 1; color: #7fa79e; }
-    #header-main Button { height: 3; min-width: 7; margin-left: 1; }
     #workspace-label { height: 1; padding-left: 2; color: #667570; }
     #history-log { height: 1fr; padding: 1 5; background: #101316; scrollbar-color: #45645e; }
     #pending-bar { height: auto; min-height: 3; margin: 0 4 1 4; display: none; border: tall #92783f; background: #201e18; }
     #pending-panel { width: 1fr; height: auto; padding: 1; }
     #approval-actions { width: 22; height: 3; padding-top: 1; }
     #approval-actions Button { width: 9; min-width: 9; margin-right: 1; }
-    #composer-panel { height: auto; min-height: 9; max-height: 16; padding: 0 4 1 4; background: #101316; }
+    #composer-panel { height: auto; min-height: 9; max-height: 22; padding: 0 4 1 4; background: #101316; }
     #goal-fields { height: 3; display: none; margin-bottom: 1; }
     #goal-fields Input { width: 1fr; margin-right: 1; }
     #input-shell { height: 6; border: tall #52645f; background: #15191d; }
     #composer { width: 1fr; height: 4; border: none; background: #15191d; padding: 0 1; }
+    #command-palette { display: none; height: auto; max-height: 12; margin-bottom: 1; padding: 1 2; border: tall #3d514d; background: #15191d; color: #aebbb7; }
     #send-button { width: 5; min-width: 5; height: 3; margin: 1; }
     #composer-meta { height: 3; }
-    #mode-select { width: 15; margin-right: 1; }
     #composer-hint { width: 1fr; padding-top: 1; color: #6e7f7a; }
     #busy-label { width: auto; padding: 1 1 0 1; color: #c7a55e; }
     #keybar { width: auto; padding-top: 1; color: #65736f; }
     Screen.compact #brand { width: 17; }
     Screen.compact #model-status { display: none; }
-    Screen.compact #new-thread-button { display: none; }
     Screen.compact #history-log { padding: 1 2; }
     Screen.compact #pending-bar { margin: 0 1 1 1; }
     Screen.compact #composer-panel { padding: 0 1 1 1; }
     Screen.compact #keybar { display: none; }
     Screen.short #app-header { height: 3; }
     Screen.short #workspace-label { display: none; }
-    Screen.short #composer-panel { min-height: 7; max-height: 11; padding-bottom: 0; }
+    Screen.short #composer-panel { min-height: 7; max-height: 19; padding-bottom: 0; }
     Screen.short #input-shell { height: 4; }
     Screen.short #composer { height: 2; }
     Screen.short #send-button { margin: 0 1; }
@@ -187,6 +148,13 @@ class HarnessTuiApp(App[None]):
         self.backend = backend
         self.snapshot_data: TuiSnapshot | None = None
         self._busy = False
+        self._mode = "run"
+        self._local_messages: list[str] = []
+        self._stream_text = ""
+        self._reasoning_text = ""
+        self._progress_entries: list[RuntimeProgressUpdate] = []
+        self.backend.set_stream_observer(self._stream_delta_from_worker)
+        self.backend.set_progress_observer(self._progress_from_worker)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="app-header"):
@@ -194,8 +162,6 @@ class HarnessTuiApp(App[None]):
                 yield Static("CODING AGENT", id="brand")
                 yield Static("", id="session-status")
                 yield Static("", id="model-status")
-                yield Button("Threads", id="threads-button")
-                yield Button("New", id="new-thread-button", variant="primary")
             yield Static("", id="workspace-label")
         yield RichLog(id="history-log", wrap=True, markup=False, highlight=False)
         with Horizontal(id="pending-bar"):
@@ -207,19 +173,14 @@ class HarnessTuiApp(App[None]):
             with Horizontal(id="goal-fields"):
                 yield Input(placeholder="Goal objective", id="goal-objective")
                 yield Input(placeholder="Success criteria (comma or line separated)", id="goal-criteria")
+            yield Static("", id="command-palette")
             with Horizontal(id="input-shell"):
-                yield TextArea(id="composer", show_line_numbers=False)
+                yield Composer(id="composer", show_line_numbers=False)
                 yield Button("↑", id="send-button", variant="primary", tooltip="Send")
             with Horizontal(id="composer-meta"):
-                yield Select(
-                    [("Run", "run"), ("Goal", "goal")],
-                    value="run",
-                    allow_blank=False,
-                    id="mode-select",
-                )
                 yield Static("Enter a message or / for commands", id="composer-hint")
                 yield Static("", id="busy-label")
-                yield Static("^Enter send  ^T threads  ^N new  ^R refresh", id="keybar")
+                yield Static("Enter send  Shift+Enter newline  / commands", id="keybar")
 
     async def on_mount(self) -> None:
         await self._reload_snapshot()
@@ -242,11 +203,9 @@ class HarnessTuiApp(App[None]):
     def _apply_snapshot(self, snapshot: TuiSnapshot) -> None:
         self.snapshot_data = snapshot
         selected = snapshot.selected_thread
-        title = selected.title if selected is not None else "No thread"
         profile = selected.profile_id if selected is not None else "-"
-        kind = selected.kind if selected is not None else "-"
         self.query_one("#session-status", Static).update(
-            f"{title}  ·  {profile}  ·  {kind}  ·  {snapshot.runtime_status}"
+            f"{profile}  ·  {snapshot.runtime_status}"
         )
         self.query_one("#model-status", Static).update(
             f"{snapshot.provider_id} / {snapshot.model_id}"
@@ -259,14 +218,12 @@ class HarnessTuiApp(App[None]):
     def _render_history(self, snapshot: TuiSnapshot) -> None:
         history = self.query_one("#history-log", RichLog)
         history.clear()
-        if not snapshot.history:
+        if not snapshot.history and not self._local_messages:
             welcome = Text()
             welcome.append("Ready to work in ", style="dim")
             welcome.append(snapshot.workspace, style="#8eb5ac")
             welcome.append("\n\nType a message below. Use /help for local commands.", style="dim")
             history.write(welcome)
-            return
-
         for entry in snapshot.history:
             line = Text()
             if entry.kind == "user":
@@ -287,6 +244,26 @@ class HarnessTuiApp(App[None]):
                 line.append(self._indent(entry.content), style="dim")
             line.append("\n")
             history.write(line)
+        for message in self._local_messages:
+            history.write(Text(message, style="#9fbcb5"))
+        if self._reasoning_text:
+            thinking = Text()
+            thinking.append("Thinking\n", style="bold #9488b3")
+            thinking.append(self._indent(self._reasoning_text), style="dim #8f9694")
+            thinking.append("\n")
+            history.write(thinking)
+        for update in self._progress_entries:
+            progress = Text()
+            if update.kind == "tool_call":
+                progress.append(f"Tool call · {update.label}\n", style="bold #7fa79e")
+            else:
+                style = "bold #79a88d" if update.ok is not False else "bold #c16d67"
+                progress.append(f"Tool result · {update.label}\n", style=style)
+            progress.append(self._indent(update.content), style="#899590")
+            progress.append("\n")
+            history.write(progress)
+        if self._stream_text:
+            history.write(Text(self._stream_text, style="#e2e7e5"))
 
     def _render_pending(self, snapshot: TuiSnapshot) -> None:
         pending = self.query_one("#pending-panel", Static)
@@ -313,36 +290,30 @@ class HarnessTuiApp(App[None]):
             actions.display = False
 
     def _apply_composer_state(self, snapshot: TuiSnapshot) -> None:
-        selected = snapshot.selected_thread
-        worker_read_only = selected is not None and selected.kind == "worker"
-        disabled = worker_read_only or self._busy
+        disabled = self._busy
         self.query_one("#composer", TextArea).disabled = disabled
-        self.query_one("#mode-select", Select).disabled = disabled
         self.query_one("#send-button", Button).disabled = disabled
         send = self.query_one("#send-button", Button)
         hint = self.query_one("#composer-hint", Static)
-        if worker_read_only:
-            send.label = "·"
-            hint.update("Worker transcript is read-only")
-        elif snapshot.pending_question is not None:
+        if snapshot.pending_question is not None:
             send.label = "↑"
             hint.update("Answer the pending question")
         else:
             send.label = "↑"
-            hint.update("Enter a message or / for commands")
+            hint.update(
+                "Goal mode: provide objective and criteria"
+                if self._mode == "goal"
+                else "Enter a message or / for commands"
+            )
 
-    def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id == "mode-select":
-            self.query_one("#goal-fields", Horizontal).display = event.value == "goal"
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        if event.text_area.id == "composer":
+            self._update_command_palette(event.text_area.text)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id
         if button_id == "send-button":
             self.action_submit()
-        elif button_id == "threads-button":
-            self.action_threads()
-        elif button_id == "new-thread-button":
-            self.action_new_thread()
         elif button_id == "approve-button":
             self._approval("approved")
         elif button_id == "deny-button":
@@ -366,8 +337,7 @@ class HarnessTuiApp(App[None]):
                 (self.snapshot_data.pending_question.question_id, message),
             )
             return
-        mode = self.query_one("#mode-select", Select).value
-        if mode == "goal":
+        if self._mode == "goal":
             objective = self.query_one("#goal-objective", Input).value.strip()
             criteria = self._criteria(self.query_one("#goal-criteria", Input).value)
             if not objective or not criteria:
@@ -383,51 +353,62 @@ class HarnessTuiApp(App[None]):
     def _handle_local_command(self, raw: str) -> None:
         parts = raw.split()
         command = parts[0].lower()
-        if command == "/threads" and len(parts) == 1:
-            self.action_threads()
+        if command == "/agents" and len(parts) == 1:
+            workers = [item for item in self.snapshot_data.threads if item.kind == "worker"]
+            body = "No active worker agents."
+            if workers:
+                body = "Worker agents\n" + "\n".join(
+                    f"  {item.title} · {item.thread_id} · {item.profile_id} · {item.status}"
+                    for item in workers
+                )
+            self._write_local(body)
+        elif command == "/skills" and len(parts) == 1:
+            selected = self.snapshot_data.selected_thread
+            profile_id = selected.profile_id if selected is not None else "coding"
+            profile = AgentProfileRegistry.built_in().get(profile_id)
+            self._write_local("Active skills\n  " + "\n  ".join(profile.default_skill_ids))
+        elif command == "/resume" and len(parts) == 1:
+            self.push_screen(ResumeConversationScreen(self.snapshot_data), self._resume_selected)
+        elif command == "/compact" and len(parts) == 1:
+            self._start_operation("compact", self.snapshot_data.active_thread_id)
         elif command == "/new" and len(parts) == 1:
-            self.action_new_thread()
-        elif command == "/archive" and len(parts) == 1:
-            self._archive_selected()
+            self._start_operation("new_conversation", None)
         elif command == "/mode" and len(parts) == 2 and parts[1].lower() in {"run", "goal"}:
-            self.query_one("#mode-select", Select).value = parts[1].lower()
+            self._mode = parts[1].lower()
+            self.query_one("#goal-fields", Horizontal).display = self._mode == "goal"
+            self._apply_composer_state(self.snapshot_data)
+            self._write_local(f"Composer mode: {self._mode}")
+        elif command == "/mode" and len(parts) == 1:
+            self._write_local(f"Composer mode: {self._mode}")
         elif command == "/help" and len(parts) == 1:
-            self.notify("/threads  /new  /archive  /mode run|goal  /help")
+            self._write_local("Available commands\n" + self._command_text(SLASH_COMMANDS))
         else:
             self.notify("Unknown local command. Use /help.", severity="warning")
 
-    def action_threads(self) -> None:
-        if self._busy or self.snapshot_data is None:
+    def _update_command_palette(self, value: str) -> None:
+        matches_query = self.query("#command-palette")
+        if len(matches_query) == 0:
             return
-        self.push_screen(ThreadPickerScreen(self.snapshot_data), self._thread_picker_result)
-
-    def _thread_picker_result(self, result: tuple[str, str | None] | None) -> None:
-        if result is None:
+        palette = matches_query.first(Static)
+        if not value.startswith("/") or any(character.isspace() for character in value):
+            palette.display = False
+            palette.update("")
             return
-        action, thread_id = result
-        if action == "new":
-            self.action_new_thread()
-        elif action == "select" and thread_id is not None:
-            self._start_operation("select", thread_id)
-        elif action == "archive" and thread_id is not None:
-            self._start_operation("archive", thread_id)
+        matches = tuple(command for command in SLASH_COMMANDS if command.name.startswith(value.lower()))
+        palette.update(self._command_text(matches) if matches else "No matching commands")
+        palette.display = True
 
-    def action_new_thread(self) -> None:
-        if not self._busy:
-            self.push_screen(NewThreadScreen(), self._new_thread_result)
+    @staticmethod
+    def _command_text(commands: tuple[SlashCommand, ...]) -> str:
+        return "\n".join(f"{command.name:<10} {command.description}" for command in commands)
 
-    def _new_thread_result(self, result: tuple[str, str] | None) -> None:
-        if result is not None:
-            self._start_operation("create", result)
+    def _write_local(self, message: str) -> None:
+        self._local_messages.append(message)
+        self._render_history(self.snapshot_data)
 
-    def _archive_selected(self) -> None:
-        if self._busy or self.snapshot_data is None:
-            return
-        selected = self.snapshot_data.selected_thread
-        if selected is None or selected.kind != "primary":
-            self.notify("Only primary threads can be archived", severity="warning")
-            return
-        self._start_operation("archive", selected.thread_id)
+    def _resume_selected(self, conversation_id: str | None) -> None:
+        if conversation_id is not None:
+            self._start_operation("resume_conversation", conversation_id)
 
     def _approval(self, decision: str) -> None:
         if self._busy or self.snapshot_data is None or self.snapshot_data.pending_approval is None:
@@ -446,6 +427,10 @@ class HarnessTuiApp(App[None]):
             self._start_operation("cancel", self.snapshot_data.active_thread_id)
 
     def _start_operation(self, kind: str, payload: object) -> None:
+        if kind in {"run", "goal", "answer", "approval"}:
+            self._stream_text = ""
+            self._reasoning_text = ""
+            self._progress_entries = []
         self._set_busy(True)
         self._perform_operation(kind, payload)
 
@@ -471,29 +456,100 @@ class HarnessTuiApp(App[None]):
                 outcome = self.backend.submit_approval(approval_id, decision)
             elif kind == "cancel":
                 outcome = self.backend.cancel(payload)
-            elif kind == "select":
-                self.backend.select_thread(str(payload))
-                outcome = TuiRunOutcome(status="selected")
-            elif kind == "create":
-                title, profile_id = payload
-                self.backend.create_thread(title, profile_id)
-                outcome = TuiRunOutcome(status="created")
-            elif kind == "archive":
-                self.backend.archive_thread(str(payload))
-                outcome = TuiRunOutcome(status="archived")
+            elif kind == "compact":
+                outcome = self.backend.compact_context(payload)
+            elif kind == "new_conversation":
+                self.backend.start_new_conversation()
+                outcome = TuiRunOutcome(status="new_conversation")
+            elif kind == "resume_conversation":
+                self.backend.resume_conversation(str(payload))
+                outcome = TuiRunOutcome(status="resumed_conversation")
             else:
                 raise ValueError("unknown_tui_operation")
         except Exception as exc:
             self.call_from_thread(self._operation_failed, exc)
             return
-        self.call_from_thread(self._operation_finished, outcome)
+        self.call_from_thread(self._operation_finished, kind, outcome)
 
-    def _operation_finished(self, outcome: TuiRunOutcome) -> None:
+    def _operation_finished(self, kind: str, outcome: TuiRunOutcome) -> None:
+        self._stream_text = ""
         self._set_busy(False)
-        if outcome.status not in {"selected", "created"}:
+        if kind == "compact":
+            self._local_messages.append(f"Context compaction: {outcome.status}")
+        elif kind == "new_conversation":
+            self._local_messages = ["Started a new conversation."]
+        elif kind == "resume_conversation":
+            self._local_messages = ["Resumed conversation."]
+        else:
             self.notify(f"Run status: {outcome.status}")
         self.query_one("#composer", TextArea).text = ""
         self.run_worker(self._reload_snapshot(), group="refresh", exclusive=True)
+
+    def _stream_delta_from_worker(self, delta: ModelStreamDelta) -> None:
+        self.call_from_thread(self._append_stream_delta, delta)
+
+    def _append_stream_delta(self, delta: ModelStreamDelta) -> None:
+        if delta.kind == "reasoning":
+            self._reasoning_text = self._bounded_append(
+                self._reasoning_text,
+                delta.text,
+                limit=2000,
+            )
+        else:
+            self._stream_text = self._bounded_append(
+                self._stream_text,
+                delta.text,
+                limit=8000,
+            )
+        if self.snapshot_data is not None:
+            self._render_history(self.snapshot_data)
+
+    def _progress_from_worker(self, update: RuntimeProgressUpdate) -> None:
+        self.call_from_thread(self._append_progress, update)
+
+    def _append_progress(self, update: RuntimeProgressUpdate) -> None:
+        limit = 800 if update.kind == "tool_call" else 1200
+        content, truncated = self._bounded_preview(
+            update.content,
+            limit=limit,
+            already_truncated=update.truncated,
+        )
+        self._progress_entries.append(
+            RuntimeProgressUpdate(
+                kind=update.kind,
+                label=update.label,
+                content=content,
+                truncated=truncated,
+                ok=update.ok,
+            )
+        )
+        if self.snapshot_data is not None:
+            self._render_history(self.snapshot_data)
+
+    @staticmethod
+    def _bounded_append(current: str, addition: str, *, limit: int) -> str:
+        marker = "\n[preview truncated]"
+        if current.endswith(marker):
+            return current
+        combined = current + addition
+        if len(combined) <= limit:
+            return combined
+        return combined[:limit] + marker
+
+    @staticmethod
+    def _bounded_preview(
+        content: str,
+        *,
+        limit: int,
+        already_truncated: bool,
+    ) -> tuple[str, bool]:
+        marker = "\n[preview truncated]"
+        if content.endswith(marker):
+            return content[: limit + len(marker)], True
+        truncated = already_truncated or len(content) > limit
+        if not truncated:
+            return content, False
+        return content[:limit] + marker, True
 
     def _operation_failed(self, exc: Exception) -> None:
         self._set_busy(False)
@@ -501,14 +557,8 @@ class HarnessTuiApp(App[None]):
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
-        selected = self.snapshot_data.selected_thread if self.snapshot_data is not None else None
-        worker_read_only = selected is not None and selected.kind == "worker"
-        disabled = busy or worker_read_only
-        self.query_one("#send-button", Button).disabled = disabled
-        self.query_one("#composer", TextArea).disabled = disabled
-        self.query_one("#mode-select", Select).disabled = disabled
-        self.query_one("#threads-button", Button).disabled = busy
-        self.query_one("#new-thread-button", Button).disabled = busy
+        self.query_one("#send-button", Button).disabled = busy
+        self.query_one("#composer", TextArea).disabled = busy
         self.query_one("#busy-label", Static).update("Working…" if busy else "")
 
     def _show_error(self, exc: Exception) -> None:

@@ -145,8 +145,8 @@ def built_in_skill_manifests() -> list[SkillManifest]:
         ),
         SkillManifest(
             "workspace_navigation",
-            "Inspect files, search text, and summarize repository state",
-            ("read_file", "list_files", "list_symbols", "rg_search", "git_status", "git_diff_summary", "workspace_summary"),
+            "Inspect files, search text, and examine repository state",
+            ("read_file", "list_files", "list_symbols", "rg_search", "git_status", "git_diff_summary"),
             prompt_ref="builtin:skills/workspace_navigation@1",
         ),
     ]

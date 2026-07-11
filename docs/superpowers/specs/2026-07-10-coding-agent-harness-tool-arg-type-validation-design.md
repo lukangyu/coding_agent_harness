@@ -93,7 +93,7 @@ This is acceptable for the MVP because `ToolExecutionCoordinator` already owns t
 Write tests before implementation:
 
 1. Unit/integration test: `update_plan.items` as a string fails with `tool argument items must be array`.
-2. Unit/integration test: `workspace_summary.max_files` as a string fails with `tool argument max_files must be integer`.
+2. Unit/integration test: `list_files.max_files` as a string fails with `tool argument max_files must be integer`.
 3. Unit test: a custom boolean schema rejects non-boolean values before policy evaluation.
 
 ## Non-Goals

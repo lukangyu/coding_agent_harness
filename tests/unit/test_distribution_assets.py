@@ -49,7 +49,7 @@ def test_readme_contains_complete_mock_and_container_quick_start():
 
     assert "## 快速开始" in readme
     assert '"tool_name": "list_files"' in readme
-    assert '"tool_name": "finish"' in readme
+    assert '"final_message": "workspace inspected"' in readme
     assert "coding-agent-harness run" in readme
     assert "docker build -t coding-agent-harness ." in readme
     assert '-v "$PWD:/workspace"' in readme

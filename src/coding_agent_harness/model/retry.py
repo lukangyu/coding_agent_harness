@@ -3,9 +3,15 @@ from __future__ import annotations
 import time
 import re
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
-from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelResponse
+from coding_agent_harness.model.provider import (
+    ModelError,
+    ModelProvider,
+    ModelResponse,
+    ModelStreamDelta,
+    StreamingModelProvider,
+)
 
 
 class Sleeper(Protocol):
@@ -59,6 +65,10 @@ class RetryingModelProvider:
         self.policy = policy
         self.sleeper = sleeper or SystemSleeper()
 
+    @property
+    def stream(self) -> bool:
+        return isinstance(self.provider, StreamingModelProvider) and self.provider.stream
+
     def complete(self, request: dict[str, Any]) -> ModelResponse:
         error_codes: list[str] = []
         delays_ms: list[int] = []
@@ -75,6 +85,63 @@ class RetryingModelProvider:
                         attempt,
                         retry_after_ms=exc.retry_after_ms,
                     )
+                    delays_ms.append(delay_ms)
+                    self.sleeper.sleep_ms(delay_ms)
+                    continue
+                summary = self._summary(
+                    attempt_count=attempt,
+                    error_codes=error_codes,
+                    delays_ms=delays_ms,
+                    exhausted=bool(delays_ms),
+                )
+                raise ModelError(
+                    code=exc.code,
+                    message=f"model provider failed: {exc.code}",
+                    provider_id=exc.provider_id,
+                    retryable=exc.retryable,
+                    retry_after_ms=exc.retry_after_ms,
+                    status_code=exc.status_code,
+                    retry_summary=summary,
+                ) from exc
+
+            summary = self._summary(
+                attempt_count=attempt,
+                error_codes=error_codes,
+                delays_ms=delays_ms,
+                exhausted=False,
+            )
+            metadata = dict(response.metadata)
+            metadata["provider_retry"] = summary
+            return replace(response, metadata=metadata)
+
+        raise AssertionError("unreachable retry state")
+
+    def complete_stream(
+        self,
+        request: dict[str, Any],
+        on_delta: Callable[[ModelStreamDelta], None],
+    ) -> ModelResponse:
+        if not isinstance(self.provider, StreamingModelProvider) or not self.provider.stream:
+            return self.complete(request)
+
+        error_codes: list[str] = []
+        delays_ms: list[int] = []
+        max_attempts = self.policy.max_attempts if self.policy.enabled else 1
+        emitted = False
+
+        def observe(delta: ModelStreamDelta) -> None:
+            nonlocal emitted
+            emitted = True
+            on_delta(delta)
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                response = self.provider.complete_stream(request, observe)
+            except ModelError as exc:
+                error_codes.append(exc.code)
+                retry_allowed = exc.retryable and not emitted and attempt < max_attempts
+                if retry_allowed:
+                    delay_ms = self.policy.delay_ms(attempt, retry_after_ms=exc.retry_after_ms)
                     delays_ms.append(delay_ms)
                     self.sleeper.sleep_ms(delay_ms)
                     continue

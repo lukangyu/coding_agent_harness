@@ -70,7 +70,8 @@ def test_config_defaults_are_deterministic(tmp_path):
     second = ConfigLoader().load(tmp_path)
     assert first.combined_hash == second.combined_hash
     assert first.normalized_settings["context"]["token_estimator"] == "approx_char_div_4"
-    assert first.normalized_settings["runtime"]["max_turns"] == 10
+    assert first.normalized_settings["context"]["max_tokens"] == 200_000
+    assert first.normalized_settings["runtime"]["max_turns"] == 50
     assert first.normalized_settings["tools"]["visible"] == "all"
     assert first.normalized_settings["agent"] == {
         "profile": "coding",
@@ -138,6 +139,66 @@ def test_context_compression_defaults_are_disabled_and_deterministic():
     }
 
 
+def test_config_loader_merges_global_settings_before_workspace_override(tmp_path):
+    global_dir = tmp_path / "global-config"
+    global_dir.mkdir()
+    (global_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai_compatible"\nmodel = "global-model"\n'
+        '[agent]\nprofile = "plan"\n',
+        encoding="utf-8",
+    )
+    workspace = tmp_path / "workspace"
+    workspace_config = workspace / ".coding-agent"
+    workspace_config.mkdir(parents=True)
+    (workspace_config / "settings.toml").write_text(
+        '[model]\nmodel = "workspace-model"\n', encoding="utf-8"
+    )
+
+    snapshot = ConfigLoader(global_config_dir=global_dir).load(workspace)
+
+    assert snapshot.normalized_settings["model"]["provider"] == "openai_compatible"
+    assert snapshot.normalized_settings["model"]["model"] == "workspace-model"
+    assert snapshot.normalized_settings["agent"]["profile"] == "plan"
+
+
+def test_config_loader_rejects_malformed_global_settings(tmp_path):
+    global_dir = tmp_path / "global-config"
+    global_dir.mkdir()
+    (global_dir / "settings.toml").write_text("[model\n", encoding="utf-8")
+
+    with pytest.raises(ConfigLoadError) as exc:
+        ConfigLoader(global_config_dir=global_dir).load(tmp_path / "workspace")
+
+    assert exc.value.code == "configuration_invalid"
+
+
+def test_global_api_key_is_removed_from_snapshot_and_workspace_key_is_rejected(tmp_path):
+    global_dir = tmp_path / "global-config"
+    global_dir.mkdir()
+    (global_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai_compatible"\nmodel = "m"\napi_key = "secret-value"\n',
+        encoding="utf-8",
+    )
+
+    snapshot = ConfigLoader(global_config_dir=global_dir).load(tmp_path / "workspace")
+
+    assert "api_key" not in snapshot.normalized_settings["model"]
+    (global_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai_compatible"\nmodel = "m"\napi_key = "changed-secret"\n',
+        encoding="utf-8",
+    )
+    changed_secret = ConfigLoader(global_config_dir=global_dir).load(tmp_path / "workspace")
+    assert changed_secret.combined_hash == snapshot.combined_hash
+
+    workspace_config = tmp_path / "workspace" / ".coding-agent"
+    workspace_config.mkdir(parents=True)
+    (workspace_config / "settings.toml").write_text(
+        '[model]\napi_key = "workspace-secret"\n', encoding="utf-8"
+    )
+    with pytest.raises(ConfigLoadError):
+        ConfigLoader(global_config_dir=global_dir).load(tmp_path / "workspace")
+
+
 def test_context_runtime_options_use_configured_window_without_loading_prompts(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
@@ -147,11 +208,9 @@ def test_context_runtime_options_use_configured_window_without_loading_prompts(t
 
     options = _context_runtime_options(snapshot, model, "mock")
 
-    assert options == {
-        "context_max_tokens": 321,
-        "compression_policy": None,
-        "context_compressor": None,
-    }
+    assert options["context_max_tokens"] == 321
+    assert options["compression_policy"] is None
+    assert options["context_compressor"].prompt.template_id == "builtin.compression.context-summary"
 
 
 def test_context_runtime_options_build_enabled_policy_and_exact_prompt_version(tmp_path):
@@ -520,7 +579,7 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     assert runtime.ledger.list()[0].block_type == "system_prompt"
     assert runtime.ledger.list()[1].block_type == "profile_context"
     assert runtime.compression_policy is None
-    assert runtime.context_compressor is None
+    assert runtime.context_compressor.prompt.template_id == "builtin.compression.context-summary"
     assert runtime.hook_chain.hooks == []
 
 
@@ -661,6 +720,30 @@ def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path
     assert runtime.agent_profile.profile_id == "coding"
     assert {"apply_patch", "run_command", "spawn_worker_thread"} <= runtime.visible_tool_names
     assert {"search_memory", "write_memory"}.isdisjoint(runtime.visible_tool_names)
+
+
+def test_cli_runtime_uses_global_model_config_and_credentials_in_fresh_workspace(tmp_path):
+    global_dir = tmp_path / "global-little-code"
+    global_dir.mkdir()
+    (global_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai_compatible"\n'
+        'protocol = "chat_completions"\n'
+        'base_url = "https://relay.example/v1"\n'
+        'model = "global-model"\nstream = true\n',
+        encoding="utf-8",
+    )
+    ModelCredentialStore(
+        global_dir / "credentials.json", scope="global"
+    ).set("openai_compatible", "global-secret")
+    factory = RecordingProviderFactory()
+
+    runtime = _runtime_from_workspace(tmp_path / "fresh-workspace", None, provider_factory=factory)
+
+    call = factory.calls[0]
+    assert call["settings"]["provider"] == "openai_compatible"
+    assert call["settings"]["model"] == "global-model"
+    assert call["credential_store"].get_secret("openai_compatible") == "global-secret"
+    assert runtime.model_provider_id == "openai_compatible"
 
 
 @pytest.mark.parametrize(

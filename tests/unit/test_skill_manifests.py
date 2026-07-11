@@ -26,7 +26,6 @@ def test_built_in_skill_manifests_expose_deterministic_tool_sets():
         "list_symbols",
         "read_file",
         "rg_search",
-        "workspace_summary",
     )
 
 

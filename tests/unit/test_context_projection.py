@@ -300,3 +300,43 @@ def test_context_projection_keeps_all_pinned_blocks_when_they_exceed_budget():
 
     assert window.blocks == [system, profile, skill]
     assert window.estimated_tokens == 30
+
+
+def test_projection_keeps_active_user_anchor_and_newest_feedback_when_window_is_full():
+    ledger = ContextLedger(thread_id="thread-1")
+    pinned = ledger.append(
+        source="system",
+        block_type="system_prompt",
+        content="system" * 8,
+        metadata={"pinned": True},
+    )
+    user = ledger.append(
+        source="user",
+        block_type="message",
+        content="analyze the repository" * 4,
+    )
+    old_first = ledger.append(
+        source="tool_result",
+        block_type="observation",
+        content="old-first" * 100,
+    )
+    old_second = ledger.append(
+        source="tool_result",
+        block_type="observation",
+        content="old-second" * 100,
+    )
+    latest = ledger.append(
+        source="tool_result",
+        block_type="observation",
+        content="LATEST TOOL FEEDBACK",
+    )
+
+    window = ContextWindowProjection(max_tokens=50).project(
+        ledger.list(),
+        tool_schemas=[],
+    )
+
+    assert window.blocks == [pinned, user, latest]
+    assert old_first not in window.blocks
+    assert old_second not in window.blocks
+    assert window.diagnostics["omitted_blocks"] == 2

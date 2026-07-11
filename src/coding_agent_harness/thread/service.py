@@ -31,15 +31,14 @@ class ThreadLifecycleService:
         self.workspace_root = workspace_root
 
     def ensure_workspace_session(self) -> SessionRecord:
-        matches = [
-            session
-            for session in self.session_store.list_sessions()
-            if session.workspace_root == self.workspace_root
-        ]
-        if len(matches) > 1:
-            raise ThreadLifecycleError(code="workspace_session_ambiguous")
-        if matches:
-            return matches[0]
+        try:
+            active = self.session_store.get_active_session(self.workspace_root)
+        except Exception as exc:
+            if getattr(exc, "code", None) == "workspace_session_ambiguous":
+                raise ThreadLifecycleError(code="workspace_session_ambiguous") from exc
+            raise
+        if active is not None:
+            return active
         return self.session_store.create_session(self.workspace_root)
 
     def create_primary_thread(

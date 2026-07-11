@@ -53,6 +53,20 @@ def test_policy_does_not_compress_below_trigger():
     assert decision.trigger_tokens == 80
 
 
+def test_manual_policy_evaluation_can_force_compression_below_trigger():
+    policy = CompressionPolicy(max_tokens=1000, min_blocks=1)
+    ledger = ContextLedger("th-1")
+    first = ledger.append(source="tool_result", block_type="observation", content="older context")
+    ledger.append(source="user", block_type="message", content="latest request")
+    ledger.append(source="tool_result", block_type="observation", content="latest context")
+
+    decision = policy.evaluate(ledger.list(), force=True)
+
+    assert decision.should_compress is True
+    assert decision.reason == "manual_compression_requested"
+    assert decision.blocks_to_compress == [first]
+
+
 def test_policy_selects_old_contiguous_prefix_and_protects_recent_user_block():
     ledger = ContextLedger("th-1")
     first = ledger.append(source="user", block_type="message", content="a" * 160)

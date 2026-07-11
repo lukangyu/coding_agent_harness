@@ -58,6 +58,7 @@ class ModelProviderFactory:
             "https://api.openai.com/v1" if provider_id == "openai" else "",
         )
         timeout_seconds = settings.get("timeout_seconds", 60)
+        stream = settings.get("stream", False)
 
         valid = (
             isinstance(model_id, str)
@@ -69,6 +70,7 @@ class ModelProviderFactory:
             and self._valid_base_url(base_url)
             and type(timeout_seconds) is int
             and 1 <= timeout_seconds <= 600
+            and isinstance(stream, bool)
         )
         if not valid:
             raise ModelError(
@@ -81,6 +83,7 @@ class ModelProviderFactory:
             "base_url": base_url.rstrip("/"),
             "protocol": protocol,
             "timeout_seconds": timeout_seconds,
+            "stream": stream,
         }
 
     def _valid_base_url(self, value: str) -> bool:

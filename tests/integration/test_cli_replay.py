@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import json
+import os
 
 from coding_agent_harness.eval.replay import evaluate_replay_invariants
 
@@ -432,6 +433,43 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
     assert json.loads(clear_result.stdout)["configured"] is False
 
 
+def test_credentials_cli_manages_explicit_global_scope(tmp_path):
+    env = {**os.environ, "LITTLE_CODE_CONFIG_HOME": str(tmp_path / "global")}
+    secret = "global-secret-value"
+    base = [sys.executable, "-m", "coding_agent_harness.cli", "credentials"]
+
+    set_result = subprocess.run(
+        [*base, "set", "--global", "--provider", "openai_compatible", "--secret-stdin"],
+        input=secret,
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+
+    assert set_result.returncode == 0
+    assert secret not in set_result.stdout
+    assert json.loads(set_result.stdout)["secret_ref"] == "global:openai_compatible"
+
+    status_result = subprocess.run(
+        [*base, "status", "--global", "--provider", "openai_compatible"],
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    assert json.loads(status_result.stdout)["configured"] is True
+
+    clear_result = subprocess.run(
+        [*base, "clear", "--global", "--provider", "openai_compatible"],
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    assert json.loads(clear_result.stdout)["configured"] is False
+
+
 def test_run_command_executes_mock_react_turn(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(
@@ -688,7 +726,7 @@ def test_openai_run_without_credentials_returns_safe_error(tmp_path):
         "error": {
             "code": "provider_credentials_missing",
             "provider_id": "openai",
-            "setup_command": "coding-agent-harness credentials set --workspace WORKSPACE --provider openai --secret-stdin",
+            "setup_command": "coding-agent-harness credentials set --global --provider openai --secret-stdin",
         }
     }
     assert "Traceback" not in result.stderr
@@ -727,7 +765,7 @@ def test_openai_compatible_run_without_credentials_returns_safe_setup_command(tm
             "code": "provider_credentials_missing",
             "provider_id": "openai_compatible",
             "setup_command": (
-                "coding-agent-harness credentials set --workspace WORKSPACE "
+                "coding-agent-harness credentials set --global "
                 "--provider openai_compatible --secret-stdin"
             ),
         }

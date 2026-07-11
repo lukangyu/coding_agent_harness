@@ -29,6 +29,176 @@ class RecordingTransport:
         return self.response
 
 
+class RecordingStreamingTransport(RecordingTransport):
+    def __init__(self, events):
+        super().__init__({})
+        self.events = events
+
+    def post_sse(self, url, *, headers, payload, timeout_seconds):
+        self.calls.append(
+            {"url": url, "headers": headers, "payload": payload, "timeout_seconds": timeout_seconds}
+        )
+        return iter(self.events)
+
+
+def test_openai_responses_stream_emits_text_deltas_and_normalizes_final_response():
+    transport = RecordingStreamingTransport(
+        [
+            {"type": "response.created", "response": {"id": "resp-stream"}},
+            {"type": "response.output_text.delta", "delta": "hello "},
+            {"type": "response.output_text.delta", "delta": "world"},
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": "resp-stream",
+                    "output_text": "hello world",
+                    "usage": {"input_tokens": 4, "output_tokens": 2, "total_tokens": 6},
+                },
+            },
+        ]
+    )
+    provider = OpenAIModelProvider(
+        api_key="sk-test", model_id="gpt-test", stream=True, transport=transport
+    )
+    deltas = []
+
+    response = provider.complete_stream(
+        {"request_id": "req-stream", "messages": [], "tool_schemas": []},
+        deltas.append,
+    )
+
+    assert transport.calls[0]["payload"]["stream"] is True
+    assert [delta.text for delta in deltas] == ["hello ", "world"]
+    assert [delta.sequence for delta in deltas] == [1, 2]
+    assert response.content == {"final_message": "hello world"}
+    assert response.usage["total_tokens"] == 6
+    assert response.metadata["stream_chunk_count"] == 2
+
+
+def test_openai_responses_stream_buffers_function_arguments_until_complete():
+    transport = RecordingStreamingTransport(
+        [
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {"type": "function_call", "name": "read_file", "arguments": ""},
+            },
+            {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": '{"path":'},
+            {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": '"README.md"}'},
+            {"type": "response.completed", "response": {"id": "resp-tool"}},
+        ]
+    )
+    provider = OpenAIModelProvider(
+        api_key="sk-test", model_id="gpt-test", stream=True, transport=transport
+    )
+    deltas = []
+
+    response = provider.complete_stream(
+        {"request_id": "req-tool-stream", "messages": [], "tool_schemas": []},
+        deltas.append,
+    )
+
+    assert deltas == []
+    assert response.content == {
+        "decision": {"tool_name": "read_file", "args": {"path": "README.md"}}
+    }
+
+
+def test_openai_stream_rejects_incomplete_function_arguments_after_stream_ends():
+    transport = RecordingStreamingTransport(
+        [
+            {
+                "type": "response.output_item.added",
+                "item": {"type": "function_call", "name": "read_file"},
+            },
+            {"type": "response.function_call_arguments.delta", "delta": '{"path":'},
+            {"type": "response.completed", "response": {"id": "incomplete-tool"}},
+        ]
+    )
+    provider = OpenAIModelProvider(
+        api_key="sk-test", model_id="gpt-test", stream=True, transport=transport
+    )
+
+    with pytest.raises(ModelError) as exc:
+        provider.complete_stream(
+            {"request_id": "incomplete", "messages": [], "tool_schemas": []},
+            lambda _delta: None,
+        )
+
+    assert exc.value.code == "provider_response_invalid"
+
+
+def test_openai_chat_stream_accumulates_text_tool_fragments_and_usage():
+    text_transport = RecordingStreamingTransport(
+        [
+            {"id": "chat-stream", "choices": [{"delta": {"content": "done "}}]},
+            {"id": "chat-stream", "choices": [{"delta": {"content": "now"}}]},
+            {"id": "chat-stream", "choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}},
+        ]
+    )
+    text_provider = OpenAIModelProvider(
+        api_key="relay", model_id="custom", provider_id="openai_compatible",
+        protocol="chat_completions", stream=True, transport=text_transport,
+    )
+    seen = []
+    text_response = text_provider.complete_stream(
+        {"request_id": "chat-text", "messages": [], "tool_schemas": []}, seen.append
+    )
+
+    assert [item.text for item in seen] == ["done ", "now"]
+    assert text_response.content == {"final_message": "done now"}
+    assert text_response.usage["total_tokens"] == 5
+    assert text_transport.calls[0]["payload"]["stream_options"] == {"include_usage": True}
+
+    tool_transport = RecordingStreamingTransport(
+        [
+            {"id": "chat-tool", "choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "run_command", "arguments": '{"cmd":'}}]}}]},
+            {"id": "chat-tool", "choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "", "arguments": '"pwd"}'}}]}}]},
+        ]
+    )
+    tool_provider = OpenAIModelProvider(
+        api_key="relay", model_id="custom", provider_id="openai_compatible",
+        protocol="chat_completions", stream=True, transport=tool_transport,
+    )
+    tool_response = tool_provider.complete_stream(
+        {"request_id": "chat-tool", "messages": [], "tool_schemas": []}, lambda _delta: None
+    )
+    assert tool_response.content == {
+        "decision": {"tool_name": "run_command", "args": {"cmd": "pwd"}}
+    }
+
+
+def test_openai_chat_stream_classifies_provider_reasoning_separately_from_text():
+    transport = RecordingStreamingTransport(
+        [
+            {"id": "chat-reasoning", "choices": [{"delta": {"reasoning_content": "inspect "}}]},
+            {"id": "chat-reasoning", "choices": [{"delta": {"reasoning_content": "files"}}]},
+            {"id": "chat-reasoning", "choices": [{"delta": {"content": "done"}}]},
+        ]
+    )
+    provider = OpenAIModelProvider(
+        api_key="relay",
+        model_id="custom",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        stream=True,
+        transport=transport,
+    )
+    seen = []
+
+    response = provider.complete_stream(
+        {"request_id": "chat-reasoning", "messages": [], "tool_schemas": []},
+        seen.append,
+    )
+
+    assert [(delta.kind, delta.text) for delta in seen] == [
+        ("reasoning", "inspect "),
+        ("reasoning", "files"),
+        ("text", "done"),
+    ]
+    assert response.content == {"final_message": "done"}
+
+
 @pytest.mark.parametrize(
     "source_role, expected_role",
     [
@@ -37,7 +207,6 @@ class RecordingTransport:
         ("user", "user"),
         ("assistant", "assistant"),
         ("context", "user"),
-        ("tool_observation", "user"),
     ],
 )
 def test_openai_provider_normalizes_harness_message_roles(source_role, expected_role):
@@ -118,13 +287,13 @@ def test_openai_provider_parses_json_output_text_as_decision():
     assert response.content["decision"]["args"]["message"] == "done"
 
 
-def test_openai_provider_maps_plain_output_text_to_finish_decision():
+def test_openai_provider_maps_plain_output_text_to_natural_final_message():
     transport = RecordingTransport({"id": "resp-text", "output_text": "all done"})
     provider = OpenAIModelProvider(api_key="sk-test", model_id="gpt-test", transport=transport)
 
     response = provider.complete({"request_id": "req-text", "messages": [], "tool_schemas": []})
 
-    assert response.content == {"decision": {"tool_name": "finish", "args": {"message": "all done"}}}
+    assert response.content == {"final_message": "all done"}
 
 
 def test_openai_compatible_provider_sends_chat_completions_payload_and_normalizes_tool_call():
@@ -200,7 +369,95 @@ def test_openai_compatible_provider_sends_chat_completions_payload_and_normalize
     assert response.cache == {"cached_input_tokens": 8, "cache_hit": True}
 
 
-def test_openai_compatible_chat_content_uses_decision_json_or_finish():
+def test_chat_completions_maps_correlated_harness_tool_history_to_native_messages():
+    transport = RecordingTransport(
+        {"id": "chat-history", "choices": [{"message": {"content": "done"}}]}
+    )
+    provider = OpenAIModelProvider(
+        api_key="relay",
+        model_id="custom",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        transport=transport,
+    )
+
+    provider.complete(
+        {
+            "request_id": "history",
+            "messages": [
+                {
+                    "role": "assistant_tool_call",
+                    "content": '{"path":"README.md"}',
+                    "metadata": {"tool_name": "read_file", "tool_call_id": "tool-call-0001"},
+                },
+                {
+                    "role": "tool_observation",
+                    "content": "README evidence",
+                    "metadata": {"tool_name": "read_file", "tool_call_id": "tool-call-0001"},
+                },
+            ],
+            "tool_schemas": [],
+        }
+    )
+
+    assert transport.calls[0]["payload"]["messages"] == [
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "tool-call-0001",
+                    "type": "function",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": '{"path":"README.md"}',
+                    },
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "tool-call-0001", "content": "README evidence"},
+    ]
+
+
+def test_responses_maps_correlated_harness_tool_history_to_native_items():
+    transport = RecordingTransport({"id": "responses-history", "output_text": "done"})
+    provider = OpenAIModelProvider(api_key="official", model_id="gpt-test", transport=transport)
+
+    provider.complete(
+        {
+            "request_id": "history",
+            "messages": [
+                {
+                    "role": "assistant_tool_call",
+                    "content": '{"path":"README.md"}',
+                    "metadata": {"tool_name": "read_file", "tool_call_id": "tool-call-0001"},
+                },
+                {
+                    "role": "tool_observation",
+                    "content": "README evidence",
+                    "metadata": {"tool_name": "read_file", "tool_call_id": "tool-call-0001"},
+                },
+            ],
+            "tool_schemas": [],
+        }
+    )
+
+    assert transport.calls[0]["payload"]["input"] == [
+        {
+            "type": "function_call",
+            "call_id": "tool-call-0001",
+            "name": "read_file",
+            "arguments": '{"path":"README.md"}',
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "tool-call-0001",
+            "output": "README evidence",
+        },
+    ]
+
+
+def test_openai_compatible_chat_content_uses_decision_json_or_natural_final():
     json_transport = RecordingTransport(
         {
             "id": "chatcmpl-json",
@@ -239,7 +496,7 @@ def test_openai_compatible_chat_content_uses_decision_json_or_finish():
         "decision": {"tool_name": "finish", "args": {"message": "done"}}
     }
     assert text_provider.complete({"request_id": "text", "messages": [], "tool_schemas": []}).content == {
-        "decision": {"tool_name": "finish", "args": {"message": "plain answer"}}
+        "final_message": "plain answer"
     }
 
 
@@ -268,9 +525,7 @@ def test_openai_compatible_chat_allows_empty_tool_calls_with_text_content():
 
     response = provider.complete({"request_id": "empty", "messages": [], "tool_schemas": []})
 
-    assert response.content == {
-        "decision": {"tool_name": "finish", "args": {"message": "fallback text"}}
-    }
+    assert response.content == {"final_message": "fallback text"}
 
 
 def test_openai_provider_rejects_malformed_function_arguments():
@@ -416,6 +671,35 @@ def test_factory_allows_responses_protocol_for_openai_compatible_provider(tmp_pa
     )
 
     assert provider.protocol == "responses"
+
+
+def test_factory_enables_openai_streaming_only_for_strict_true(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / "credentials.json")
+    credential_store.set("openai_compatible", "relay-secret")
+
+    provider = ModelProviderFactory().create(
+        {
+            "provider": "openai_compatible",
+            "model": "custom",
+            "base_url": "https://relay.test/v1",
+            "stream": True,
+        },
+        credential_store=credential_store,
+    )
+
+    assert provider.stream is True
+
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create(
+            {
+                "provider": "openai_compatible",
+                "model": "custom",
+                "base_url": "https://relay.test/v1",
+                "stream": "true",
+            },
+            credential_store=credential_store,
+        )
+    assert exc.value.code == "provider_configuration_invalid"
 
 
 @pytest.mark.parametrize(

@@ -344,14 +344,14 @@ def test_tool_execution_coordinator_validates_integer_args_before_policy(tmp_pat
     events = JsonlEventStore(tmp_path / "events.jsonl")
     coordinator = ToolExecutionCoordinator(
         registry=_registry(),
-        policy=ExecutionPolicy(visible_tool_names={"workspace_summary"}),
+        policy=ExecutionPolicy(visible_tool_names={"list_files"}),
         dispatcher=ExecutionDispatcher(WorkspaceHandlers(workspace)),
         processor=ToolResultProcessor(),
         event_store=events,
         thread_id="th-1",
     )
 
-    result = coordinator.run(ToolCall(tool_call_id="tc-integer", tool_name="workspace_summary", args={"max_files": "10"}))
+    result = coordinator.run(ToolCall(tool_call_id="tc-integer", tool_name="list_files", args={"max_files": "10"}))
 
     assert result.status == "validation_failed"
     assert result.observation is not None

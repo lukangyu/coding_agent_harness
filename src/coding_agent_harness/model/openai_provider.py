@@ -4,13 +4,17 @@ import json
 import math
 import urllib.error
 import urllib.request
-from typing import Any, Protocol
+from collections.abc import Iterator
+from typing import Any, Callable, Protocol
 
-from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.model.provider import ModelError, ModelResponse, ModelStreamDelta
 
 
 class JSONTransport(Protocol):
     def post_json(self, url: str, *, headers: dict[str, str], payload: dict[str, Any], timeout_seconds: int) -> dict[str, Any]:
+        ...
+
+    def post_sse(self, url: str, *, headers: dict[str, str], payload: dict[str, Any], timeout_seconds: int) -> Iterator[dict[str, Any]]:
         ...
 
 
@@ -41,6 +45,12 @@ class UrllibJSONTransport:
                 provider_id=self.provider_id,
                 retryable=True,
             ) from exc
+        except UnicodeDecodeError as exc:
+            raise ModelError(
+                code="provider_response_invalid",
+                message="provider response was not valid UTF-8",
+                provider_id=self.provider_id,
+            ) from exc
         except OSError as exc:
             raise ModelError(
                 code="provider_request_failed",
@@ -54,6 +64,88 @@ class UrllibJSONTransport:
             raise ModelError(code="provider_response_invalid", message="provider response was not valid JSON", provider_id=self.provider_id) from exc
         if not isinstance(payload, dict):
             raise ModelError(code="provider_response_invalid", message="provider response must be a JSON object", provider_id=self.provider_id)
+        return payload
+
+    def post_sse(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+        timeout_seconds: int,
+    ) -> Iterator[dict[str, Any]]:
+        data = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                data_lines: list[str] = []
+                for raw_line in response:
+                    line = raw_line.decode("utf-8").rstrip("\r\n")
+                    if not line:
+                        event = self._decode_sse_data(data_lines)
+                        data_lines = []
+                        if event is None:
+                            continue
+                        if event == "[DONE]":
+                            return
+                        yield event
+                        continue
+                    if line.startswith("data:"):
+                        data_lines.append(line[5:].lstrip())
+                event = self._decode_sse_data(data_lines)
+                if isinstance(event, dict):
+                    yield event
+        except urllib.error.HTTPError as exc:
+            code, retryable = self._classify_http_status(exc.code)
+            raise ModelError(
+                code=code,
+                message=f"openai request failed with status {exc.code}",
+                provider_id=self.provider_id,
+                retryable=retryable,
+                retry_after_ms=(self._retry_after_ms(exc.headers) if retryable else None),
+                status_code=exc.code,
+            ) from exc
+        except TimeoutError as exc:
+            raise ModelError(
+                code="provider_timeout",
+                message="openai request timed out",
+                provider_id=self.provider_id,
+                retryable=True,
+            ) from exc
+        except UnicodeDecodeError as exc:
+            raise ModelError(
+                code="provider_response_invalid",
+                message="provider stream was not valid UTF-8",
+                provider_id=self.provider_id,
+            ) from exc
+        except OSError as exc:
+            raise ModelError(
+                code="provider_request_failed",
+                message="openai request failed",
+                provider_id=self.provider_id,
+                retryable=True,
+            ) from exc
+
+    def _decode_sse_data(self, lines: list[str]) -> dict[str, Any] | str | None:
+        if not lines:
+            return None
+        data = "\n".join(lines)
+        if data == "[DONE]":
+            return data
+        try:
+            payload = json.loads(data)
+        except json.JSONDecodeError as exc:
+            raise ModelError(
+                code="provider_response_invalid",
+                message="provider stream event was not valid JSON",
+                provider_id=self.provider_id,
+            ) from exc
+        if not isinstance(payload, dict):
+            raise ModelError(
+                code="provider_response_invalid",
+                message="provider stream event must be a JSON object",
+                provider_id=self.provider_id,
+            )
         return payload
 
     def _classify_http_status(self, status_code: int) -> tuple[str, bool]:
@@ -92,6 +184,7 @@ class OpenAIModelProvider:
         provider_id: str = "openai",
         protocol: str = "responses",
         timeout_seconds: int = 60,
+        stream: bool = False,
         transport: JSONTransport | None = None,
     ) -> None:
         if not api_key:
@@ -100,15 +193,20 @@ class OpenAIModelProvider:
             raise ValueError("model_id must not be empty")
         if not isinstance(protocol, str) or protocol not in {"responses", "chat_completions"}:
             raise ValueError("unsupported OpenAI protocol")
+        if not isinstance(stream, bool):
+            raise ValueError("stream must be a boolean")
         self.api_key = api_key
         self.model_id = model_id
         self.base_url = base_url.rstrip("/")
         self.provider_id = provider_id
         self.protocol = protocol
         self.timeout_seconds = timeout_seconds
+        self.stream = stream
         self.transport = transport or UrllibJSONTransport(provider_id=provider_id)
 
     def complete(self, request: dict[str, Any]) -> ModelResponse:
+        if self.stream:
+            return self.complete_stream(request, lambda _delta: None)
         if self.protocol == "chat_completions":
             return self._complete_chat_completions(request)
         response_payload = self.transport.post_json(
@@ -117,16 +215,158 @@ class OpenAIModelProvider:
             payload=self._request_payload(request),
             timeout_seconds=self.timeout_seconds,
         )
-        content = self._normalize_content(response_payload)
-        usage = self._normalize_usage(response_payload.get("usage"))
-        cache = self._normalize_cache(response_payload.get("usage"))
-        return ModelResponse(
-            response_id=str(response_payload.get("id", f"{self.provider_id}-response-unknown")),
-            request_id=request.get("request_id"),
-            content=content,
-            usage=usage,
-            cache=cache,
-            metadata={"provider_response_id": response_payload.get("id")},
+        return self._responses_model_response(request, response_payload)
+
+    def complete_stream(
+        self,
+        request: dict[str, Any],
+        on_delta: Callable[[ModelStreamDelta], None],
+    ) -> ModelResponse:
+        if self.protocol == "chat_completions":
+            return self._complete_chat_stream(request, on_delta)
+        return self._complete_responses_stream(request, on_delta)
+
+    def _complete_responses_stream(
+        self,
+        request: dict[str, Any],
+        on_delta: Callable[[ModelStreamDelta], None],
+    ) -> ModelResponse:
+        payload = self._request_payload(request)
+        payload["stream"] = True
+        text_parts: list[str] = []
+        function_name: str | None = None
+        function_arguments: list[str] = []
+        response_id: str | None = None
+        completed: dict[str, Any] | None = None
+        chunk_count = 0
+        for event in self.transport.post_sse(
+            f"{self.base_url}/responses",
+            headers=self._stream_headers(),
+            payload=payload,
+            timeout_seconds=self.timeout_seconds,
+        ):
+            event_type = event.get("type")
+            if event_type == "response.created" and isinstance(event.get("response"), dict):
+                response_id = self._string_or_none(event["response"].get("id")) or response_id
+            elif event_type == "response.output_text.delta" and isinstance(event.get("delta"), str):
+                delta = event["delta"]
+                if delta:
+                    text_parts.append(delta)
+                    chunk_count += 1
+                    on_delta(ModelStreamDelta(delta, chunk_count))
+            elif event_type == "response.output_item.added" and isinstance(event.get("item"), dict):
+                item = event["item"]
+                if item.get("type") == "function_call":
+                    function_name = self._string_or_none(item.get("name")) or function_name
+                    arguments = item.get("arguments")
+                    if isinstance(arguments, str) and arguments:
+                        function_arguments.append(arguments)
+            elif event_type == "response.function_call_arguments.delta" and isinstance(event.get("delta"), str):
+                function_arguments.append(event["delta"])
+            elif event_type == "response.output_item.done" and isinstance(event.get("item"), dict):
+                item = event["item"]
+                if item.get("type") == "function_call":
+                    function_name = self._string_or_none(item.get("name")) or function_name
+                    arguments = item.get("arguments")
+                    if isinstance(arguments, str) and not function_arguments:
+                        function_arguments.append(arguments)
+            elif event_type == "response.completed" and isinstance(event.get("response"), dict):
+                completed = event["response"]
+                response_id = self._string_or_none(completed.get("id")) or response_id
+            elif event_type in {"error", "response.failed"}:
+                raise self._invalid_response("provider stream failed")
+
+        response_payload = dict(completed or {})
+        if function_name is not None:
+            response_payload["output"] = [{
+                "type": "function_call",
+                "name": function_name,
+                "arguments": "".join(function_arguments),
+            }]
+        elif text_parts and not isinstance(response_payload.get("output_text"), str):
+            response_payload["output_text"] = "".join(text_parts)
+        if response_id is not None:
+            response_payload["id"] = response_id
+        return self._responses_model_response(
+            request,
+            response_payload,
+            stream_chunk_count=chunk_count,
+        )
+
+    def _complete_chat_stream(
+        self,
+        request: dict[str, Any],
+        on_delta: Callable[[ModelStreamDelta], None],
+    ) -> ModelResponse:
+        payload = self._chat_request_payload(request)
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        text_parts: list[str] = []
+        tool_parts: dict[int, dict[str, Any]] = {}
+        response_id: str | None = None
+        usage: Any = None
+        chunk_count = 0
+        for event in self.transport.post_sse(
+            f"{self.base_url}/chat/completions",
+            headers=self._stream_headers(),
+            payload=payload,
+            timeout_seconds=self.timeout_seconds,
+        ):
+            response_id = self._string_or_none(event.get("id")) or response_id
+            if isinstance(event.get("usage"), dict):
+                usage = event["usage"]
+            choices = event.get("choices")
+            if not isinstance(choices, list):
+                raise self._invalid_response("chat stream choices were invalid")
+            for choice in choices:
+                if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
+                    continue
+                delta_payload = choice["delta"]
+                reasoning = delta_payload.get("reasoning_content")
+                if isinstance(reasoning, str) and reasoning:
+                    chunk_count += 1
+                    on_delta(ModelStreamDelta(reasoning, chunk_count, kind="reasoning"))
+                content = delta_payload.get("content")
+                if isinstance(content, str) and content:
+                    text_parts.append(content)
+                    chunk_count += 1
+                    on_delta(ModelStreamDelta(content, chunk_count))
+                calls = delta_payload.get("tool_calls", [])
+                if not isinstance(calls, list):
+                    raise self._invalid_response("chat stream tool_calls were invalid")
+                for call in calls:
+                    if not isinstance(call, dict):
+                        raise self._invalid_response("chat stream tool call was invalid")
+                    index = call.get("index", 0)
+                    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+                        raise self._invalid_response("chat stream tool index was invalid")
+                    target = tool_parts.setdefault(index, {"name": None, "arguments": []})
+                    function = call.get("function", {})
+                    if not isinstance(function, dict):
+                        raise self._invalid_response("chat stream function was invalid")
+                    if isinstance(function.get("name"), str) and function["name"]:
+                        target["name"] = function["name"]
+                    if isinstance(function.get("arguments"), str):
+                        target["arguments"].append(function["arguments"])
+
+        message: dict[str, Any]
+        if tool_parts:
+            first = tool_parts[min(tool_parts)]
+            message = {"tool_calls": [{"function": {
+                "name": first["name"],
+                "arguments": "".join(first["arguments"]),
+            }}]}
+        else:
+            message = {"content": "".join(text_parts)}
+        response_payload = {
+            "id": response_id or f"{self.provider_id}-response-unknown",
+            "choices": [{"message": message}],
+            "usage": usage,
+        }
+        return self._chat_model_response(
+            request,
+            response_payload,
+            stream_chunk_count=chunk_count,
         )
 
     def _complete_chat_completions(self, request: dict[str, Any]) -> ModelResponse:
@@ -136,16 +376,56 @@ class OpenAIModelProvider:
             payload=self._chat_request_payload(request),
             timeout_seconds=self.timeout_seconds,
         )
-        content = self._normalize_chat_content(response_payload)
-        usage = self._normalize_chat_usage(response_payload.get("usage"))
-        cache = self._normalize_chat_cache(response_payload.get("usage"))
+        return self._chat_model_response(request, response_payload)
+
+    def _responses_model_response(
+        self,
+        request: dict[str, Any],
+        response_payload: dict[str, Any],
+        *,
+        stream_chunk_count: int | None = None,
+    ) -> ModelResponse:
+        metadata = {"provider_response_id": response_payload.get("id")}
+        if stream_chunk_count is not None:
+            metadata.update(
+                {
+                    "stream": True,
+                    "stream_protocol": self.protocol,
+                    "stream_chunk_count": stream_chunk_count,
+                }
+            )
         return ModelResponse(
             response_id=str(response_payload.get("id", f"{self.provider_id}-response-unknown")),
             request_id=request.get("request_id"),
-            content=content,
-            usage=usage,
-            cache=cache,
-            metadata={"provider_response_id": response_payload.get("id")},
+            content=self._normalize_content(response_payload),
+            usage=self._normalize_usage(response_payload.get("usage")),
+            cache=self._normalize_cache(response_payload.get("usage")),
+            metadata=metadata,
+        )
+
+    def _chat_model_response(
+        self,
+        request: dict[str, Any],
+        response_payload: dict[str, Any],
+        *,
+        stream_chunk_count: int | None = None,
+    ) -> ModelResponse:
+        metadata = {"provider_response_id": response_payload.get("id")}
+        if stream_chunk_count is not None:
+            metadata.update(
+                {
+                    "stream": True,
+                    "stream_protocol": self.protocol,
+                    "stream_chunk_count": stream_chunk_count,
+                }
+            )
+        return ModelResponse(
+            response_id=str(response_payload.get("id", f"{self.provider_id}-response-unknown")),
+            request_id=request.get("request_id"),
+            content=self._normalize_chat_content(response_payload),
+            usage=self._normalize_chat_usage(response_payload.get("usage")),
+            cache=self._normalize_chat_cache(response_payload.get("usage")),
+            metadata=metadata,
         )
 
     def _headers(self) -> dict[str, str]:
@@ -153,6 +433,13 @@ class OpenAIModelProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+
+    def _stream_headers(self) -> dict[str, str]:
+        return {**self._headers(), "Accept": "text/event-stream"}
+
+    @staticmethod
+    def _string_or_none(value: object) -> str | None:
+        return value if isinstance(value, str) and value else None
 
     def _request_payload(self, request: dict[str, Any]) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -184,10 +471,32 @@ class OpenAIModelProvider:
         return payload
 
     def _message_to_chat_message(self, message: dict[str, Any]) -> dict[str, Any]:
+        harness_role = str(message.get("role", "user"))
+        if harness_role == "assistant_tool_call":
+            tool_name, tool_call_id = self._tool_history_identity(message)
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": tool_call_id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_name,
+                            "arguments": self._message_text(message),
+                        },
+                    }
+                ],
+            }
+        if harness_role == "tool_observation":
+            _tool_name, tool_call_id = self._tool_history_identity(message)
+            return {
+                "role": "tool",
+                "tool_call_id": tool_call_id,
+                "content": self._message_text(message),
+            }
         role = self._normalize_chat_role(message.get("role", "user"))
-        content = message.get("content", "")
-        text = content if isinstance(content, str) else json.dumps(content, sort_keys=True)
-        return {"role": role, "content": text}
+        return {"role": role, "content": self._message_text(message)}
 
     def _normalize_chat_role(self, role: object) -> str:
         normalized = str(role)
@@ -198,14 +507,44 @@ class OpenAIModelProvider:
         return "user"
 
     def _message_to_input_item(self, message: dict[str, Any]) -> dict[str, Any]:
+        harness_role = str(message.get("role", "user"))
+        if harness_role == "assistant_tool_call":
+            tool_name, tool_call_id = self._tool_history_identity(message)
+            return {
+                "type": "function_call",
+                "call_id": tool_call_id,
+                "name": tool_name,
+                "arguments": self._message_text(message),
+            }
+        if harness_role == "tool_observation":
+            _tool_name, tool_call_id = self._tool_history_identity(message)
+            return {
+                "type": "function_call_output",
+                "call_id": tool_call_id,
+                "output": self._message_text(message),
+            }
         role = self._normalize_role(message.get("role", "user"))
-        content = message.get("content", "")
-        text = content if isinstance(content, str) else json.dumps(content, sort_keys=True)
         return {
             "type": "message",
             "role": role,
-            "content": [{"type": "input_text", "text": text}],
+            "content": [{"type": "input_text", "text": self._message_text(message)}],
         }
+
+    def _message_text(self, message: dict[str, Any]) -> str:
+        content = message.get("content", "")
+        return content if isinstance(content, str) else json.dumps(content, sort_keys=True)
+
+    def _tool_history_identity(self, message: dict[str, Any]) -> tuple[str, str]:
+        metadata = message.get("metadata")
+        if not isinstance(metadata, dict):
+            raise self._invalid_response("tool history metadata was invalid")
+        tool_name = metadata.get("tool_name")
+        tool_call_id = metadata.get("tool_call_id")
+        if not isinstance(tool_name, str) or not tool_name:
+            raise self._invalid_response("tool history missing tool name")
+        if not isinstance(tool_call_id, str) or not tool_call_id:
+            raise self._invalid_response("tool history missing tool call id")
+        return tool_name, tool_call_id
 
     def _normalize_role(self, role: object) -> str:
         normalized = str(role)
@@ -292,7 +631,7 @@ class OpenAIModelProvider:
         try:
             parsed = json.loads(text)
         except json.JSONDecodeError:
-            return {"decision": {"tool_name": "finish", "args": {"message": text}}}
+            return {"final_message": text}
         if not isinstance(parsed, dict):
             raise self._invalid_response("provider output JSON must be an object")
         return parsed
