@@ -647,6 +647,10 @@ docker pull ghcr.io/lukangyu/coding_agent_harness:latest
 docker run --rm ghcr.io/lukangyu/coding_agent_harness:latest --help
 ```
 
+GHCR Package 的可见性由 GitHub Packages 设置决定。若镜像保持 Private，先用
+具有 `read:packages` 权限的 GitHub Token 执行 `docker login ghcr.io`；若希望
+上面的匿名拉取命令直接可用，需要在 Package Settings 中将镜像设为 Public。
+
 `.github/workflows/ci-cd.yml` 在每次 Push 和 Pull Request 上执行 Python
 3.11/3.12 的 `make test`，随后构建 Wheel、源码包与 Docker 镜像。普通分支
 和 Pull Request 只验证、不发布；`main` 推送发布 `latest`、`main` 和 SHA
