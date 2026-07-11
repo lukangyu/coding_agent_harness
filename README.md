@@ -45,6 +45,8 @@ python -m coding_agent_harness.cli cancel --workspace . --reason "user stopped t
 
 With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require a deterministic model script JSON array. Normal runs reuse the active primary Thread and its persisted context; `run` and `goal` also accept `--thread-id`. Risky tool calls can return an `approval_id`; `approve` reloads the workspace-backed approval record and routes the stored call to its owning Thread. `ask_user` tool calls return a `question_id`; `answer` resolves the owning Thread, appends the answer to its ledger, and resumes. An explicit control `--thread-id` must match the pending record. `cancel` records a cancellation for the selected or active Thread.
 
+`run_command` is classified before workspace Hooks. Destructive and privileged operations, network/publish commands, credential paths, shell pipelines/chaining/redirection/substitution, dynamic interpreter snippets such as `python -c`, malformed commands, and unknown executables require approval. Read-only inspection and understood feedback commands remain automatic. Test/lint/typecheck/build commands must set the matching `purpose` argument; examples include `python -m pytest ...`, `ruff check ...`, `mypy ...`, and `make test`.
+
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
 
@@ -218,7 +220,7 @@ Provider-neutral `ModelError` failures become failed `model` observations and `M
 - Provider fallback, profile/cost-aware model routing, circuit breakers, and cross-provider retry budgets are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
-- `run_command` is still a host shell process. Workspace path rules for direct file Tools do not confine shell filesystem or network access; command-governance hardening and process isolation are deferred.
+- `run_command` is still a host shell process. Deterministic risk classification intercepts known risky and unknown shapes, but allowlisted build/test tools execute workspace code and are not filesystem/network isolation. Container or OS process isolation is deferred.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scoped scratchpad and latest Thread/Session summaries are implemented; semantic ranking, embeddings, Vector/RAG, cross-Session long-term memory, and automatic background summarization are deferred.
 - Web UI and remote MCP are deferred.

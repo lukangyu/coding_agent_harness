@@ -97,7 +97,7 @@ Dependencies: Tasks 1-2.
 
 Parallel: no.
 
-- [ ] Mark design implemented and update top-level docs without changing pinned prompts.
-- [ ] Run focused/full tests, CLI risk smoke, marker scan, and wheel smoke.
-- [ ] Commit implementation and documentation.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented and update top-level docs without changing pinned prompts.
+- [x] Run focused/full tests, CLI risk smoke, marker scan, and wheel smoke.
+- [x] Commit implementation and documentation.
+- [x] Audit a clean worktree.

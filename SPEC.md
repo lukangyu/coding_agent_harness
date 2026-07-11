@@ -269,6 +269,8 @@ Configured Hooks execute through the existing `HookChain`. Built-in dangerous-co
 
 Approval records follow one deterministic state machine: `pending -> approved -> consumed` or `pending -> denied`. Grant and denial accept only pending records. An approved record is consumed immediately before Tool dispatch, so a repeated approval submission cannot execute the stored ToolCall again. A persisted approved record may be resumed once after a crash before consumption; consumed and denied records produce bounded `ApprovalRejected` events without allocating another Run. This provides at-most-once dispatch under the existing one-writer-per-workspace assumption.
 
+Every visible `run_command` passes through an injected `CommandRiskStrategy` before workspace Hooks. The built-in classifier requires approval for destructive/privileged/process-control commands, network and publish operations, protected secret paths, active shell composition, dynamic interpreter snippets, malformed quoting, feedback commands without an explicit purpose, and unknown executables. It automatically allows understood read-only command shapes and purpose-tagged test/lint/typecheck/build shapes. Assessments contain only decision, stable reason code, and risk class; they never retain command text. An allow Hook cannot override an approval-required assessment.
+
 `PreHookEvaluated` and `PostHookEvaluated` events contain only Tool name, Hook ids, result classifications, and the canonical Hook-set hash. Hook reasons and annotations are not copied into events. Arbitrary Python imports, shell commands, network Hooks, dynamic plugin discovery, and untrusted Hook execution are not supported by workspace config.
 - hidden-tool protection
 
@@ -414,7 +416,7 @@ Execution sandbox policy must reject path escapes, invalid commands, and invalid
 
 Agent-facing workspace reads use a canonical protected-path rule in `SandboxPolicy`. Direct `read_file`, `list_files`, and both ripgrep/Python `rg_search` paths deny or omit `.coding-agent/credentials.json`, including in-workspace symlink aliases. A denied direct read becomes a failed observation with stable `protected_path` code and never appends credential content to ContextLedger. Credential management remains host ingress through `credentials set/status/clear`; no Agent-callable bypass exists.
 
-This protected workspace-read rule does not confine `run_command`. The MVP command runner remains a host shell process and can access host filesystem or network resources after governance approval; stronger command policy and process isolation remain security work, not implied properties of the path resolver.
+This protected workspace-read rule does not confine `run_command`. Deterministic command classification reduces obvious risky behavior and routes it to one-shot approval, but an allowed build/test process still executes workspace code and can access host filesystem or network resources. Process isolation remains security work, not an implied property of command governance or the path resolver.
 
 ### Credential Design
 
@@ -682,6 +684,7 @@ The project is acceptable when:
 - README documents installation, tests, credentials, limits, and security boundaries
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
+- risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic
 
 Required deterministic demos:
 
@@ -733,6 +736,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-retry-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-protected-workspace-read-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-one-shot-approval-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-command-risk-classifier-design.md`
 
 Detailed module records live under:
 

@@ -315,6 +315,11 @@
 - Implemented typed one-way approval transitions and pre-dispatch consumption, preserving one recovery from an approved-but-not-consumed record.
 - Added unit, Runtime, and cross-process CLI tests proving duplicate submissions create only one `ToolExecutionStarted` event and one side effect.
 - Final verification after one-shot approvals: `make test` passed with 506 tests; duplicate CLI, replay, and wheel smoke tests passed.
+- Added the command-risk Strategy design after auditing existing `run_command` fixtures and preserving automatic objective-feedback commands.
+- Confirmed the standalone classifier was absent, then reproduced four policy/runtime failures where network, dynamic, and unknown commands bypassed approval.
+- Implemented immutable content-free risk assessments, quote-aware shell composition detection, ordered command/subcommand rules, conservative unknown-command approval, and explicit read/feedback allowlists.
+- Injected `CommandRiskStrategy` into `ExecutionPolicy` before Hooks and updated old dynamic-code fixtures to use safe `python -m pytest` feedback shapes.
+- Final verification after command-risk classification: `make test` passed with 543 tests; risky/safe CLI, replay, and wheel smoke tests passed.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts

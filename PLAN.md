@@ -1446,6 +1446,8 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Prove direct, symlink-alias, ripgrep/fallback, and ReAct ContextLedger protection with deterministic tests.
 - [x] Add one-way `pending -> approved -> consumed` / `pending -> denied` approval transitions.
 - [x] Consume approved ToolCalls before dispatch and reject duplicate Runtime/CLI approval submissions without a second side effect.
+- [x] Add an injected deterministic `CommandRiskStrategy` before Hooks for every `run_command` call.
+- [x] Require approval for destructive, network, publish, sensitive, composed, dynamic, malformed, and unknown commands while preserving understood feedback automation.
 
 Current verification command:
 
