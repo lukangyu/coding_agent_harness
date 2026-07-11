@@ -35,7 +35,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 12
+    assert report.checked_invariant_count == 14
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -448,6 +448,106 @@ def test_replay_invariants_fail_for_goal_submitted_with_raw_objective(tmp_path):
     assert "secret feature" not in report.failures[0].message
 
 
+def test_replay_invariants_pass_for_valid_goal_evaluation_lifecycle(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="GoalEvaluationRequested",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 1,
+            "evidence_count": 1,
+            "evidence_hash": "a" * 64,
+        },
+    )
+    store.append(
+        event_type="GoalNotSatisfied",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 1,
+            "missing_criteria_count": 1,
+            "satisfied_criteria_count": 0,
+            "progress_signature": "b" * 64,
+            "repeat_count": 1,
+        },
+    )
+    store.append(
+        event_type="GoalEvaluationRequested",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 2,
+            "evidence_count": 2,
+            "evidence_hash": "c" * 64,
+        },
+    )
+    store.append(
+        event_type="GoalSatisfied",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 2,
+            "evidence_count": 2,
+            "evidence_hash": "c" * 64,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.checked_invariant_count == 14
+
+
+def test_replay_invariants_reject_goal_event_with_raw_content(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="GoalEvaluationRequested",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 1,
+            "evidence_count": 0,
+            "evidence_hash": "a" * 64,
+            "final_message": "tests pass without evidence",
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "goal_event_payload"
+        and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+    assert all("tests pass" not in failure.message for failure in report.failures)
+
+
+def test_replay_invariants_reject_goal_outcome_without_matching_evaluation(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="GoalBlocked",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 3,
+            "progress_signature": "a" * 64,
+            "repeat_count": 3,
+            "blocked_threshold": 3,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "goal_lifecycle_order"
+        and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+
+
 def test_replay_invariants_fail_when_tool_execution_precedes_policy(tmp_path):
     store = JsonlEventStore(tmp_path / "events.jsonl")
     started = store.append(event_type="ToolExecutionStarted", thread_id="th-1", payload={"tool_name": "run_command"})
@@ -565,7 +665,7 @@ def test_replay_invariants_pass_for_slim_context_compression_events(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 12
+    assert report.checked_invariant_count == 14
     assert report.failed_invariant_count == 0
 
 
@@ -653,7 +753,7 @@ def test_replay_invariants_pass_for_ordered_slim_hook_events(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 12
+    assert report.checked_invariant_count == 14
 
 
 @pytest.mark.parametrize(

@@ -38,14 +38,14 @@
 
 ## Task 4: State And Replay Safety
 
-- [ ] Add failing state-projection test for GoalBlocked.
-- [ ] Add failing replay tests for Goal event payload shape and lifecycle order.
-- [ ] Confirm red tests.
-- [ ] Project GoalBlocked to blocked runtime state.
-- [ ] Add content-free Goal events and offline replay invariants without rerunning evaluation.
-- [ ] Verify real Goal traces pass replay and raw criteria/final/feedback content is absent from events.
-- [ ] Run state/replay/integration tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: validate goal supervision traces`.
+- [x] Add failing state-projection test for GoalBlocked.
+- [x] Add failing replay tests for Goal event payload shape and lifecycle order.
+- [x] Confirm red tests.
+- [x] Project GoalBlocked to blocked runtime state.
+- [x] Add content-free Goal events and offline replay invariants without rerunning evaluation.
+- [x] Verify real Goal traces pass replay and raw criteria/final/feedback content is absent from events.
+- [x] Run state/replay/integration tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: validate goal supervision traces`.
 
 ## Task 5: Documentation And Verification
 

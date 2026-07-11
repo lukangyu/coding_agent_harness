@@ -50,8 +50,17 @@ class RuntimeStateStore:
                 status = "running"
                 pending_approval_id = None
                 pending_question_id = None
-            elif event.event_type in {"ApprovalDenied", "ApprovalRejected", "UserInputRejected", "PolicyDenied"}:
+            elif event.event_type in {
+                "ApprovalDenied",
+                "ApprovalRejected",
+                "UserInputRejected",
+                "PolicyDenied",
+                "GoalBlocked",
+            }:
                 status = "blocked"
+                pending_approval_id = None
+                pending_question_id = None
+                final_message = None
             elif event.event_type == "RunCancelled":
                 status = "cancelled"
                 pending_approval_id = None

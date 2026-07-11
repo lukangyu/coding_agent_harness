@@ -72,3 +72,29 @@ def test_runtime_state_projection_tracks_model_error(tmp_path):
     assert snapshot.pending_approval_id is None
     assert snapshot.pending_question_id is None
     assert snapshot.final_message is None
+
+
+def test_runtime_state_projection_tracks_goal_blocked(tmp_path):
+    events = JsonlEventStore(tmp_path / "events.jsonl")
+    events.append(event_type="RunStarted", thread_id="thread-1", payload={"run_id": "run-1"})
+    events.append(
+        event_type="GoalBlocked",
+        thread_id="thread-1",
+        payload={
+            "goal_id": "goal-1",
+            "attempt": 3,
+            "progress_signature": "a" * 64,
+            "repeat_count": 3,
+            "blocked_threshold": 3,
+        },
+    )
+
+    snapshot = RuntimeStateStore(tmp_path / "runtime-state.json").project(
+        thread_id="thread-1",
+        events=events.replay(thread_id="thread-1"),
+    )
+
+    assert snapshot.status == "blocked"
+    assert snapshot.pending_approval_id is None
+    assert snapshot.pending_question_id is None
+    assert snapshot.final_message is None

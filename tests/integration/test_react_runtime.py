@@ -1265,6 +1265,9 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
         if block.source == "tool_result" and block.metadata.get("tool_name") == "run_command"
     )
     assert observation_block.metadata["classification"] == "test_passed"
+    replay = evaluate_replay_invariants(tmp_path / ".coding-agent" / "events.jsonl")
+    assert replay.ok is True
+    assert replay.checked_invariant_count == 14
 
 
 def test_runtime_goal_mode_blocks_after_repeated_no_progress_finish(tmp_path):
@@ -1288,6 +1291,13 @@ def test_runtime_goal_mode_blocks_after_repeated_no_progress_finish(tmp_path):
     assert not any(event.event_type == "RunFinished" for event in result.events)
     feedback = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
     assert [block.metadata["repeat_count"] for block in feedback] == [1, 2, 3]
+    state = json.loads(
+        (tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8")
+    )
+    assert state["status"] == "blocked"
+    replay = evaluate_replay_invariants(tmp_path / ".coding-agent" / "events.jsonl")
+    assert replay.ok is True
+    assert replay.checked_invariant_count == 14
 
 
 def test_runtime_new_goal_submission_resets_same_id_evidence_segment(tmp_path):

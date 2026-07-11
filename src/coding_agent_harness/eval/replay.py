@@ -41,10 +41,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_context_compression_event_payload(events))
     failures.extend(_check_hook_event_payload(events))
     failures.extend(_check_hook_lifecycle_order(events))
+    failures.extend(_check_goal_event_payload(events))
+    failures.extend(_check_goal_lifecycle_order(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=12,
+        checked_invariant_count=14,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -371,6 +373,123 @@ def _check_ingress_event_payload(events: list[EventEnvelope]) -> list[ReplayInva
 
 def _is_non_negative_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _check_goal_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    exact_fields = {
+        "GoalEvaluationRequested": {
+            "goal_id",
+            "attempt",
+            "evidence_count",
+            "evidence_hash",
+        },
+        "GoalNotSatisfied": {
+            "goal_id",
+            "attempt",
+            "missing_criteria_count",
+            "satisfied_criteria_count",
+            "progress_signature",
+            "repeat_count",
+        },
+        "GoalSatisfied": {
+            "goal_id",
+            "attempt",
+            "evidence_count",
+            "evidence_hash",
+        },
+        "GoalBlocked": {
+            "goal_id",
+            "attempt",
+            "progress_signature",
+            "repeat_count",
+            "blocked_threshold",
+        },
+    }
+    for event in events:
+        expected = exact_fields.get(event.event_type)
+        if expected is None:
+            continue
+        payload = event.payload
+        valid = (
+            set(payload) == expected
+            and isinstance(payload.get("goal_id"), str)
+            and bool(payload.get("goal_id"))
+            and _is_positive_int(payload.get("attempt"))
+        )
+        if event.event_type in {"GoalEvaluationRequested", "GoalSatisfied"}:
+            valid = (
+                valid
+                and _is_non_negative_int(payload.get("evidence_count"))
+                and _is_sha256(payload.get("evidence_hash"))
+            )
+        elif event.event_type == "GoalNotSatisfied":
+            valid = (
+                valid
+                and _is_positive_int(payload.get("missing_criteria_count"))
+                and _is_non_negative_int(payload.get("satisfied_criteria_count"))
+                and _is_sha256(payload.get("progress_signature"))
+                and _is_positive_int(payload.get("repeat_count"))
+            )
+        elif event.event_type == "GoalBlocked":
+            valid = (
+                valid
+                and _is_sha256(payload.get("progress_signature"))
+                and _is_positive_int(payload.get("repeat_count"))
+                and _is_positive_int(payload.get("blocked_threshold"))
+                and payload["repeat_count"] >= payload["blocked_threshold"]
+            )
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="goal_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid goal event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _check_goal_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    pending: dict[str | None, tuple[str, int]] = {}
+    outcomes = {"GoalNotSatisfied", "GoalSatisfied", "GoalBlocked"}
+    for event in events:
+        if event.event_type == "GoalEvaluationRequested":
+            if event.thread_id in pending:
+                failures.append(
+                    ReplayInvariantFailure(
+                        invariant_id="goal_lifecycle_order",
+                        event_sequence=event.sequence,
+                        message=f"Goal evaluation overlaps prior evaluation in thread {event.thread_id}",
+                    )
+                )
+            goal_id = event.payload.get("goal_id")
+            attempt = event.payload.get("attempt")
+            if isinstance(goal_id, str) and _is_positive_int(attempt):
+                pending[event.thread_id] = (goal_id, attempt)
+        elif event.event_type in outcomes:
+            expected = pending.get(event.thread_id)
+            actual = (event.payload.get("goal_id"), event.payload.get("attempt"))
+            if expected != actual:
+                failures.append(
+                    ReplayInvariantFailure(
+                        invariant_id="goal_lifecycle_order",
+                        event_sequence=event.sequence,
+                        message=f"{event.event_type} has no matching evaluation in thread {event.thread_id}",
+                    )
+                )
+            else:
+                del pending[event.thread_id]
+    return failures
 
 
 def _check_secret_like_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
