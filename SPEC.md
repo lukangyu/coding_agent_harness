@@ -79,7 +79,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
-Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, and model provider metadata; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model provider and model ids into runtime construction so provider-neutral `ModelRequest` records reflect the active model identity.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, model provider metadata, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model provider and model ids into runtime construction so provider-neutral `ModelRequest` records reflect the active model identity. Compression remains disabled until host wiring explicitly supplies both `CompressionPolicy` and `ModelContextCompressor`.
 
 ### session/ and thread/
 
@@ -110,6 +110,8 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
 Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model identity, context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, provider id, model id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
+
+When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, appends the result as a `summary_checkpoint`, and re-projects the window. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
 
 When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
 
@@ -170,9 +172,11 @@ Required behavior:
 - project deterministic `ContextWindow`
 - include visible tool schemas only through `ContextWindow.tool_schemas`
 - append `summary_checkpoint` blocks instead of rewriting history
+- deterministically select stable old prefixes through `CompressionPolicy`
+- generate validated summaries through provider-neutral `ModelContextCompressor`
 - emit cache diagnostics
 
-Projection uses the latest visible summary checkpoint as a compact prefix and omits covered earlier visible blocks from the model window while preserving them in the append-only ledger.
+Projection uses the latest visible summary checkpoint as the first compact prefix and omits covered earlier visible blocks from the model window while preserving them in the append-only ledger. Automatic compression reuses that checkpoint until additional old blocks become eligible, preserving a stable cache prefix across later turns.
 
 Runtime uses this projection as the source of model request messages and tool schemas.
 
@@ -316,14 +320,14 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, tools, hooks, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, and secret-like event payload detection. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 `GoldenTraceStore` persists named event-type sequences, counts, and hashes without storing event payloads. Golden checks compare the candidate sequence and also run the replay invariant suite. The CLI exposes this through `golden create` and `golden check`.
 
 ### telemetry/
 
 Records trace ids, spans, latency, tokens, cache fields, stable metadata, and unknown metrics explicitly.
-Runtime records `model.complete` spans with provider-neutral usage and cache metrics from `ModelResponse`, configured request/provider/model identity metadata, safe error metadata for `ModelError`, and tool-chain spans for resolution, governance, execution, and result processing.
+Runtime records `model.complete` spans with provider-neutral usage and cache metrics from `ModelResponse`, configured request/provider/model identity metadata, safe error metadata for `ModelError`, and tool-chain spans for resolution, governance, execution, and result processing. Explicit compression calls use separate `model.compress` spans with prompt identity, coverage, usage/cache metrics, and stable errors without source or summary content.
 
 ## 5. Non-Functional Requirements
 
@@ -655,6 +659,7 @@ Deferred decisions:
 - Docker sandboxing
 - vector/RAG long-term memory
 - Web UI and remote MCP integration
+- separate compression-model routing, streaming compression, and hierarchical summary trees
 
 ## 15. Supporting Design Records
 
@@ -663,6 +668,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-design.md`
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-documentation-readiness-review.md`
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-consistency-review.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md`
 
 Detailed module records live under:
 

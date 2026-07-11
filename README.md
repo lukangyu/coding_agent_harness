@@ -2,7 +2,7 @@
 
 This repository contains a self-coded deterministic Coding Agent Harness for the AI4SE final project.
 
-The harness implements its own ReAct runtime, append-only context projection with summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
+The harness implements its own ReAct runtime, append-only context projection with automatic model-generated summary checkpoints, versioned prompt registry, declarative skill manifests for profile-driven tool menus, mock model provider, decision parser, unified tool registry, governance policy with pre/post tool hooks, file-backed approval resume, workspace/edit/thread/memory/control/artifact tools, lightweight Python symbol indexing, worker listing/result merging, compact workspace summaries, classified command feedback observations, compact edit observations, memory, opt-in goal supervision, event replay, runtime state projection, artifact-backed tool results, model error observations, and model/tool telemetry sidecar spans.
 
 ## Install
 
@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 make test
 ```
 
-The tests use `MockModelProvider` or fake provider transports and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, provider-neutral model contracts, OpenAI adapter normalization, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
+The tests use `MockModelProvider` or fake provider transports and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, automatic context compression and failure fallback, provider-neutral model contracts, OpenAI adapter normalization, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
 
 Built-in agent profiles can declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so skills influence the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
 
@@ -67,11 +67,13 @@ Model request messages carry stable block identity, content hashes, and an expli
 The event log records a slim `ModelRequestPrepared` diagnostic event with provider/model identity, cache, and count fields, not prompt text.
 Tool observations appended to the context ledger preserve structured metadata such as classifications, edit summaries, success state, truncation state, and artifact reference summaries.
 
+Automatic context compression is disabled by default. Host code can explicitly provide `CompressionPolicy` and `ModelContextCompressor` to `ReActRuntime`. Above the configured threshold, the runtime summarizes a stable old prefix, appends a `summary_checkpoint`, places it before recent blocks in the projected window, and reuses it on later turns. Failed compression records safe `ContextCompressionFailed` and `model.compress` diagnostics and continues the normal model request.
+
 Cancellation is an ingress control request, not an agent-callable tool. A valid cancellation records `CancelRequested` and `RunCancelled`; a mismatched thread target records `CancelRejected`.
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
-Replay invariant evaluation reads JSONL event facts without re-running tools and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response, decision, and ingress/control diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
+Replay invariant evaluation reads JSONL event facts without re-running tools or compression and can report malformed tool lifecycle, oversized tool-event payloads, model request ordering, slim model request/response, decision, ingress/control, and compression diagnostic payloads, budget, or secret-like payload events. Use `replay --check` to emit a JSON invariant report and a non-zero exit code when checks fail.
 Golden trace commands snapshot only event type sequences and hashes, not raw payloads. `golden check` also runs replay invariants and returns a non-zero exit code when the trace or invariant checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
 
@@ -94,6 +96,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
+- Automatic compression must be explicitly wired by the host; CLI `run`/`goal` remain deterministic mock-script paths. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 
 ## Distribution

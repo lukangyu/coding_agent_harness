@@ -35,6 +35,7 @@ src/coding_agent_harness/
   artifact/store.py
   context/ledger.py
   context/projection.py
+  context/compression.py
   prompts/registry.py
   agent/profile.py
   skills/manifest.py
@@ -1404,6 +1405,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Add `ModelProviderFactory` as the explicit host wiring boundary from normalized settings to deterministic mock provider or fail-closed unconfigured real providers.
 - [x] Add workspace-local `ModelCredentialStore` and CLI `credentials set/status/clear` without exposing secret values.
 - [x] Add a minimal non-streaming `OpenAIModelProvider` behind the provider-neutral `model/` port.
+- [x] Add explicitly enabled automatic context compression with stable-prefix policy, versioned prompt, append-only checkpoints, safe failure fallback, and replay invariants.
 - [x] Add host-process `SandboxPolicy` for execution path, command, and timeout checks before local handlers run.
 
 Current verification command:

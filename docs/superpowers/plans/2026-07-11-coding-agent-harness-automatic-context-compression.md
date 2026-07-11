@@ -53,7 +53,7 @@ Responsibilities:
 - Create: `tests/unit/test_context_compression.py`
 - Modify: `src/coding_agent_harness/context/__init__.py`
 
-- [ ] **Step 1: Write failing policy tests**
+- [x] **Step 1: Write failing policy tests**
 
 Create tests that construct `ContextBlock` values through `ContextLedger` and assert:
 
@@ -82,7 +82,7 @@ def test_policy_selects_old_contiguous_prefix_and_protects_recent_user_block():
 
 Add tests for invalid ratios, `min_blocks`, pending blocks, and an existing checkpoint followed by newly eligible blocks.
 
-- [ ] **Step 2: Run policy tests and confirm red**
+- [x] **Step 2: Run policy tests and confirm red**
 
 Run:
 
@@ -92,7 +92,7 @@ pytest tests/unit/test_context_compression.py -q
 
 Expected: collection fails because `coding_agent_harness.context.compression` does not exist.
 
-- [ ] **Step 3: Implement policy contracts and selection**
+- [x] **Step 3: Implement policy contracts and selection**
 
 Implement these public contracts:
 
@@ -130,7 +130,7 @@ class CompressionPolicy:
 
 Use `ceil(len(content) / 4)`. Determine the latest visible checkpoint and exclude covered blocks. Protect the newest visible block, newest user message/input, and `metadata["pending"] is True`. Select only the contiguous eligible prefix. Return stable reason codes: `below_trigger`, `insufficient_eligible_blocks`, or `compression_required`.
 
-- [ ] **Step 4: Run policy tests and confirm green**
+- [x] **Step 4: Run policy tests and confirm green**
 
 Run:
 
@@ -140,7 +140,7 @@ pytest tests/unit/test_context_compression.py -q
 
 Expected: policy tests pass.
 
-- [ ] **Step 5: Add failing compressor tests**
+- [x] **Step 5: Add failing compressor tests**
 
 Add a recording provider and assert request/response behavior:
 
@@ -181,7 +181,7 @@ def test_compressor_builds_prompted_request_without_tools():
 
 Add missing, non-string, and blank summary cases expecting `ContextCompressionError.code == "invalid_summary"`.
 
-- [ ] **Step 6: Run compressor tests and confirm red**
+- [x] **Step 6: Run compressor tests and confirm red**
 
 Run:
 
@@ -191,7 +191,7 @@ pytest tests/unit/test_context_compression.py -q
 
 Expected: compressor imports or assertions fail because compressor contracts are absent.
 
-- [ ] **Step 7: Implement compressor and prompt artifact**
+- [x] **Step 7: Implement compressor and prompt artifact**
 
 Implement:
 
@@ -237,7 +237,7 @@ Build a `ModelRequest` with two messages: compression instruction and JSON-seria
 
 Create `prompts/compression/context-summary.md` with the accepted template id/version and explicit preservation/redaction constraints.
 
-- [ ] **Step 8: Run Task 1 verification**
+- [x] **Step 8: Run Task 1 verification**
 
 Run:
 
@@ -247,7 +247,7 @@ pytest tests/unit/test_context_compression.py tests/unit/test_context_projection
 
 Expected: all pass without network access.
 
-- [ ] **Step 9: Commit Task 1**
+- [x] **Step 9: Commit Task 1**
 
 ```bash
 git add src/coding_agent_harness/context prompts/compression tests/unit/test_context_compression.py
@@ -261,7 +261,7 @@ git commit -m "feat: add context compression policy"
 - Modify: `src/coding_agent_harness/runtime/react_runtime.py`
 - Modify: `tests/integration/test_react_runtime.py`
 
-- [ ] **Step 1: Write failing successful-compression integration test**
+- [x] **Step 1: Write failing successful-compression integration test**
 
 Use one recording provider returning a summary response then a normal finish decision. Construct `ReActRuntime` with a low `context_max_tokens`, policy, and compressor, prepopulate old ledger blocks, then run a new user message. Assert:
 
@@ -278,13 +278,13 @@ assert [event.event_type for event in result.events].count("ContextCompressionCo
 
 Assert compression events do not contain `content`, `summary`, `messages`, `source_blocks`, or `prompt`.
 
-- [ ] **Step 2: Run successful-compression test and confirm red**
+- [x] **Step 2: Run successful-compression test and confirm red**
 
 Run the exact new test with `pytest tests/integration/test_react_runtime.py::<test-name> -q`.
 
 Expected: constructor rejects compression dependencies or runtime does not append a checkpoint.
 
-- [ ] **Step 3: Add optional runtime dependencies and coordinator method**
+- [x] **Step 3: Add optional runtime dependencies and coordinator method**
 
 Extend `ReActRuntime.__init__` and `for_test` with:
 
@@ -296,23 +296,23 @@ context_compressor: ModelContextCompressor | None = None
 
 Store `_failed_compression_coverage: int | None = None`. Add `_compress_context_if_needed(turn_index)` before `_build_model_request()` in each loop. The method evaluates policy, skips identical failed coverage, emits safe events, invokes compressor, appends `SummaryCheckpoint`, and records `model.compress` telemetry. Change `_build_model_request()` to use `self.context_max_tokens` instead of literal `4000`.
 
-- [ ] **Step 4: Run successful-compression test and confirm green**
+- [x] **Step 4: Run successful-compression test and confirm green**
 
 Run the exact test and expect PASS.
 
-- [ ] **Step 5: Write failing fallback and retry-suppression tests**
+- [x] **Step 5: Write failing fallback and retry-suppression tests**
 
 Use a provider that raises `ModelError` for compression and returns a finish decision for the normal call. Assert the run finishes, no checkpoint exists, one safe `ContextCompressionFailed` event exists, and a `model.compress` telemetry record carries only stable error metadata. Add a two-turn case where unchanged candidate coverage is attempted once, then assert a newly extended candidate can be retried.
 
-- [ ] **Step 6: Run fallback tests and confirm red**
+- [x] **Step 6: Run fallback tests and confirm red**
 
 Expected: runtime currently propagates the compression error or retries identical coverage.
 
-- [ ] **Step 7: Implement failure fallback and retry suppression**
+- [x] **Step 7: Implement failure fallback and retry suppression**
 
 Catch only `ModelError` and `ContextCompressionError`; do not swallow programmer errors. Set `_failed_compression_coverage` on failure and clear it after successful compression. Emit `ContextCompressionFailed` without raw exception text. Continue to the normal model request.
 
-- [ ] **Step 8: Run Task 2 verification**
+- [x] **Step 8: Run Task 2 verification**
 
 ```bash
 pytest tests/integration/test_react_runtime.py tests/unit/test_context_compression.py tests/unit/test_context_projection.py -q
@@ -320,7 +320,7 @@ pytest tests/integration/test_react_runtime.py tests/unit/test_context_compressi
 
 Expected: all pass.
 
-- [ ] **Step 9: Commit Task 2**
+- [x] **Step 9: Commit Task 2**
 
 ```bash
 git add src/coding_agent_harness/runtime/react_runtime.py tests/integration/test_react_runtime.py
@@ -336,7 +336,7 @@ git commit -m "feat: coordinate automatic context compression"
 - Modify: `tests/unit/test_config_ingress.py`
 - Modify: `tests/unit/test_eval_replay.py`
 
-- [ ] **Step 1: Write failing config-default test**
+- [x] **Step 1: Write failing config-default test**
 
 Assert `ConfigLoader.default_settings()["context"]["compression"]` equals:
 
@@ -351,19 +351,19 @@ Assert `ConfigLoader.default_settings()["context"]["compression"]` equals:
 }
 ```
 
-- [ ] **Step 2: Run config test and confirm red**
+- [x] **Step 2: Run config test and confirm red**
 
 Expected: `compression` key is missing.
 
-- [ ] **Step 3: Add deterministic config defaults**
+- [x] **Step 3: Add deterministic config defaults**
 
 Modify only `ConfigLoader.default_settings()`. Runtime dependency construction remains host wiring and is not added to config loader.
 
-- [ ] **Step 4: Run config test and confirm green**
+- [x] **Step 4: Run config test and confirm green**
 
 Run `pytest tests/unit/test_config_ingress.py -q`.
 
-- [ ] **Step 5: Write failing compression event invariant tests**
+- [x] **Step 5: Write failing compression event invariant tests**
 
 Add one valid requested/completed/failed sequence and parameterized forbidden-key cases. Valid payloads contain request id, provider/model identity, coverage/count fields, prompt id/version/hash, stable error code, checkpoint id, summary hash, and character count as appropriate. Forbidden fields are:
 
@@ -373,15 +373,15 @@ Add one valid requested/completed/failed sequence and parameterized forbidden-ke
 
 Assert the valid sequence passes and each forbidden case fails with invariant id `context_compression_event_payload`.
 
-- [ ] **Step 6: Run replay tests and confirm red**
+- [x] **Step 6: Run replay tests and confirm red**
 
 Expected: checked invariant count remains 9 and unsafe compression payloads are not rejected.
 
-- [ ] **Step 7: Implement replay invariant**
+- [x] **Step 7: Implement replay invariant**
 
 Add `_check_context_compression_event_payload(events)` to `evaluate_replay_invariants()`, increment checked invariant count to 10, validate event-specific required fields and forbidden keys, and keep replay side-effect free.
 
-- [ ] **Step 8: Run Task 3 verification**
+- [x] **Step 8: Run Task 3 verification**
 
 ```bash
 pytest tests/unit/test_config_ingress.py tests/unit/test_eval_replay.py tests/integration/test_cli_replay.py -q
@@ -389,7 +389,7 @@ pytest tests/unit/test_config_ingress.py tests/unit/test_eval_replay.py tests/in
 
 Expected: all pass.
 
-- [ ] **Step 9: Commit Task 3**
+- [x] **Step 9: Commit Task 3**
 
 ```bash
 git add src/coding_agent_harness/config/loader.py src/coding_agent_harness/eval/replay.py tests/unit/test_config_ingress.py tests/unit/test_eval_replay.py
@@ -406,11 +406,11 @@ git commit -m "feat: validate context compression events"
 - Modify: `AGENT_LOG.md`
 - Modify: `docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md`
 
-- [ ] **Step 1: Update architecture and behavior documentation**
+- [x] **Step 1: Update architecture and behavior documentation**
 
 Document `context/compression.py`, disabled-by-default config, append-only checkpoint generation, compression events/telemetry, safe fallback, cache behavior, and known limitations. Mark the design status `implemented` only after tests pass.
 
-- [ ] **Step 2: Run targeted verification**
+- [x] **Step 2: Run targeted verification**
 
 ```bash
 pytest tests/unit/test_context_compression.py tests/unit/test_context_projection.py tests/unit/test_config_ingress.py tests/unit/test_eval_replay.py tests/integration/test_react_runtime.py tests/integration/test_cli_replay.py -q
@@ -418,7 +418,7 @@ pytest tests/unit/test_context_compression.py tests/unit/test_context_projection
 
 Expected: all pass without network access.
 
-- [ ] **Step 3: Run full verification**
+- [x] **Step 3: Run full verification**
 
 ```bash
 make test
@@ -428,18 +428,18 @@ rg -n "T[B]D|T[O]DO|place[h]older" docs/superpowers/specs/2026-07-11-coding-agen
 
 Expected: `make test` exits 0, `git diff --check` exits 0, and the incomplete-marker scan has no output.
 
-- [ ] **Step 4: Record the actual verification count**
+- [x] **Step 4: Record the actual verification count**
 
 Append the exact `make test` pass count to `AGENT_LOG.md`, then rerun `make test` and `git diff --check` so final evidence matches committed documentation.
 
-- [ ] **Step 5: Commit documentation and verification record**
+- [x] **Step 5: Commit documentation and verification record**
 
 ```bash
 git add SPEC.md PLAN.md README.md AGENT_LOG.md docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md
 git commit -m "docs: record automatic context compression"
 ```
 
-- [ ] **Step 6: Final audit**
+- [x] **Step 6: Final audit**
 
 ```bash
 git status --short
