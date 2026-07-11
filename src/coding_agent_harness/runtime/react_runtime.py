@@ -620,11 +620,14 @@ class ReActRuntime:
         }
 
         profile_prompt: PromptTemplate | None = None
+        skill_context: SkillContext | None = None
         if self.system_prompt is not None:
-            profile_prompt = PromptRegistry().load_builtin().get(
+            prompts = PromptRegistry().load_builtin()
+            profile_prompt = prompts.get(
                 profile.profile_prompt_id,
                 version=profile.profile_prompt_version,
             )
+            skill_context = skills.build_context(profile.default_skill_ids, prompts)
         data_dir = self.workspace_root / ".coding-agent"
         return ReActRuntime(
             workspace_root=self.workspace_root,
@@ -640,6 +643,7 @@ class ReActRuntime:
             agent_profile=profile,
             system_prompt=self.system_prompt,
             profile_prompt=profile_prompt,
+            skill_context=skill_context,
             approval_store=self.tool_execution.approval_store,
             user_input_store=self.tool_execution.user_input_store,
             session_id=self.session_id,

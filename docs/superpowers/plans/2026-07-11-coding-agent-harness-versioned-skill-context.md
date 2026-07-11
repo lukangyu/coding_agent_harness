@@ -39,12 +39,12 @@
 
 ## Task 4: Worker Skill Context
 
-- [ ] Add failing Worker tests for profile-appropriate Skill context and parent Tool ceiling preservation.
-- [ ] Confirm red tests.
-- [ ] Resolve built-in Worker SkillContext through the same registries and pass it to the existing ReActRuntime.
-- [ ] Verify Skill instructions cannot restore hidden or Thread-management Tools.
-- [ ] Run Worker/runtime tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: inject worker skill context`.
+- [x] Add failing Worker tests for profile-appropriate Skill context and parent Tool ceiling preservation.
+- [x] Confirm red tests.
+- [x] Resolve built-in Worker SkillContext through the same registries and pass it to the existing ReActRuntime.
+- [x] Verify Skill instructions cannot restore hidden or Thread-management Tools.
+- [x] Run Worker/runtime tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: inject worker skill context`.
 
 ## Task 5: Documentation And Verification
 

@@ -997,6 +997,25 @@ def test_runtime_executes_worker_react_loop_and_returns_result_to_parent(tmp_pat
     worker_requests = [request for request in provider.requests if request["metadata"]["thread_id"] == worker.thread_id]
     assert worker_requests
     assert all(request["metadata"]["profile_id"] == "research" for request in worker_requests)
+    expected_worker_skills = {
+        "artifact_access",
+        "conversation_control",
+        "scratchpad_memory",
+        "workspace_navigation",
+    }
+    assert {
+        key.removeprefix("skill:")
+        for key in worker_requests[0]["metadata"]["context_template_hashes"]
+        if key.startswith("skill:")
+    } == expected_worker_skills
+    worker_skill_message = next(
+        message
+        for message in worker_requests[0]["messages"]
+        if message["metadata"]["block_type"] == "skill_context"
+    )
+    assert worker_skill_message["role"] == "developer"
+    assert set(worker_skill_message["metadata"]["skill_ids"]) == expected_worker_skills
+    assert "## scratchpad_memory" in worker_skill_message["content"]
     assert all(
         "run_worker_thread" not in {schema["name"] for schema in request["tool_schemas"]}
         for request in worker_requests
