@@ -448,6 +448,26 @@ def test_replay_invariants_fail_for_goal_submitted_with_raw_objective(tmp_path):
     assert "secret feature" not in report.failures[0].message
 
 
+def test_replay_invariants_fail_for_goal_submitted_with_objective_preview(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="GoalSubmitted",
+        thread_id="th-1",
+        payload={
+            "goal_id": "goal-1",
+            "objective_preview": "ship private work",
+            "success_criteria_count": 1,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failures[0].invariant_id == "ingress_event_payload"
+    assert report.failures[0].event_sequence == event.sequence
+    assert "private work" not in report.failures[0].message
+
+
 def test_replay_invariants_pass_for_valid_goal_evaluation_lifecycle(tmp_path):
     store = JsonlEventStore(tmp_path / "events.jsonl")
     store.append(

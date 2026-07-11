@@ -350,6 +350,7 @@ def _check_ingress_event_payload(events: list[EventEnvelope]) -> list[ReplayInva
         "answer",
         "message",
         "objective",
+        "objective_preview",
         "success_criteria",
         "prompt",
         "messages",

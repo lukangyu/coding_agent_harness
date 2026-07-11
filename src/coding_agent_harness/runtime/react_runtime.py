@@ -918,7 +918,6 @@ class ReActRuntime:
                 "GoalSubmitted",
                 {
                     "goal_id": goal_spec.goal_id,
-                    "objective_preview": goal_spec.objective[:80],
                     "success_criteria_count": len(goal_spec.success_criteria),
                 },
             )

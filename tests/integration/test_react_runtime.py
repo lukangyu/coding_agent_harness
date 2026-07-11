@@ -1252,8 +1252,8 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
         "GoalSatisfied",
     ]
     goal_submitted = next(event for event in result.events if event.event_type == "GoalSubmitted")
-    assert goal_submitted.payload["objective_preview"] == "make tests pass"
     assert goal_submitted.payload["success_criteria_count"] == 1
+    assert "objective_preview" not in goal_submitted.payload
     assert "objective" not in goal_submitted.payload
     assert "success_criteria" not in goal_submitted.payload
     goal_feedback_blocks = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
