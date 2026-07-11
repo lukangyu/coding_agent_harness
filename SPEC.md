@@ -711,7 +711,9 @@ The project supports two local distribution paths:
 - Python wheel installation with the `coding-agent-harness` console entry point
 - application Docker image with the same CLI as its entry point
 
-Docker copies only package inputs, excludes `.coding-agent` and local build/runtime state through `.dockerignore`, installs no development extra, and defaults to CLI help. Workspace access requires an explicit bind mount. GitLab CI retains the required `unit-test` job and separately builds the image in `container-build`.
+Docker copies only package inputs, excludes `.coding-agent` and local build/runtime state through `.dockerignore`, installs no development extra, and defaults to CLI help. Workspace access requires an explicit bind mount. GitLab CI retains the course-required `unit-test` job and separately builds the image in `container-build`.
+
+GitHub Actions provides the repository CI/CD path. Every push and pull request runs the deterministic suite on Python 3.11 and 3.12, then builds the Python distribution and application container. Pull requests and non-release branches build without publishing. Successful `main` and `v*` pushes publish tagged images to `ghcr.io/<owner>/<repository>` using the repository-scoped `GITHUB_TOKEN`; `v*` tags additionally create a GitHub Release containing the wheel and source archive. Model/API credentials are never required or injected into CI.
 
 The final README must document installation, running tests, credential setup, known limits, and security boundaries.
 

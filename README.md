@@ -204,7 +204,8 @@ Agent 可调用的一切能力都表示为 `Tool`，一次调用表示为 `ToolC
 - Golden Trace 基于事件类型序列和 Hash，不保存原始 Prompt；
 - Tool/Model/Compression Telemetry spans；
 - Python wheel、`coding-agent-harness` Console Script 和 Docker 应用镜像；
-- GitLab CI `unit-test` 与 `container-build` Job。
+- GitLab CI `unit-test` 与 `container-build` Job；
+- GitHub Actions Python 矩阵测试、Wheel 构建、GHCR 镜像发布和版本 Release。
 
 ## 作业要求对应关系
 
@@ -638,6 +639,20 @@ docker run --rm -it \
   coding-agent-harness \
   tui --workspace /workspace
 ```
+
+GitHub `main` 分支流水线成功后，也可以直接获取发布到 GHCR 的镜像：
+
+```bash
+docker pull ghcr.io/lukangyu/coding_agent_harness:latest
+docker run --rm ghcr.io/lukangyu/coding_agent_harness:latest --help
+```
+
+`.github/workflows/ci-cd.yml` 在每次 Push 和 Pull Request 上执行 Python
+3.11/3.12 的 `make test`，随后构建 Wheel、源码包与 Docker 镜像。普通分支
+和 Pull Request 只验证、不发布；`main` 推送发布 `latest`、`main` 和 SHA
+镜像标签；推送 `v*` Git Tag 会发布对应镜像，并创建附带 Wheel/源码包的
+GitHub Release。发布使用 GitHub 自动生成的 `GITHUB_TOKEN`，不需要配置
+模型 API Key 或额外 Registry Secret。
 
 镜像只复制 Python 包输入，默认入口为 `coding-agent-harness`。Docker 构建需要能够访问 Docker Hub 获取 `python:3.11-slim`；Wheel/Console 安装路径已经过离线 Mock Quick Start 验证。
 

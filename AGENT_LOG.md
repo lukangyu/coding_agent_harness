@@ -500,3 +500,15 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Final verification after tool-native human resume and Markdown rendering:
   focused runtime, CLI, and TUI tests passed with 143 tests; `make test` passed
   with 638 tests.
+- Added Current Task C26 for a GitHub-native CI/CD path while preserving the
+  assignment-required GitLab `unit-test` job.
+- Added a Python 3.11/3.12 test matrix, wheel/sdist build with installed-command
+  smoke checks, and Docker Buildx verification. Successful `main`/`v*` pushes
+  publish to GHCR; `v*` tags also create a GitHub Release with Python artifacts.
+  Pull requests receive read-only build verification and no publishing token.
+- Local distribution verification parsed the workflow YAML, built wheel/sdist,
+  and smoke-tested both installed commands in a clean virtual environment.
+  The local Docker build reached base-image resolution but Docker Hub reset the
+  connection; GitHub Actions remains the authoritative container build run.
+- Final deterministic verification after GitHub CI/CD assets: distribution
+  tests passed with 9 tests and `make test` passed with 639 tests.

@@ -44,6 +44,26 @@ def test_gitlab_ci_keeps_unit_test_and_builds_container():
     assert "docker build" in ci
 
 
+def test_github_actions_tests_packages_and_publishes_distribution_assets():
+    workflow = (
+        REPOSITORY_ROOT / ".github" / "workflows" / "ci-cd.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "pull_request:" in workflow
+    assert "push:" in workflow
+    assert "unit-test:" in workflow
+    assert "make test" in workflow
+    assert 'python-version: ["3.11", "3.12"]' in workflow
+    assert "package-build:" in workflow
+    assert "python -m build" in workflow
+    assert "actions/upload-artifact@v4" in workflow
+    assert "container-build:" in workflow
+    assert "docker/build-push-action@v6" in workflow
+    assert "ghcr.io" in workflow
+    assert "release:" in workflow
+    assert 'gh release create "$GITHUB_REF_NAME"' in workflow
+
+
 def test_readme_contains_complete_mock_and_container_quick_start():
     readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
 

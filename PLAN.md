@@ -6,7 +6,7 @@
 
 **Architecture:** Implement one sequential ReAct runtime around provider-neutral contracts, a mock model, unified tools, deterministic governance, event logging, context projection, and replayable feedback. Keep modules small and dependency direction explicit: ingress/config/session/thread feed runtime; runtime orchestrates context/model/decision/tools/governance/execution/tool_result/events/telemetry through the tool execution responsibility chain.
 
-**Tech Stack:** Python 3.11+, pytest, standard-library dataclasses/enums/json/pathlib/subprocess/tomllib, JSONL file stores, Makefile, GitLab CI.
+**Tech Stack:** Python 3.11+, pytest, standard-library dataclasses/enums/json/pathlib/subprocess/tomllib, JSONL file stores, Makefile, GitLab CI, GitHub Actions.
 
 ---
 
@@ -710,6 +710,29 @@ manual TUI approval smoke verification.
 
 **Dependencies:** C9, C15, C22, C24. **Parallel:** Runtime resume semantics and
 Markdown rendering may split after tests fix their interfaces.
+
+### Current Task C26: GitHub CI/CD And Release Distribution
+
+**Goal:** Run deterministic verification for every GitHub push and pull request,
+then publish reproducible package and container artifacts only after tests pass.
+
+**Files:** `.github/workflows/ci-cd.yml`, distribution-asset tests, `SPEC.md`,
+`PLAN.md`, `README.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** Keep the course-required GitLab `unit-test` job. Add
+GitHub Actions Python 3.11/3.12 matrix tests, wheel/sdist build and installed-CLI
+smoke checks, and Docker Buildx verification. Push GHCR tags only for `main` or
+`v*` refs using the repository-scoped `GITHUB_TOKEN`. On `v*`, create or update
+a GitHub Release with the Python artifacts. PRs never receive publish steps.
+
+**Failing test first:** require the GitHub workflow, CI triggers, matrix test,
+package artifact, GHCR build/publish, and tagged release contracts.
+
+**Verification:** distribution-asset tests, local wheel/CLI smoke build, Docker
+build when available, then `make test` and the first GitHub Actions run.
+
+**Dependencies:** C1, C14. **Parallel:** package and container jobs run in
+parallel after the test matrix succeeds.
 
 ## Historical Baseline Plan
 
