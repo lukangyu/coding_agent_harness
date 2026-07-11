@@ -1100,14 +1100,14 @@ Parallel: no.
 
 **Files:**
 
-- Create: `tests/integration/test_required_demos.py`
-- Create: `tests/golden_traces/governance_denial.json`
-- Create: `tests/golden_traces/feedback_recovery.json`
+- Create/Modify: `tests/integration/test_required_demos.py`
 
 **Implementation notes:**
 
 - Demo 1: governance guardrail intercepts dangerous action.
-- Demo 2: injected failure changes the next mock-model action.
+- Demo 2: an observation-aware Provider returns `finish` only when its second
+  request contains the classified failure observation; otherwise it selects a
+  distinct sentinel action.
 - Demo 3: governance-depth behavior such as hidden-tool denial or approval pause/resume.
 
 - [x] **Step 1: Write failing demo tests**
@@ -1131,19 +1131,19 @@ def test_demo_guardrail_intercepts_dangerous_action(tmp_path):
 
 
 def test_demo_feedback_changes_next_action(tmp_path):
-    runtime = ReActRuntime.for_test(
+    provider = ObservationAwareProvider()
+    runtime = ReActRuntime(
         workspace_root=tmp_path,
-        model_script=[
-            {"decision": {"tool_name": "run_command", "args": {"cmd": "python -m pytest missing_test.py", "purpose": "test"}}},
-            {"decision": {"tool_name": "finish", "args": {"message": "reported missing test failure"}}},
-        ],
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"ask_user", "finish", "run_command"},
     )
 
     result = runtime.run_user_message("run tests")
 
     assert result.status == "finished"
-    assert any("missing_test.py" in obs.content for obs in result.observations)
-    assert result.final_message == "reported missing test failure"
+    assert provider.feedback_observed is True
+    assert provider.selected_actions == ["run_command", "finish"]
 
 
 def test_demo_hidden_tool_denial(tmp_path):
@@ -1170,7 +1170,9 @@ Expected: FAIL until runtime emits the required event/result details.
 
 - [x] **Step 3: Implement missing demo behavior**
 
-Add policy events, blocked/finish result semantics, command failure observations, and golden trace fixture output.
+Add policy events, blocked/finish result semantics, command failure observations,
+and the observation-aware Provider test double. The Provider must inspect the
+second request's model-visible Tool observation rather than runtime internals.
 
 - [x] **Step 4: Run verification**
 
@@ -1186,7 +1188,7 @@ Expected: PASS.
 - [x] **Step 5: Commit**
 
 ```bash
-git add tests/integration/test_required_demos.py tests/golden_traces src/coding_agent_harness
+git add tests/integration/test_required_demos.py src/coding_agent_harness
 git commit -m "test: add deterministic mechanism demos"
 ```
 

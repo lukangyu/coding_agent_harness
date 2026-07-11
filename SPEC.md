@@ -692,7 +692,9 @@ The project is acceptable when:
 Required deterministic demos:
 
 1. Governance guardrail intercepts a dangerous action.
-2. Injected failure enters the feedback loop and changes the next action.
+2. Injected failure enters the feedback loop and an observation-aware Provider
+   selects its next action from the classified observation in the second model
+   request; a fixed predetermined second response is insufficient evidence.
 3. A governance-depth behavior, such as hidden-tool denial or approval-required pause/resume, is verified.
 
 ## 14. Risks And Deferred Decisions

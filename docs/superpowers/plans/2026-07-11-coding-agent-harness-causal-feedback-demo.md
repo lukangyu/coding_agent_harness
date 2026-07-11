@@ -28,8 +28,8 @@ Dependencies: existing ReAct feedback loop and context projection.
 
 Parallel: no; this updates the authoritative required demo.
 
-- [ ] Confirm the stronger causal assertion is absent/fails first.
-- [ ] Implement observation-aware test provider and assertions.
-- [ ] Update top-level SPEC/PLAN description.
+- [x] Confirm the stronger causal assertion is absent/fails first.
+- [x] Implement observation-aware test provider and assertions.
+- [x] Update top-level SPEC/PLAN description.
 - [ ] Run focused/full tests and commit.
 - [ ] Audit a clean worktree.
