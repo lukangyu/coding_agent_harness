@@ -59,6 +59,7 @@ class ConfigLoader:
             },
             "governance": {
                 "default_policy": "workspace_safe",
+                "hooks": [],
             },
             "model": {
                 "provider": "mock",

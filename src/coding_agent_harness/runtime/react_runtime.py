@@ -219,7 +219,15 @@ class ToolExecutionCoordinator:
         self._span(tool_call, "tool.governance", 2)
 
         if decision.decision == "denied":
-            self._event("PolicyDenied", {"tool_name": tool_call.tool_name, "reason": decision.reason})
+            denied_reason = (
+                "governance_hook_denied"
+                if any(result.get("result") == "deny" for result in decision.hook_results)
+                else decision.reason
+            )
+            self._event(
+                "PolicyDenied",
+                {"tool_name": tool_call.tool_name, "reason": denied_reason},
+            )
             return ToolExecutionResult(status="denied")
 
         if decision.decision == "approval_required":
@@ -238,7 +246,14 @@ class ToolExecutionCoordinator:
                     "approval_id": approval.approval_id,
                     "tool_call_id": approval.tool_call_id,
                     "tool_name": tool_call.tool_name,
-                    "reason": decision.reason,
+                    "reason": (
+                        "governance_hook_approval_required"
+                        if any(
+                            result.get("result") == "require_approval"
+                            for result in decision.hook_results
+                        )
+                        else decision.reason
+                    ),
                 },
             )
             return ToolExecutionResult(status="approval_required", approval=approval)

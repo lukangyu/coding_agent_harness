@@ -7,6 +7,7 @@ from coding_agent_harness.cli import (
     CliBootstrapError,
     _agent_runtime_options,
     _context_runtime_options,
+    _hook_runtime_options,
     _runtime_from_workspace,
 )
 from coding_agent_harness.config.loader import ConfigLoader
@@ -63,6 +64,46 @@ def test_config_defaults_are_deterministic(tmp_path):
         "system_prompt_id": "builtin.system.base",
         "system_prompt_version": "1",
     }
+    assert first.normalized_settings["governance"]["hooks"] == []
+
+
+def test_hook_runtime_options_compile_configured_chain(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "deny-reads"\npoint = "before_tool_call"\n'
+        'tools = ["read_file"]\neffect = "deny"\nreason = "denied"\n',
+        encoding="utf-8",
+    )
+    snapshot = ConfigLoader().load(tmp_path)
+    registry = ReActRuntime.default_registry()
+
+    options = _hook_runtime_options(snapshot, registry, "mock")
+
+    assert options["hook_chain"].hook_ids == ("deny-reads",)
+    assert len(options["hook_chain"].hook_set_hash) == 64
+
+
+def test_hook_runtime_options_fail_closed_with_stable_error(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "bad"\npoint = "before_tool_call"\n'
+        'tools = ["missing"]\neffect = "deny"\nreason = "sensitive reason"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _hook_runtime_options(
+            ConfigLoader().load(tmp_path),
+            ReActRuntime.default_registry(),
+            "mock",
+        )
+
+    assert exc.value.code == "hook_configuration_invalid"
+    assert exc.value.provider_id == "mock"
 
 
 def test_context_compression_defaults_are_disabled_and_deterministic():
@@ -391,6 +432,7 @@ def test_cli_runtime_assembles_mock_provider_from_script_and_config(tmp_path):
     assert runtime.ledger.list()[1].block_type == "profile_context"
     assert runtime.compression_policy is None
     assert runtime.context_compressor is None
+    assert runtime.hook_chain.hooks == []
 
 
 def test_cli_runtime_assembles_enabled_context_compression(tmp_path):

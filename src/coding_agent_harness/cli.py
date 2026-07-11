@@ -16,6 +16,10 @@ from coding_agent_harness.eval.golden import GoldenTraceCheckReport, GoldenTrace
 from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.governance.approval import ApprovalStore
+from coding_agent_harness.governance.hooks import (
+    DeclarativeHookCompiler,
+    HookConfigurationError,
+)
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
@@ -364,6 +368,7 @@ def _runtime_from_workspace(
         profile_id_override=thread.profile_id,
     )
     context_options = _context_runtime_options(snapshot, model, provider_id)
+    hook_options = _hook_runtime_options(snapshot, registry, provider_id)
     data_dir = workspace / ".coding-agent"
     return ReActRuntime(
         workspace_root=workspace,
@@ -386,6 +391,7 @@ def _runtime_from_workspace(
         ),
         **agent_options,
         **context_options,
+        **hook_options,
     )
 
 
@@ -534,6 +540,28 @@ def _agent_runtime_options(
         "profile_prompt": profile_prompt,
         "visible_tool_names": visible_tool_names,
     }
+
+
+def _hook_runtime_options(
+    snapshot: ConfigSnapshot,
+    registry: ToolRegistry,
+    provider_id: str,
+) -> dict[str, Any]:
+    governance_settings = snapshot.normalized_settings.get("governance")
+    if not isinstance(governance_settings, dict):
+        raise CliBootstrapError(
+            code="hook_configuration_invalid",
+            provider_id=provider_id,
+        )
+    declarations = governance_settings.get("hooks", [])
+    try:
+        compiled = DeclarativeHookCompiler(registry).compile(declarations)
+    except HookConfigurationError as exc:
+        raise CliBootstrapError(
+            code=exc.code,
+            provider_id=provider_id,
+        ) from exc
+    return {"hook_chain": compiled.chain}
 
 
 def _max_turns(snapshot: ConfigSnapshot) -> int:

@@ -1075,3 +1075,199 @@ def test_cancel_command_records_cancelled_state(tmp_path):
         tmp_path / ".coding-agent" / "runtime-state" / f'{payload["thread_id"]}.json'
     ).read_text(encoding="utf-8"))
     assert state["status"] == "cancelled"
+
+
+def test_cli_configured_pre_hook_denies_matching_tool(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "deny-reads"\npoint = "before_tool_call"\n'
+        'tools = ["read_file"]\neffect = "deny"\nreason = "workspace denial"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("hidden", encoding="utf-8")
+    script = tmp_path / "model.json"
+    script.write_text(
+        json.dumps([{"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}}]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "read", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["status"] == "blocked"
+    events = (config_dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "PreHookEvaluated" in events
+    assert "workspace denial" not in events
+
+
+def test_cli_configured_hook_requires_normal_approval(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "review-reads"\npoint = "before_tool_call"\n'
+        'tools = ["read_file"]\neffect = "require_approval"\nreason = "review required"\n',
+        encoding="utf-8",
+    )
+    script = tmp_path / "model.json"
+    script.write_text(
+        json.dumps([{"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}}]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "read", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    payload = json.loads(result.stdout)
+    assert result.returncode == 0
+    assert payload["status"] == "blocked"
+    assert payload["approval_id"] == "approval-0001"
+    approval = json.loads((config_dir / "approvals.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert approval["tool_name"] == "read_file"
+    assert approval["thread_id"] == payload["thread_id"]
+    assert approval["reason"] == "review required"
+    assert "review required" not in (config_dir / "events.jsonl").read_text(encoding="utf-8")
+
+
+def test_cli_configured_post_hook_annotates_observation_with_slim_event(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "mark-reads"\npoint = "after_tool_call"\n'
+        'tools = ["read_file"]\neffect = "annotate"\n'
+        'annotations = { reviewed_by = "workspace-policy" }\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("hello", encoding="utf-8")
+    script = tmp_path / "model.json"
+    script.write_text(
+        json.dumps([
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "read", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "finished"
+    context = (config_dir / "context" / f'{payload["thread_id"]}.jsonl').read_text(encoding="utf-8")
+    assert '"hook_annotations": {"mark-reads": {"reviewed_by": "workspace-policy"}}' in context
+    hook_event = next(
+        json.loads(line)
+        for line in (config_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        if '"event_type": "PostHookEvaluated"' in line
+    )
+    assert hook_event["payload"]["hook_ids"] == ["mark-reads"]
+    assert "annotations" not in hook_event["payload"]
+
+
+def test_cli_nonmatching_hook_produces_no_hook_event(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "shell-only"\npoint = "before_tool_call"\n'
+        'tools = ["run_command"]\neffect = "deny"\nreason = "shell denied"\n',
+        encoding="utf-8",
+    )
+    script = tmp_path / "model.json"
+    script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "finish", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert json.loads(result.stdout)["status"] == "finished"
+    events = (config_dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "PreHookEvaluated" not in events
+    assert "PostHookEvaluated" not in events
+
+
+def test_cli_configured_hook_is_inherited_by_worker_runtime(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "deny-worker-read"\npoint = "before_tool_call"\n'
+        'tools = ["read_file"]\neffect = "deny"\nreason = "worker read denied"\n',
+        encoding="utf-8",
+    )
+    script = tmp_path / "model.json"
+    script.write_text(
+        json.dumps([
+            {"decision": {"tool_name": "spawn_worker_thread", "args": {"profile_id": "research"}}},
+            {"decision": {"tool_name": "run_worker_thread", "args": {
+                "worker_thread_id": "workspace-thread-0002", "task": "read README"
+            }}},
+            {"decision": {"tool_name": "read_file", "args": {"path": "README.md"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "worker hook handled"}}},
+        ]),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "delegate", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert json.loads(result.stdout)["status"] == "finished"
+    events = [
+        json.loads(line)
+        for line in (config_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    worker_hook = next(
+        event
+        for event in events
+        if event["event_type"] == "PreHookEvaluated"
+        and event["thread_id"] == "workspace-thread-0002"
+    )
+    assert worker_hook["payload"]["hook_ids"] == ["deny-worker-read"]
+
+
+def test_cli_invalid_hook_config_returns_safe_error_without_hook_content(tmp_path):
+    secret = "hook-secret-must-not-appear"
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[[governance.hooks]]\n"
+        'id = "invalid"\npoint = "before_tool_call"\n'
+        f'tools = ["missing"]\neffect = "deny"\nreason = "{secret}"\n',
+        encoding="utf-8",
+    )
+    script = tmp_path / "model.json"
+    script.write_text("[]", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "run", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {"code": "hook_configuration_invalid", "provider_id": "mock"}
+    }
+    assert secret not in result.stdout
+    assert secret not in result.stderr

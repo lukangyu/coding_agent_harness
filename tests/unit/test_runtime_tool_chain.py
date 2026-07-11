@@ -223,6 +223,7 @@ def test_tool_execution_coordinator_emits_slim_pre_hook_event_before_denial(tmp_
         "results": ["deny"],
         "hook_set_hash": compiled.hook_set_hash,
     }
+    assert replayed[3].payload["reason"] == "governance_hook_denied"
     assert "must-not-appear" not in (tmp_path / "events.jsonl").read_text(encoding="utf-8")
 
 
