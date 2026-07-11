@@ -75,14 +75,24 @@ class HookResult:
 
 
 class HookChain:
-    def __init__(self, hooks: list[Callable[[HookContext], HookResult]] | None = None) -> None:
+    def __init__(
+        self,
+        hooks: list[Callable[[HookContext], HookResult | None]] | None = None,
+        *,
+        hook_set_hash: str = "",
+        hook_ids: tuple[str, ...] = (),
+    ) -> None:
         self.hooks = hooks or []
+        self.hook_set_hash = hook_set_hash
+        self.hook_ids = hook_ids
 
     def run(self, context: HookContext) -> list[HookResult]:
         results: list[HookResult] = []
         for index, hook in enumerate(self.hooks):
             try:
-                results.append(hook(context))
+                result = hook(context)
+                if result is not None:
+                    results.append(result)
             except Exception as exc:
                 results.append(HookResult(hook_id=f"hook-{index}", result="error", reason=str(exc)))
         return results
