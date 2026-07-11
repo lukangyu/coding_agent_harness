@@ -857,6 +857,37 @@ def test_goal_command_requires_explicit_goal_mode_and_criteria(tmp_path):
     assert payload["final_message"] == "verified"
 
 
+def test_goal_command_rejects_invalid_goal_spec_with_stable_error(tmp_path):
+    model_script = tmp_path / "model.json"
+    model_script.write_text("[]", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "goal",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "work",
+            "--objective",
+            "ship",
+            "--criteria",
+            "",
+            "--model-script",
+            str(model_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {"error": {"code": "goal_spec_invalid"}}
+    assert "Traceback" not in result.stderr
+
+
 def test_goal_evidence_survives_cross_process_user_input_resume(tmp_path):
     goal_script = tmp_path / "goal.json"
     goal_script.write_text(

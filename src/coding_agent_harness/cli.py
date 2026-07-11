@@ -14,7 +14,7 @@ from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ConfigSnapshot
 from coding_agent_harness.eval.golden import GoldenTraceCheckReport, GoldenTraceStore
 from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
-from coding_agent_harness.goal.governor import GoalSpec
+from coding_agent_harness.goal.governor import GoalSpec, GoalSpecError
 from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.governance.hooks import (
     DeclarativeHookCompiler,
@@ -141,6 +141,9 @@ def main() -> int:
         _print_bootstrap_error(exc.code, exc.provider_id)
         return 2
     except ThreadLifecycleError as exc:
+        _print_bootstrap_error(exc.code, None)
+        return 2
+    except GoalSpecError as exc:
         _print_bootstrap_error(exc.code, None)
         return 2
 
