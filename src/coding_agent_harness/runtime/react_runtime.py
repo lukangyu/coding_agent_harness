@@ -414,6 +414,7 @@ class ReActRuntime:
                 block_type="system_prompt",
                 content=system_prompt.content,
                 metadata={
+                    "pinned": True,
                     "prompt_id": system_prompt.template_id,
                     "prompt_version": system_prompt.version,
                     "prompt_hash": system_prompt.content_hash,
@@ -424,6 +425,7 @@ class ReActRuntime:
                 block_type="profile_context",
                 content=profile_prompt.content,
                 metadata={
+                    "pinned": True,
                     "profile_id": self.profile_id,
                     "prompt_id": profile_prompt.template_id,
                     "prompt_version": profile_prompt.version,
@@ -905,6 +907,12 @@ class ReActRuntime:
         checkpoint = self.ledger.append_summary_checkpoint(
             content=result.summary,
             covers_through_sequence=decision.covers_through_sequence,
+            covered_block_ids=[
+                block.block_id
+                for block in self.ledger.list()
+                if block.sequence <= decision.covers_through_sequence
+                and block.metadata.get("pinned") is not True
+            ],
         )
         self._failed_compression_coverage = None
         self._event(
@@ -1016,6 +1024,7 @@ class ReActRuntime:
             "prompt_id",
             "prompt_version",
             "prompt_hash",
+            "pinned",
         }
         for key in sorted(allowed_block_metadata):
             if key in block.metadata:

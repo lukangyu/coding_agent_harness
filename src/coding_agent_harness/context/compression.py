@@ -55,7 +55,9 @@ class CompressionPolicy:
         active = [
             block
             for block in visible
-            if block.sequence > covered_through or block is previous_summary
+            if block.metadata.get("pinned") is True
+            or block.sequence > covered_through
+            or block is previous_summary
         ]
         estimated_tokens = sum(self._estimate_tokens(block.content) for block in active)
         trigger_tokens = ceil(self.max_tokens * self.trigger_ratio)
@@ -111,7 +113,11 @@ class CompressionPolicy:
         active: list[ContextBlock],
         previous_summary: ContextBlock | None,
     ) -> list[ContextBlock]:
-        ordinary = [block for block in active if block is not previous_summary]
+        ordinary = [
+            block
+            for block in active
+            if block is not previous_summary and block.metadata.get("pinned") is not True
+        ]
         if not ordinary:
             return []
         newest = ordinary[-1]

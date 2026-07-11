@@ -70,6 +70,32 @@ def test_policy_selects_old_contiguous_prefix_and_protects_recent_user_block():
     assert decision.covers_through_sequence == second.sequence
 
 
+def test_policy_keeps_pinned_prefix_out_of_compression_sources():
+    ledger = ContextLedger("th-1")
+    system = ledger.append(
+        source="system",
+        block_type="system_prompt",
+        content="s" * 80,
+        metadata={"pinned": True},
+    )
+    profile = ledger.append(
+        source="agent",
+        block_type="profile_context",
+        content="p" * 80,
+        metadata={"pinned": True},
+    )
+    first = ledger.append(source="user", block_type="message", content="a" * 160)
+    second = ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+    ledger.append(source="user", block_type="message", content="recent")
+
+    decision = CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5).evaluate(ledger.list())
+
+    assert decision.should_compress is True
+    assert decision.blocks_to_compress == [first, second]
+    assert system not in decision.blocks_to_compress
+    assert profile not in decision.blocks_to_compress
+
+
 def test_policy_stops_prefix_before_pending_block():
     ledger = ContextLedger("th-1")
     first = ledger.append(source="user", block_type="message", content="a" * 200)

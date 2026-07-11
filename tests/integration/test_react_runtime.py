@@ -94,11 +94,13 @@ def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
     prefix = runtime.ledger.list()[:2]
     assert [block.block_type for block in prefix] == ["system_prompt", "profile_context"]
     assert prefix[0].metadata == {
+        "pinned": True,
         "prompt_id": "builtin.system.base",
         "prompt_version": "1",
         "prompt_hash": "system-prompt-hash",
     }
     assert prefix[1].metadata == {
+        "pinned": True,
         "profile_id": "plan",
         "prompt_id": "builtin.profile.plan",
         "prompt_version": "1",
@@ -118,6 +120,49 @@ def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
     span = next(span for span in runtime.telemetry.replay() if span.name == "model.complete")
     assert span.metadata["profile_id"] == "plan"
     assert span.metadata["context_template_hashes"] == request["metadata"]["context_template_hashes"]
+
+
+def test_runtime_compression_preserves_profile_prefix_verbatim(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            {"summary": "old work summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ]
+    )
+    profile = built_in_profiles()["plan"]
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted-profile",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+        agent_profile=profile,
+        system_prompt=prompt_template("builtin.system.base", "system", "system instructions"),
+        profile_prompt=prompt_template("builtin.profile.plan", "profile", "plan instructions"),
+    )
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    result = runtime.run_user_message("recent request")
+
+    assert result.status == "finished"
+    compression_request = provider.requests[0]
+    compression_source = compression_request["messages"][1]["content"]
+    assert "system instructions" not in compression_source
+    assert "plan instructions" not in compression_source
+    normal_request = provider.requests[1]
+    assert [message["role"] for message in normal_request["messages"][:3]] == [
+        "system",
+        "developer",
+        "context",
+    ]
+    checkpoint = next(block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint")
+    pinned_ids = {block.block_id for block in runtime.ledger.list() if block.metadata.get("pinned") is True}
+    assert pinned_ids.isdisjoint(checkpoint.metadata["covered_block_ids"])
 
 
 def test_runtime_compresses_context_before_normal_model_request(tmp_path):

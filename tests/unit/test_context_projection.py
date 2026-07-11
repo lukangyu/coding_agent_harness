@@ -60,6 +60,38 @@ def test_projection_uses_latest_summary_checkpoint_for_covered_blocks():
     assert window.diagnostics["covered_through_sequence"] == 2
 
 
+def test_projection_preserves_pinned_prefix_before_summary_checkpoint():
+    ledger = ContextLedger(thread_id="th-1")
+    system = ledger.append(
+        source="system",
+        block_type="system_prompt",
+        content="system",
+        metadata={"pinned": True},
+    )
+    profile = ledger.append(
+        source="agent",
+        block_type="profile_context",
+        content="profile",
+        metadata={"pinned": True},
+    )
+    old = ledger.append(source="user", block_type="message", content="old request")
+    checkpoint = ledger.append_summary_checkpoint(
+        content="summary of old request",
+        covers_through_sequence=old.sequence,
+        covered_block_ids=[old.block_id],
+    )
+    recent = ledger.append(source="user", block_type="message", content="new request")
+
+    window = ContextWindowProjection(max_tokens=1000).project(ledger.list(), tool_schemas=[])
+
+    assert [block.block_id for block in window.blocks] == [
+        system.block_id,
+        profile.block_id,
+        checkpoint.block_id,
+        recent.block_id,
+    ]
+
+
 def test_projection_places_late_appended_checkpoint_before_recent_blocks():
     ledger = ContextLedger(thread_id="th-1")
     ledger.append(source="user", block_type="message", content="old request")
