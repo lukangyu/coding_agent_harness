@@ -113,6 +113,39 @@ def test_replay_invariants_fail_for_model_request_prepared_bad_counts(tmp_path):
     assert report.failures[0].event_sequence == event.sequence
 
 
+@pytest.mark.parametrize(
+    "profile_fields",
+    [
+        {"profile_id": ""},
+        {"profile_id": 7},
+        {"context_template_hashes": []},
+        {"context_template_hashes": {"profile": ""}},
+    ],
+)
+def test_replay_invariants_reject_invalid_optional_profile_identity(tmp_path, profile_fields):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    event = store.append(
+        event_type="ModelRequestPrepared",
+        thread_id="th-1",
+        payload={
+            "request_id": "model-request-0001",
+            "provider_id": "mock",
+            "model_id": "scripted",
+            "cache_prefix_hash": "abc123",
+            "estimated_tokens": 10,
+            "selected_blocks": 1,
+            "tool_schema_count": 2,
+            **profile_fields,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert report.failures[0].invariant_id == "model_request_prepared_payload"
+    assert report.failures[0].event_sequence == event.sequence
+
+
 def test_replay_invariants_fail_for_model_request_prepared_missing_identity(tmp_path):
     store = JsonlEventStore(tmp_path / "events.jsonl")
     event = store.append(

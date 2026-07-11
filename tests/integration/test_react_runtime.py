@@ -1,5 +1,6 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 import json
+from coding_agent_harness.agent.profile import built_in_profiles
 from coding_agent_harness.cli import _runtime_from_workspace
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.goal.governor import GoalSpec
@@ -40,6 +41,17 @@ def compression_prompt():
     )
 
 
+def prompt_template(template_id, kind, content):
+    return PromptTemplate(
+        template_id=template_id,
+        version="1",
+        kind=kind,
+        content=content,
+        path=f"{template_id}.md",
+        content_hash=f"{kind}-prompt-hash",
+    )
+
+
 def test_runtime_finishes_with_mock_model(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
@@ -54,6 +66,58 @@ def test_runtime_finishes_with_mock_model(tmp_path):
     assert state["status"] == "finished"
     assert state["final_message"] == "done"
     assert state["thread_id"] == runtime.thread_id
+
+
+def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
+    provider = SequencedRecordingProvider(
+        [{"decision": {"tool_name": "finish", "args": {"message": "planned"}}}]
+    )
+    profile = built_in_profiles()["plan"]
+    system_prompt = prompt_template("builtin.system.base", "system", "system instructions")
+    profile_prompt = prompt_template("builtin.profile.plan", "profile", "plan instructions")
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish", "read_file"},
+        model_provider_id="mock",
+        model_id="scripted-profile",
+        agent_profile=profile,
+        system_prompt=system_prompt,
+        profile_prompt=profile_prompt,
+    )
+
+    result = runtime.run_user_message("make a plan")
+
+    assert result.status == "finished"
+    assert runtime.primary_thread.profile_id == "plan"
+    prefix = runtime.ledger.list()[:2]
+    assert [block.block_type for block in prefix] == ["system_prompt", "profile_context"]
+    assert prefix[0].metadata == {
+        "prompt_id": "builtin.system.base",
+        "prompt_version": "1",
+        "prompt_hash": "system-prompt-hash",
+    }
+    assert prefix[1].metadata == {
+        "profile_id": "plan",
+        "prompt_id": "builtin.profile.plan",
+        "prompt_version": "1",
+        "prompt_hash": "profile-prompt-hash",
+    }
+    request = provider.requests[0]
+    assert [message["role"] for message in request["messages"]] == ["system", "developer", "context"]
+    assert request["metadata"]["profile_id"] == "plan"
+    assert request["metadata"]["context_template_hashes"] == {
+        "system": "system-prompt-hash",
+        "profile": "profile-prompt-hash",
+    }
+    prepared = next(event for event in result.events if event.event_type == "ModelRequestPrepared")
+    assert prepared.payload["profile_id"] == "plan"
+    assert prepared.payload["context_template_hashes"] == request["metadata"]["context_template_hashes"]
+    assert "content" not in prepared.payload
+    span = next(span for span in runtime.telemetry.replay() if span.name == "model.complete")
+    assert span.metadata["profile_id"] == "plan"
+    assert span.metadata["context_template_hashes"] == request["metadata"]["context_template_hashes"]
 
 
 def test_runtime_compresses_context_before_normal_model_request(tmp_path):
@@ -549,6 +613,8 @@ def test_runtime_records_model_usage_and_cache_telemetry(tmp_path):
         "request_id": "model-request-0001",
         "provider_id": "mock",
         "model_id": "scripted-telemetry",
+        "profile_id": "coding",
+        "context_template_hashes": {},
     }
 
 
@@ -691,6 +757,8 @@ def test_runtime_turns_model_error_into_failed_observation(tmp_path):
         "request_id": "model-request-0001",
         "provider_id": "mock",
         "model_id": "scripted-error",
+        "profile_id": "coding",
+        "context_template_hashes": {},
     }
 
 

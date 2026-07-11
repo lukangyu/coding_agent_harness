@@ -131,6 +131,19 @@ def _check_model_request_prepared_payload(events: list[EventEnvelope]) -> list[R
         if event.event_type != "ModelRequestPrepared":
             continue
         payload = event.payload
+        profile_id = payload.get("profile_id")
+        profile_valid = "profile_id" not in payload or (isinstance(profile_id, str) and bool(profile_id))
+        template_hashes = payload.get("context_template_hashes")
+        template_hashes_valid = "context_template_hashes" not in payload or (
+            isinstance(template_hashes, dict)
+            and all(
+                isinstance(key, str)
+                and bool(key)
+                and isinstance(value, str)
+                and bool(value)
+                for key, value in template_hashes.items()
+            )
+        )
         valid = (
             isinstance(payload.get("request_id"), str)
             and bool(payload.get("request_id"))
@@ -143,6 +156,8 @@ def _check_model_request_prepared_payload(events: list[EventEnvelope]) -> list[R
             and _is_non_negative_int(payload.get("estimated_tokens"))
             and _is_non_negative_int(payload.get("selected_blocks"))
             and _is_non_negative_int(payload.get("tool_schema_count"))
+            and profile_valid
+            and template_hashes_valid
             and forbidden_fields.isdisjoint(payload)
         )
         if not valid:

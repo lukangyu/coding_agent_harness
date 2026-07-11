@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from coding_agent_harness.agent.profile import AgentProfile
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
 from coding_agent_harness.context.compression import (
@@ -27,6 +28,7 @@ from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelReque
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider, ModelRequest
 from coding_agent_harness.memory.store import MemoryStore
+from coding_agent_harness.prompts.registry import PromptTemplate
 from coding_agent_harness.telemetry.store import JsonlTelemetryStore, TelemetrySpan
 from coding_agent_harness.thread.store import ThreadStore
 from coding_agent_harness.tool_result.processor import ToolResultProcessor
@@ -356,6 +358,9 @@ class ReActRuntime:
         context_max_tokens: int = 4000,
         compression_policy: CompressionPolicy | None = None,
         context_compressor: ModelContextCompressor | None = None,
+        agent_profile: AgentProfile | None = None,
+        system_prompt: PromptTemplate | None = None,
+        profile_prompt: PromptTemplate | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> None:
@@ -366,6 +371,18 @@ class ReActRuntime:
         self.context_max_tokens = context_max_tokens
         self.compression_policy = compression_policy
         self.context_compressor = context_compressor
+        self.agent_profile = agent_profile
+        self.profile_id = agent_profile.profile_id if agent_profile is not None else "coding"
+        if (system_prompt is None) != (profile_prompt is None):
+            raise ValueError("system_prompt and profile_prompt must be provided together")
+        self.system_prompt = system_prompt
+        self.profile_prompt = profile_prompt
+        self.context_template_hashes: dict[str, str] = {}
+        if system_prompt is not None and profile_prompt is not None:
+            self.context_template_hashes = {
+                "system": system_prompt.content_hash,
+                "profile": profile_prompt.content_hash,
+            }
         self._failed_compression_coverage: int | None = None
         self.registry = registry
         self.visible_tool_names = visible_tool_names
@@ -375,7 +392,11 @@ class ReActRuntime:
         self.policy = ExecutionPolicy(visible_tool_names=visible_tool_names)
         self.ids = DeterministicIdProvider(prefix="runtime")
         self.thread_store = ThreadStore(self.ids)
-        self.primary_thread = self.thread_store.create_thread(session_id="runtime-session", profile_id="coding", title="Main")
+        self.primary_thread = self.thread_store.create_thread(
+            session_id="runtime-session",
+            profile_id=self.profile_id,
+            title="Main",
+        )
         self.thread_id = self.primary_thread.thread_id
         self.artifact_store = FileArtifactStore(self.workspace_root / ".coding-agent" / "artifacts")
         self.dispatcher = ExecutionDispatcher(
@@ -387,6 +408,28 @@ class ReActRuntime:
         )
         self.processor = ToolResultProcessor(artifact_store=self.artifact_store)
         self.ledger = ContextLedger(thread_id=self.thread_id)
+        if system_prompt is not None and profile_prompt is not None:
+            self.ledger.append(
+                source="system",
+                block_type="system_prompt",
+                content=system_prompt.content,
+                metadata={
+                    "prompt_id": system_prompt.template_id,
+                    "prompt_version": system_prompt.version,
+                    "prompt_hash": system_prompt.content_hash,
+                },
+            )
+            self.ledger.append(
+                source="agent",
+                block_type="profile_context",
+                content=profile_prompt.content,
+                metadata={
+                    "profile_id": self.profile_id,
+                    "prompt_id": profile_prompt.template_id,
+                    "prompt_version": profile_prompt.version,
+                    "prompt_hash": profile_prompt.content_hash,
+                },
+            )
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")
         self.state_store = RuntimeStateStore(self.workspace_root / ".coding-agent" / "runtime-state.json")
@@ -422,6 +465,9 @@ class ReActRuntime:
         context_max_tokens: int = 4000,
         compression_policy: CompressionPolicy | None = None,
         context_compressor: ModelContextCompressor | None = None,
+        agent_profile: AgentProfile | None = None,
+        system_prompt: PromptTemplate | None = None,
+        profile_prompt: PromptTemplate | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
@@ -438,6 +484,9 @@ class ReActRuntime:
             context_max_tokens=context_max_tokens,
             compression_policy=compression_policy,
             context_compressor=context_compressor,
+            agent_profile=agent_profile,
+            system_prompt=system_prompt,
+            profile_prompt=profile_prompt,
             approval_store=approval_store,
             user_input_store=user_input_store,
         )
@@ -805,6 +854,8 @@ class ReActRuntime:
                     "request_id": request_id,
                     "provider_id": self.model_provider_id,
                     "model_id": self.model_id,
+                    "profile_id": self.profile_id,
+                    "context_template_hashes": self.context_template_hashes,
                 },
             )
         )
@@ -898,7 +949,7 @@ class ReActRuntime:
         context_window = ContextWindowProjection(max_tokens=self.context_max_tokens).project(self.ledger.list(), tool_schemas=tool_schemas)
         messages = [
             {
-                "role": "context",
+                "role": self._context_block_role(block),
                 "content": block.content,
                 "metadata": self._context_block_message_metadata(block),
             }
@@ -915,6 +966,8 @@ class ReActRuntime:
                 "cache_prefix_hash": context_window.cache_prefix_hash,
                 "estimated_tokens": context_window.estimated_tokens,
                 "context_window": context_window.diagnostics,
+                "profile_id": self.profile_id,
+                "context_template_hashes": self.context_template_hashes,
             },
         )
 
@@ -928,7 +981,16 @@ class ReActRuntime:
             "estimated_tokens": model_request.metadata.get("estimated_tokens"),
             "selected_blocks": context_window.get("selected_blocks") if isinstance(context_window, dict) else None,
             "tool_schema_count": len(model_request.tool_schemas),
+            "profile_id": model_request.metadata.get("profile_id"),
+            "context_template_hashes": model_request.metadata.get("context_template_hashes", {}),
         }
+
+    def _context_block_role(self, block: ContextBlock) -> str:
+        if block.block_type == "system_prompt":
+            return "system"
+        if block.block_type == "profile_context":
+            return "developer"
+        return "context"
 
     def _context_block_message_metadata(self, block: ContextBlock) -> dict[str, Any]:
         metadata = {
@@ -950,6 +1012,10 @@ class ReActRuntime:
             "question_id",
             "covers_through_sequence",
             "covered_block_ids",
+            "profile_id",
+            "prompt_id",
+            "prompt_version",
+            "prompt_hash",
         }
         for key in sorted(allowed_block_metadata):
             if key in block.metadata:
