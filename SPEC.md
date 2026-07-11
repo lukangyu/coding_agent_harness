@@ -79,7 +79,7 @@ Loads deterministic settings and project rules:
 - explicit overrides
 
 Each run uses an immutable `ConfigSnapshot`.
-Runtime construction receives settings explicitly from this snapshot. MVP settings include `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths inject configured model identity and context options into runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
+Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
 
 ### session/ and thread/
 
@@ -109,9 +109,9 @@ When `runtime.max_turns` is exhausted, runtime emits `RunBudgetExceeded` before 
 
 When runtime receives `CancelRequested` for the active thread, it emits `CancelRequested` and `RunCancelled`, returns `cancelled`, and updates the derived state projection to `cancelled`. Mismatched thread ids emit `CancelRejected` and do not cancel the active thread.
 
-Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model identity, context messages, tool schemas, cache prefix hash, estimated tokens, and projection diagnostics. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata such as classification, success state, truncation state, edit summaries, checkpoint ids, artifact summaries, goal ids, question ids, and summary checkpoint coverage fields. Runtime emits a replay-safe `ModelRequestPrepared` event with request id, provider id, model id, cache prefix hash, estimated tokens, selected block count, and tool schema count; it must not include message content, per-message metadata, or full tool schemas.
+Before each model call, runtime projects the append-only ledger into a `ContextWindow`, includes only visible tool schemas, and sends a provider-neutral `ModelRequest` containing configured provider/model/profile identity, context messages, tool schemas, cache prefix hash, estimated tokens, template hashes, and projection diagnostics. System and profile templates are pinned as the first append-only blocks and project to `system` and `developer` roles; ordinary harness context remains `context`. Each context message includes stable block metadata plus an explicit safe subset of structured block metadata. Runtime emits a replay-safe `ModelRequestPrepared` event with identity, cache, template-hash, and count fields; it must not include message content, per-message metadata, or full tool schemas.
 
-When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, deterministically redacts secret-like summary output through the shared `tool_result/` redactor, appends the result as a `summary_checkpoint`, and re-projects the window. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
+When explicitly enabled, runtime evaluates `CompressionPolicy` before the normal turn request. At the 80 percent trigger it asks `ModelContextCompressor` to summarize a stable old prefix with the versioned compression prompt, deterministically redacts secret-like summary output through the shared `tool_result/` redactor, appends the result as a `summary_checkpoint`, and re-projects the window. Pinned system/profile blocks are never summary sources and remain byte-identical before every checkpoint. The newest user/recent blocks remain unmodified. Compression failures emit safe events and telemetry, skip identical failed coverage, and continue the normal ReAct turn.
 
 When runtime appends tool observations to the context ledger, it preserves observation metadata, success state, truncation state, and artifact reference summaries in the context block metadata.
 
@@ -130,9 +130,9 @@ Defines `AgentProfile` and built-in profiles:
 - Review
 - Research
 
-Profiles configure context, prompts, decision contracts, tool visibility preferences, and policy presets. Profiles do not create separate runtimes.
+Profiles configure context, prompts, decision contracts, tool visibility preferences, and policy presets. Profiles do not create separate runtimes. `AgentProfileRegistry` resolves the configured built-in profile and fails closed for unknown ids.
 
-Profiles may also declare default skill ids. Skill ids are resolved through `skills/` into existing tool names; the resolved tools still flow through `ToolRegistry`, governance, execution, events, and replay.
+Profiles declare default skill ids. Skill ids are resolved through `skills/` into existing tool names; the resolved tools still flow through `ToolRegistry`, governance, execution, events, and replay. `tools.visible="all"` means the profile menu, while an explicit list can only narrow that menu. Coding exposes edit/execution/worker tools; Plan and Review do not; Research adds scratchpad memory but not edit/execution.
 
 ### skills/
 
@@ -674,6 +674,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-10-coding-agent-harness-architecture-consistency-review.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-automatic-context-compression-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-cli-context-compression-wiring-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-agent-profile-runtime-wiring-design.md`
 
 Detailed module records live under:
 

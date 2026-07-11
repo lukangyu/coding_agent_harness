@@ -1403,6 +1403,7 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Harden artifact tool boundaries for invalid ids, missing artifacts, and structured list metadata.
 - [x] Add `merge_worker_result` to summarize worker messages back into the parent thread.
 - [x] Add declarative skill manifests that let profiles project skill ids into existing tool names without creating a second capability system.
+- [x] Wire Coding, Plan, Review, and Research profiles into the shared runtime with packaged prompts, skill-projected tools, pinned context prefixes, safe identity diagnostics, and config-driven selection.
 - [x] Add `ModelProviderFactory` as the explicit host wiring boundary from normalized settings to deterministic mock provider or fail-closed unconfigured real providers.
 - [x] Add workspace-local `ModelCredentialStore` and CLI `credentials set/status/clear` without exposing secret values.
 - [x] Add a minimal non-streaming `OpenAIModelProvider` behind the provider-neutral `model/` port.

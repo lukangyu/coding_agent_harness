@@ -80,11 +80,12 @@ Selection rules:
 3. Never select the newest model-visible block.
 4. Protect the newest user-originated block, including `message` and `user_input`.
 5. Protect unresolved control-state blocks whose metadata includes `pending=true`.
-6. Select a contiguous old prefix containing at least `min_blocks`.
-7. Reserve summary capacity as `max(64, min(512, target_tokens // 4))` estimated tokens.
-8. Select enough old content that `active_tokens - selected_tokens + summary_reserve_tokens <= target_tokens`.
-9. If all eligible blocks still cannot reach that target, select the full eligible prefix when it contains at least `min_blocks`; projection remains the final hard window bound.
-10. If no valid contiguous prefix exists, return `should_compress=false` with a stable reason code.
+6. Never summarize blocks whose metadata includes `pinned=true`; system/profile prompt blocks use this marker and remain before every checkpoint.
+7. Select a contiguous old prefix containing at least `min_blocks` after any pinned prefix.
+8. Reserve summary capacity as `max(64, min(512, target_tokens // 4))` estimated tokens.
+9. Select enough old content that `active_tokens - selected_tokens + summary_reserve_tokens <= target_tokens`.
+10. If all eligible blocks still cannot reach that target, select the full eligible prefix when it contains at least `min_blocks`; projection remains the final hard window bound.
+11. If no valid contiguous prefix exists, return `should_compress=false` with a stable reason code.
 
 The first implementation estimates tokens as `ceil(len(content) / 4)`, matching `ContextWindowProjection`.
 

@@ -1,6 +1,6 @@
 # Coding Agent Harness Agent Profile Runtime Wiring Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 
@@ -165,7 +165,7 @@ Expected built-in behavior:
 
 Provider-neutral `ModelRequest.metadata`, safe `ModelRequestPrepared` events, and `model.complete` telemetry include `profile_id` and prompt identity hashes. They do not include prompt content.
 
-Replay payload validation requires a non-empty `profile_id` for newly produced `ModelRequestPrepared` events. Existing test fixtures are updated because this is a schema-level runtime identity field.
+New runtime events always include a non-empty `profile_id`. Replay remains compatible with historical schema-v1 events that predate this field; when profile/template identity fields are present, replay validates their shape and rejects empty or malformed values.
 
 ## CLI Scope
 

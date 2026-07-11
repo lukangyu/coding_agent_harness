@@ -18,7 +18,7 @@ make test
 
 The tests use `MockModelProvider` or fake provider transports and do not require network access or real model credentials. The deterministic suite covers the ReAct loop, automatic context compression and failure fallback, provider-neutral model contracts, OpenAI adapter normalization, tool dispatch, governance hooks, approval resume, worker thread management, goal supervision, event replay invariants, artifact handling, and telemetry.
 
-Built-in agent profiles can declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so skills influence the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
+Built-in agent profiles declare default skill ids. `SkillRegistry` resolves those declarations into existing tool names, so profiles change the visible tool menu without bypassing `ToolRegistry`, governance, or replay.
 
 ## CLI
 
@@ -42,6 +42,26 @@ With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require 
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
+
+## Agent Profiles
+
+Select the workspace profile in `.coding-agent/settings.toml`:
+
+```toml
+[agent]
+profile = "plan"
+```
+
+Built-in profiles use the same ReAct runtime:
+
+- `coding`: workspace, edit, execution, control, artifact, and worker-thread tools
+- `plan`: workspace, control, and artifact tools
+- `review`: workspace, control, and artifact tools
+- `research`: workspace, control, artifact, and scratchpad-memory tools
+
+System and profile prompts are exact versioned package artifacts. Runtime appends them once as pinned `system` and `developer` context before user messages. Compression never summarizes or replaces this prefix. `tools.visible = "all"` uses the selected profile menu; a list can only narrow it.
+
+There is no `--profile` run override yet. Profile identity will become a per-thread setting when session/thread/context persistence is implemented, avoiding profile drift during cross-process resume.
 
 ## Credentials
 
@@ -124,6 +144,7 @@ Model calls write `model.complete` telemetry spans with safe request/provider/mo
 - File-backed scratchpad memory tools are implemented; Vector/RAG memory is deferred.
 - Web UI and remote MCP are deferred.
 - The MVP runtime is sequential and supports one tool call per turn.
+- Profile selection is workspace-scoped; per-thread profile selection and switching are deferred until thread persistence is implemented.
 - Compression uses the normal turn provider. Separate compression model routing, streaming compression, and hierarchical summaries are deferred.
 - Patch support handles legacy old/new replacement and deterministic unified diff hunks. Binary patches, renames, mode changes, and fuzzy matching are deferred.
 

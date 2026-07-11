@@ -206,6 +206,12 @@
 - Added fail-closed context/compression settings translation with exact prompt version and kind validation over the already selected provider.
 - Wired `context.max_tokens` and optional compression dependencies into the shared `run`/`goal`/`answer` runtime path, with deterministic checkpoint and safe CLI error tests.
 - Verification after CLI context compression wiring: `make test` passed with 274 tests.
+- Added and accepted the agent profile runtime wiring design, keeping profile registry in `agent/`, tool projection in `skills/`, prompt artifacts in `prompts/`, and composition in CLI.
+- Added executable Coding, Plan, Review, and Research profiles with exact packaged prompt references and CWD-independent artifacts.
+- Added config-driven profile composition, safe prompt/profile/tool validation, and profile menus that explicit `tools.visible` lists can only narrow.
+- Injected pinned system/profile context into the shared ReAct runtime, projected system/developer roles, and recorded safe profile/template identity in model requests, events, and telemetry.
+- Hardened context compression so pinned profile prefixes are never summarized or removed by checkpoints, preserving append-only cache stability.
+- Verification after agent profile runtime wiring: `make test` passed with 303 tests.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
