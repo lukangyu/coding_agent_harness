@@ -4,8 +4,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from coding_agent_harness.config.loader import ConfigLoader
+from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.core.contracts import ConfigSnapshot
 from coding_agent_harness.eval.golden import GoldenTraceCheckReport, GoldenTraceStore
 from coding_agent_harness.eval.replay import ReplayInvariantReport, evaluate_replay_invariants, replay_events
@@ -14,7 +16,8 @@ from coding_agent_harness.governance.approval import ApprovalStore
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
 from coding_agent_harness.model.factory import ModelProviderFactory
-from coding_agent_harness.model.provider import ModelError
+from coding_agent_harness.model.provider import ModelError, ModelProvider
+from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.runtime.react_runtime import ReActRuntime, UserInputStore
 
 
@@ -261,6 +264,77 @@ def _runtime_from_workspace(
         approval_store=_approval_store(workspace),
         user_input_store=_user_input_store(workspace),
     )
+
+
+def _context_runtime_options(
+    snapshot: ConfigSnapshot,
+    model: ModelProvider,
+    provider_id: str,
+    *,
+    prompt_registry: PromptRegistry | None = None,
+) -> dict[str, Any]:
+    context_settings = snapshot.normalized_settings.get("context")
+    if not isinstance(context_settings, dict):
+        raise CliBootstrapError(code="context_configuration_invalid", provider_id=provider_id)
+
+    max_tokens = context_settings.get("max_tokens", 4000)
+    if type(max_tokens) is not int or max_tokens < 1:
+        raise CliBootstrapError(code="context_configuration_invalid", provider_id=provider_id)
+
+    compression_settings = context_settings.get("compression", {})
+    if not isinstance(compression_settings, dict):
+        raise CliBootstrapError(code="context_compression_configuration_invalid", provider_id=provider_id)
+    enabled = compression_settings.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise CliBootstrapError(code="context_compression_configuration_invalid", provider_id=provider_id)
+    if not enabled:
+        return {
+            "context_max_tokens": max_tokens,
+            "compression_policy": None,
+            "context_compressor": None,
+        }
+
+    trigger_ratio = compression_settings.get("trigger_ratio", 0.8)
+    target_ratio = compression_settings.get("target_ratio", 0.5)
+    min_blocks = compression_settings.get("min_blocks", 2)
+    prompt_id = compression_settings.get("prompt_id", "")
+    prompt_version = compression_settings.get("prompt_version", "")
+    ratios_are_numeric = all(
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        for value in (trigger_ratio, target_ratio)
+    )
+    valid = (
+        ratios_are_numeric
+        and 0 < target_ratio < trigger_ratio <= 1
+        and type(min_blocks) is int
+        and min_blocks >= 1
+        and isinstance(prompt_id, str)
+        and bool(prompt_id.strip())
+        and isinstance(prompt_version, str)
+        and bool(prompt_version.strip())
+    )
+    if not valid:
+        raise CliBootstrapError(code="context_compression_configuration_invalid", provider_id=provider_id)
+
+    registry = prompt_registry or PromptRegistry().load_builtin()
+    try:
+        prompt = registry.get(prompt_id, version=prompt_version)
+    except KeyError as exc:
+        raise CliBootstrapError(code="context_compression_prompt_not_found", provider_id=provider_id) from exc
+    if prompt.kind != "compression":
+        raise CliBootstrapError(code="context_compression_prompt_invalid", provider_id=provider_id)
+
+    policy = CompressionPolicy(
+        max_tokens=max_tokens,
+        trigger_ratio=float(trigger_ratio),
+        target_ratio=float(target_ratio),
+        min_blocks=min_blocks,
+    )
+    return {
+        "context_max_tokens": max_tokens,
+        "compression_policy": policy,
+        "context_compressor": ModelContextCompressor(model, prompt),
+    }
 
 
 def _visible_tool_names(snapshot: ConfigSnapshot) -> set[str] | None:

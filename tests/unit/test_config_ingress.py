@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from coding_agent_harness.cli import CliBootstrapError, _runtime_from_workspace
+from coding_agent_harness.cli import CliBootstrapError, _context_runtime_options, _runtime_from_workspace
 from coding_agent_harness.config.loader import ConfigLoader
 from coding_agent_harness.ingress.requests import (
     ApprovalSubmitted,
@@ -14,6 +14,7 @@ from coding_agent_harness.ingress.requests import (
 )
 from coding_agent_harness.model.credentials import ModelCredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
+from coding_agent_harness.prompts.registry import PromptRegistry
 
 
 class RecordingProviderFactory:
@@ -32,6 +33,14 @@ class RecordingProviderFactory:
             }
         )
         return self.provider
+
+
+def _write_prompt(path, *, template_id: str, version: str, kind: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f"---\ntemplate_id: {template_id}\nversion: {version}\nkind: {kind}\n---\nprompt content\n",
+        encoding="utf-8",
+    )
 
 
 def test_config_defaults_are_deterministic(tmp_path):
@@ -54,6 +63,109 @@ def test_context_compression_defaults_are_disabled_and_deterministic():
         "prompt_id": "builtin.compression.context-summary",
         "prompt_version": "1",
     }
+
+
+def test_context_runtime_options_use_configured_window_without_loading_prompts(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text("[context]\nmax_tokens = 321\n", encoding="utf-8")
+    snapshot = ConfigLoader().load(tmp_path)
+    model = MockModelProvider([])
+
+    options = _context_runtime_options(snapshot, model, "mock")
+
+    assert options == {
+        "context_max_tokens": 321,
+        "compression_policy": None,
+        "context_compressor": None,
+    }
+
+
+def test_context_runtime_options_build_enabled_policy_and_exact_prompt_version(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        "[context]\nmax_tokens = 200\n\n"
+        "[context.compression]\nenabled = true\ntrigger_ratio = 0.75\ntarget_ratio = 0.4\nmin_blocks = 3\n"
+        'prompt_id = "custom.summary"\nprompt_version = "2"\n',
+        encoding="utf-8",
+    )
+    prompt_root = tmp_path / "test-prompts"
+    _write_prompt(prompt_root / "v1.md", template_id="custom.summary", version="1", kind="compression")
+    _write_prompt(prompt_root / "v2.md", template_id="custom.summary", version="2", kind="compression")
+    registry = PromptRegistry().load_directory(prompt_root)
+    snapshot = ConfigLoader().load(tmp_path)
+    model = MockModelProvider([])
+
+    options = _context_runtime_options(snapshot, model, "mock", prompt_registry=registry)
+
+    policy = options["compression_policy"]
+    compressor = options["context_compressor"]
+    assert options["context_max_tokens"] == 200
+    assert policy.max_tokens == 200
+    assert policy.trigger_ratio == 0.75
+    assert policy.target_ratio == 0.4
+    assert policy.min_blocks == 3
+    assert compressor.model is model
+    assert compressor.prompt.template_id == "custom.summary"
+    assert compressor.prompt.version == "2"
+
+
+@pytest.mark.parametrize(
+    "settings, expected_code",
+    [
+        ('context = "invalid"\n', "context_configuration_invalid"),
+        ("[context]\nmax_tokens = true\n", "context_configuration_invalid"),
+        ("[context]\nmax_tokens = 0\n", "context_configuration_invalid"),
+        ('[context]\ncompression = "invalid"\n', "context_compression_configuration_invalid"),
+        ('[context.compression]\nenabled = "yes"\n', "context_compression_configuration_invalid"),
+        ("[context.compression]\nenabled = true\ntrigger_ratio = true\n", "context_compression_configuration_invalid"),
+        ("[context.compression]\nenabled = true\ntrigger_ratio = 0.4\ntarget_ratio = 0.5\n", "context_compression_configuration_invalid"),
+        ("[context.compression]\nenabled = true\nmin_blocks = true\n", "context_compression_configuration_invalid"),
+        ("[context.compression]\nenabled = true\nmin_blocks = 0\n", "context_compression_configuration_invalid"),
+        ('[context.compression]\nenabled = true\nprompt_id = ""\n', "context_compression_configuration_invalid"),
+        ('[context.compression]\nenabled = true\nprompt_version = ""\n', "context_compression_configuration_invalid"),
+    ],
+)
+def test_context_runtime_options_reject_invalid_configuration(tmp_path, settings, expected_code):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(settings, encoding="utf-8")
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _context_runtime_options(snapshot, MockModelProvider([]), "mock")
+
+    assert exc.value.code == expected_code
+    assert exc.value.provider_id == "mock"
+
+
+@pytest.mark.parametrize(
+    "prompt_kind, expected_code",
+    [
+        (None, "context_compression_prompt_not_found"),
+        ("system", "context_compression_prompt_invalid"),
+    ],
+)
+def test_context_runtime_options_reject_missing_or_wrong_kind_prompt(tmp_path, prompt_kind, expected_code):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[context.compression]\nenabled = true\nprompt_id = "missing.summary"\nprompt_version = "7"\n',
+        encoding="utf-8",
+    )
+    registry = PromptRegistry()
+    if prompt_kind is not None:
+        prompt_root = tmp_path / "test-prompts"
+        _write_prompt(prompt_root / "prompt.md", template_id="missing.summary", version="7", kind=prompt_kind)
+        registry.load_directory(prompt_root)
+    snapshot = ConfigLoader().load(tmp_path)
+
+    with pytest.raises(CliBootstrapError) as exc:
+        _context_runtime_options(snapshot, MockModelProvider([]), "mock", prompt_registry=registry)
+
+    assert exc.value.code == expected_code
+    assert exc.value.provider_id == "mock"
 
 
 def test_project_rules_change_snapshot_hash(tmp_path):
