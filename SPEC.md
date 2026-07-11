@@ -244,7 +244,32 @@ Defines provider-neutral model interfaces:
 - deterministic `ModelRetryPolicy`
 - usage and cache metrics
 
-Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, fails closed for missing credentials or model configuration, and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented. When `[model.retry]` is explicitly enabled, Factory decorates the selected provider once; normal turns, compression, and Workers therefore share the same bounded policy without Runtime-specific loops.
+Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, and creates the same adapter for `provider="openai_compatible"` with a configurable endpoint and protocol.
+
+`openai_compatible` supports both standard OpenAI request shapes:
+
+```toml
+[model]
+provider = "openai_compatible"
+base_url = "https://relay.example.com/v1"
+protocol = "chat_completions" # chat_completions or responses
+model = "relay-model-id"
+timeout_seconds = 60
+```
+
+`model` is an opaque provider model id and is sent unchanged. The compatible
+provider reads its key from `credentials.json` under `openai_compatible`; the
+URL, model id, protocol, timeout, and credential id are validated before any
+network call. Keys and authorization headers never belong in TOML. `openai`
+continues to default to the official Responses API, while
+`openai_compatible` defaults to Chat Completions for relay compatibility.
+
+The factory fails closed for missing credentials or invalid model/protocol/URL
+configuration, and fails closed with `provider_adapter_not_configured` for real
+providers whose adapters are not implemented. When `[model.retry]` is
+explicitly enabled, Factory decorates the selected provider once; normal turns,
+compression, and Workers therefore share the same bounded policy without
+Runtime-specific loops.
 
 CLI `run`, `goal`, and `answer` use one provider-aware runtime assembly path. `ConfigSnapshot.model.provider` is the only provider source: mock mode requires a JSON-array `--model-script`, while non-mock mode rejects scripts and receives the workspace credential store. Expected bootstrap and provider setup failures return exit code `2` with stable JSON containing only an error code and optional provider id. Runtime receives the constructed `ModelProvider` and contains no provider-specific branch.
 
@@ -739,6 +764,9 @@ The project is acceptable when:
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
 - risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic
 - malformed workspace settings fail with content-free `configuration_invalid` JSON rather than a traceback
+- OpenAI-compatible relay configuration sends the configured model id unchanged
+  through either Chat Completions or Responses format and fails closed before
+  network access for invalid endpoint/protocol/timeout settings
 
 Required deterministic demos:
 

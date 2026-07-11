@@ -159,7 +159,7 @@ Agent 可调用的一切能力都表示为 `Tool`，一次调用表示为 `ToolC
 ### Model 与决策
 
 - Provider-neutral `ModelProvider` 接口；
-- 离线 `MockModelProvider` 和最小、非流式 OpenAI Provider；
+- 离线 `MockModelProvider`、官方 OpenAI Responses Provider，以及支持 Chat Completions/Responses 的 OpenAI-compatible 中转站 Provider；
 - Provider Factory、模型身份、Token/Latency/Cache 指标；
 - 可配置的瞬时错误重试 Decorator，默认关闭；
 - Decision Schema 校验、标准化和一次有界结构修复；
@@ -460,6 +460,61 @@ coding-agent-harness credentials clear --workspace . --provider openai
 
 凭据保存在 Git 已忽略的 `.coding-agent/credentials.json`，程序尽力设置为仅 Owner 可读写的 `0600`。这只是本地、Owner 限制的**明文回退存储**，不是加密 Keychain；拥有足够文件系统权限的本地用户或进程仍可读取。`--secret-stdin` 仅避免 Secret 出现在命令参数中。事件、Observation、Telemetry 和 Artifact 不记录凭据值。
 
+## OpenAI 兼容中转站
+
+支持使用 OpenAI-compatible 中转站、自定义模型名称和两种 OpenAI 请求格式。创建或修改 `.coding-agent/settings.toml`：
+
+```toml
+[model]
+provider = "openai_compatible"
+protocol = "chat_completions"
+base_url = "https://relay.example.com/v1"
+model = "relay-model-id"
+timeout_seconds = 60
+```
+
+字段说明：
+
+- `provider = "openai_compatible"`：启用中转站适配器；
+- `protocol = "chat_completions"`：请求 `/chat/completions`，适合大多数 OpenAI 格式中转站；
+- `protocol = "responses"`：请求 `/responses`，适合支持 OpenAI Responses API 的服务；
+- `base_url`：填写 API 根地址，例如 `https://relay.example.com/v1`，不要包含 `/chat/completions` 或 `/responses`；
+- `model`：中转站提供的模型 ID 或别名，Harness 会原样发送；
+- `timeout_seconds`：请求超时，允许 `1` 到 `600` 秒。
+
+通过安全凭据入口设置中转站 API Key：
+
+```bash
+printf "%s" "$RELAY_API_KEY" | \
+  coding-agent-harness credentials set \
+  --workspace . \
+  --provider openai_compatible --secret-stdin
+```
+
+检查配置状态，不显示 Key：
+
+```bash
+coding-agent-harness credentials status --workspace . --provider openai_compatible
+```
+
+之后在当前项目目录启动：
+
+```bash
+little_code
+```
+
+也可以让兼容服务使用 Responses 格式：
+
+```toml
+[model]
+provider = "openai_compatible"
+protocol = "responses"
+base_url = "https://relay.example.com/v1"
+model = "custom-responses-model"
+```
+
+配置会在网络请求前验证。无效 URL、URL 中嵌入的用户名/密码、Query、Fragment、未知协议、空模型或越界超时都会以 `provider_configuration_invalid` 拒绝。API Key 不应写入 TOML。
+
 ## 持久化数据
 
 运行状态默认保存在工作区 `.coding-agent/`：
@@ -529,7 +584,7 @@ docker run --rm -it \
 
 ## 已知限制
 
-- 当前真实 Provider 只有最小、非流式 OpenAI Adapter；Anthropic、Provider Fallback、Streaming 和复杂 Model Routing 尚未实现；
+- 当前真实 Provider 支持官方 OpenAI Responses 和 OpenAI-compatible Chat Completions/Responses，但仍是非流式实现；Anthropic、Provider Fallback、Streaming 和复杂 Model Routing 尚未实现；
 - Runtime 当前顺序执行，每 Turn 一个 ToolCall；Worker 同步运行，不支持并发、嵌套 Worker 和完整取消传播；
 - 没有 Docker/OS 强 Sandbox，`run_command` 仍是宿主进程；
 - Memory 为文件型 Scope Memory，没有 Embedding、Vector/RAG 和跨 Session 长期语义记忆；

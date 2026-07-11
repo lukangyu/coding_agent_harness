@@ -694,6 +694,48 @@ def test_openai_run_without_credentials_returns_safe_error(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+def test_openai_compatible_run_without_credentials_returns_safe_setup_command(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    (config_dir / "settings.toml").write_text(
+        '[model]\nprovider = "openai_compatible"\n'
+        'protocol = "chat_completions"\n'
+        'base_url = "https://relay.example.com/v1"\n'
+        'model = "relay-model"\n',
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "run",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "hello",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {
+        "error": {
+            "code": "provider_credentials_missing",
+            "provider_id": "openai_compatible",
+            "setup_command": (
+                "coding-agent-harness credentials set --workspace WORKSPACE "
+                "--provider openai_compatible --secret-stdin"
+            ),
+        }
+    }
+    assert "relay.example.com" not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_openai_setup_error_does_not_disclose_stored_secret(tmp_path):
     secret = "sk-must-not-appear-in-cli-error"
     config_dir = tmp_path / ".coding-agent"

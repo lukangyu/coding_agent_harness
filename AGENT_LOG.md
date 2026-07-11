@@ -387,3 +387,8 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Replaced persistent sidebars with one chronological transcript, compact Thread/Profile/Model status, bottom Composer, inline approval controls, a modal Thread picker, and local `/threads`, `/new`, `/archive`, `/mode`, and `/help` commands.
 - Added the installed `little_code` console entry point; no arguments use `Path.cwd()` while `--workspace` and `--model-script` remain available.
 - Built a fresh Wheel and launched `little_code` from an unrelated temporary directory, proving current-directory workspace discovery. Final suite: 576 passed.
+- Added and accepted Current Task C16 plus the OpenAI-compatible relay design before implementation.
+- Confirmed 13 missing-behavior failures for compatible protocol construction, Chat Completions normalization, configuration rejection, and CLI credential remediation.
+- Extended the existing OpenAI adapter with `chat_completions` and `responses` strategies, custom base URL/model/timeout settings, provider-aware errors, and compatible credential lookup.
+- Added strict relay URL/protocol/model/timeout validation, empty-tool-call compatibility, usage/cache normalization, and an offline local HTTP relay Runtime test.
+- Final OpenAI-compatible verification: `make test` passed with 595 tests.

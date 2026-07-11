@@ -12,8 +12,9 @@ The Harness remains local and intentionally deterministic. A conversation-first
 Textual TUI now makes Thread navigation, Run/Goal work, approval, and user-input
 continuation usable without changing the core Runtime boundary. The
 `little_code` entry point launches that workspace directly from the current
-directory. A minimal non-streaming
-OpenAI adapter is available, while additional providers, Docker/process
+directory. A non-streaming OpenAI adapter supports the official Responses API
+and OpenAI-compatible relay endpoints through Chat Completions or Responses,
+including custom model aliases. Additional protocol families, Docker/process
 sandboxing, long-term vector memory, and Web UI support remain deferred so the
 project can focus on verifiable mechanisms. The application image is a
 distribution path, not a claim that mounted workspaces or commands are strongly

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from coding_agent_harness.model.credentials import ModelCredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
@@ -20,20 +21,18 @@ class ModelProviderFactory:
         provider_id = str(settings.get("provider", "mock"))
         if provider_id == "mock":
             provider: ModelProvider = MockModelProvider(model_script or [])
-        elif provider_id == "openai":
+        elif provider_id in {"openai", "openai_compatible"}:
+            options = self._openai_options(settings, provider_id=provider_id)
             if credential_store is None:
-                raise ModelError(code="provider_credentials_missing", message="openai credentials are not configured", provider_id=provider_id)
+                raise ModelError(code="provider_credentials_missing", message="provider credentials are not configured", provider_id=provider_id)
             try:
-                api_key = credential_store.get_secret("openai")
+                api_key = credential_store.get_secret(provider_id)
             except KeyError as exc:
-                raise ModelError(code="provider_credentials_missing", message="openai credentials are not configured", provider_id=provider_id) from exc
-            model_id = str(settings.get("model", "")).strip()
-            if not model_id:
-                raise ModelError(code="provider_configuration_invalid", message="openai model id is not configured", provider_id=provider_id)
+                raise ModelError(code="provider_credentials_missing", message="provider credentials are not configured", provider_id=provider_id) from exc
             provider = OpenAIModelProvider(
                 api_key=api_key,
-                model_id=model_id,
-                base_url=str(settings.get("base_url", "https://api.openai.com/v1")),
+                provider_id=provider_id,
+                **options,
             )
         else:
             raise ModelError(
@@ -42,6 +41,64 @@ class ModelProviderFactory:
                 provider_id=provider_id,
             )
         return self._with_retry(provider, settings, provider_id=provider_id)
+
+    def _openai_options(
+        self,
+        settings: dict[str, Any],
+        *,
+        provider_id: str,
+    ) -> dict[str, Any]:
+        model_id = settings.get("model", "")
+        protocol = settings.get(
+            "protocol",
+            "responses" if provider_id == "openai" else "chat_completions",
+        )
+        base_url = settings.get(
+            "base_url",
+            "https://api.openai.com/v1" if provider_id == "openai" else "",
+        )
+        timeout_seconds = settings.get("timeout_seconds", 60)
+
+        valid = (
+            isinstance(model_id, str)
+            and bool(model_id.strip())
+            and model_id == model_id.strip()
+            and isinstance(protocol, str)
+            and protocol in {"responses", "chat_completions"}
+            and isinstance(base_url, str)
+            and self._valid_base_url(base_url)
+            and type(timeout_seconds) is int
+            and 1 <= timeout_seconds <= 600
+        )
+        if not valid:
+            raise ModelError(
+                code="provider_configuration_invalid",
+                message="OpenAI provider configuration is invalid",
+                provider_id=provider_id,
+            )
+        return {
+            "model_id": model_id,
+            "base_url": base_url.rstrip("/"),
+            "protocol": protocol,
+            "timeout_seconds": timeout_seconds,
+        }
+
+    def _valid_base_url(self, value: str) -> bool:
+        if not value or value != value.strip() or any(ord(char) < 32 for char in value):
+            return False
+        try:
+            parsed = urlsplit(value)
+            parsed.port
+        except ValueError:
+            return False
+        return (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.query == ""
+            and parsed.fragment == ""
+        )
 
     def _with_retry(
         self,

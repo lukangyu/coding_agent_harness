@@ -711,10 +711,10 @@ def _print_bootstrap_error(code: str, provider_id: str | None) -> None:
     error = {"code": code}
     if provider_id is not None:
         error["provider_id"] = provider_id
-    if code == "provider_credentials_missing" and provider_id == "openai":
+    if code == "provider_credentials_missing" and provider_id in {"openai", "openai_compatible"}:
         error["setup_command"] = (
             "coding-agent-harness credentials set --workspace WORKSPACE "
-            "--provider openai --secret-stdin"
+            f"--provider {provider_id} --secret-stdin"
         )
     print(json.dumps({"error": error}, sort_keys=True), file=sys.stderr)
 

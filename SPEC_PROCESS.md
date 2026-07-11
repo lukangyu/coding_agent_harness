@@ -202,7 +202,7 @@ make test
 Latest observed result:
 
 ```text
-576 passed
+595 passed
 ```
 
 The pre-TUI course-ready baseline was `556 passed`; the additional 20 tests
@@ -261,7 +261,30 @@ replaced the three-column dashboard with a Codex CLI-style single transcript,
 compact status header, bottom composer, modal Thread picker, and local slash
 commands. The installed `little_code` entry point was then verified from an
 arbitrary temporary directory with that directory selected as the workspace.
-Final `make test`: 576 passed.
+Final TUI revision suite: 576 passed.
+
+## OpenAI-Compatible Relay Evidence
+
+Current Task C16 and
+`docs/superpowers/specs/2026-07-11-coding-agent-harness-openai-compatible-relay-design.md`
+define the relay boundary before implementation. The existing
+`OpenAIModelProvider` now selects a protocol strategy while Runtime remains
+provider-neutral.
+
+Deterministic evidence covers:
+
+- custom `base_url` and opaque model aliases
+- standard `/chat/completions` messages, function Tools, tool calls, text
+  responses, usage, and cache fields
+- compatible `/responses` endpoints
+- compatible-provider credential setup/status through the existing store
+- rejection of malformed URLs, embedded credentials/query data, unknown
+  protocols, empty model ids, and invalid timeouts before transport calls
+- one local HTTP relay integration test that runs the complete Runtime, sends a
+  custom model and visible Tool schemas, and receives a terminal response
+
+No real relay credentials or external network are required by the suite.
+Final `make test`: 595 passed.
 
 ## Running Decisions Log
 
@@ -275,3 +298,4 @@ Final `make test`: 576 passed.
 | 2026-07-10 | Choose governance as main deep mechanism dimension. | accepted |
 | 2026-07-10 | Defer real providers until deterministic MVP is passing. | accepted |
 | 2026-07-11 | Implement Textual TUI as an ingress/application adapter over the existing single Runtime. | accepted |
+| 2026-07-11 | Add one OpenAI-compatible provider strategy with configurable Chat Completions/Responses protocol. | accepted |

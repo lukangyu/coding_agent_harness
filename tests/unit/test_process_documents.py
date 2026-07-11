@@ -70,7 +70,7 @@ def test_current_plan_has_complete_authoritative_task_fields():
     plan = (REPOSITORY_ROOT / "PLAN.md").read_text(encoding="utf-8")
     current_plan = plan.split("## Historical Baseline Plan", 1)[0]
 
-    for task_number in range(1, 16):
+    for task_number in range(1, 17):
         assert f"### Current Task C{task_number}:" in current_plan
     for field in (
         "**Goal:**",
@@ -81,4 +81,4 @@ def test_current_plan_has_complete_authoritative_task_fields():
         "**Dependencies:**",
         "**Parallel:**",
     ):
-        assert current_plan.count(field) >= 15, field
+        assert current_plan.count(field) >= 16, field

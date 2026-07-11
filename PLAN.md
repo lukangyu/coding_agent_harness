@@ -434,12 +434,38 @@ tests that prohibit persistent sidebars and prove picker/slash workflows.
 the same TUI with `Path.cwd()` as the default workspace, while preserving
 explicit `--workspace` and optional Mock `--model-script` overrides.
 
+### Current Task C16: OpenAI-Compatible Relay Provider
+
+**Goal:** Support relay endpoints, arbitrary model ids, and both official
+OpenAI request protocols without coupling protocol details to Runtime.
+
+**Files:** `model/openai_provider.py`, `model/factory.py`, `cli.py`, model and
+CLI tests, `SPEC.md`, `README.md`, `PLAN.md`, `AGENT_LOG.md`, and an
+OpenAI-compatible provider design record.
+
+**Implementation notes:** Add `provider = "openai_compatible"` as a Factory
+strategy. Its safe settings are `base_url`, opaque `model`, `protocol`
+(`chat_completions|responses`), and `timeout_seconds`; credentials remain in
+the existing workspace credential store under the provider id. Preserve
+OpenAI's existing Responses default, map standard Chat Completions tool calls
+and usage into provider-neutral responses, and classify errors without storing
+URLs, payloads, headers, or keys in events.
+
+**Failing test first:** record both payload shapes and response normalization,
+then prove Factory uses a custom base URL/model, rejects malformed settings,
+and gives a content-free compatible-provider credential remediation error.
+
+**Verification:** `pytest tests/unit/test_openai_provider.py tests/unit/test_config_ingress.py tests/integration/test_cli_replay.py -q && make test`.
+
+**Dependencies:** C4, C13. **Parallel:** payload/normalization tests may split
+from CLI remediation tests after the configuration contract is fixed.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.
 They are intentionally preserved for chronology, but their early in-memory
 stores, prompt layout, and final-document wording were superseded by Current
-Tasks C1-C15 above.
+Tasks C1-C16 above.
 
 ## Task 1: Project Scaffold And Test Entry Point
 

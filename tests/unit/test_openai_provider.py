@@ -127,6 +127,152 @@ def test_openai_provider_maps_plain_output_text_to_finish_decision():
     assert response.content == {"decision": {"tool_name": "finish", "args": {"message": "all done"}}}
 
 
+def test_openai_compatible_provider_sends_chat_completions_payload_and_normalizes_tool_call():
+    transport = RecordingTransport(
+        {
+            "id": "chatcmpl-1",
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "type": "function",
+                                "function": {
+                                    "name": "read_file",
+                                    "arguments": '{"path":"README.md"}',
+                                },
+                            }
+                        ],
+                    }
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 20,
+                "completion_tokens": 5,
+                "total_tokens": 25,
+                "prompt_tokens_details": {"cached_tokens": 8},
+            },
+        }
+    )
+    provider = OpenAIModelProvider(
+        api_key="relay-key",
+        model_id="deepseek-v3-custom",
+        base_url="https://relay.example.com/openai/v1/",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        transport=transport,
+    )
+
+    response = provider.complete(
+        {
+            "request_id": "req-chat",
+            "messages": [
+                {"role": "developer", "content": "follow project rules"},
+                {"role": "user", "content": "read README"},
+            ],
+            "tool_schemas": [
+                {
+                    "name": "read_file",
+                    "description": "Read a file",
+                    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}},
+                }
+            ],
+        }
+    )
+
+    call = transport.calls[0]
+    assert call["url"] == "https://relay.example.com/openai/v1/chat/completions"
+    assert call["headers"]["Authorization"] == "Bearer relay-key"
+    assert call["payload"]["model"] == "deepseek-v3-custom"
+    assert call["payload"]["messages"] == [
+        {"role": "system", "content": "follow project rules"},
+        {"role": "user", "content": "read README"},
+    ]
+    assert call["payload"]["tools"][0]["function"]["name"] == "read_file"
+    assert call["payload"]["tool_choice"] == "auto"
+    assert call["payload"]["parallel_tool_calls"] is False
+    assert response.content == {
+        "decision": {"tool_name": "read_file", "args": {"path": "README.md"}}
+    }
+    assert response.usage == {"input_tokens": 20, "output_tokens": 5, "total_tokens": 25}
+    assert response.cache == {"cached_input_tokens": 8, "cache_hit": True}
+
+
+def test_openai_compatible_chat_content_uses_decision_json_or_finish():
+    json_transport = RecordingTransport(
+        {
+            "id": "chatcmpl-json",
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": '{"decision":{"tool_name":"finish","args":{"message":"done"}}}',
+                    }
+                }
+            ],
+        }
+    )
+    json_provider = OpenAIModelProvider(
+        api_key="relay-key",
+        model_id="custom-model",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        transport=json_transport,
+    )
+    text_transport = RecordingTransport(
+        {
+            "id": "chatcmpl-text",
+            "choices": [{"message": {"role": "assistant", "content": "plain answer"}}],
+        }
+    )
+    text_provider = OpenAIModelProvider(
+        api_key="relay-key",
+        model_id="custom-model",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        transport=text_transport,
+    )
+
+    assert json_provider.complete({"request_id": "json", "messages": [], "tool_schemas": []}).content == {
+        "decision": {"tool_name": "finish", "args": {"message": "done"}}
+    }
+    assert text_provider.complete({"request_id": "text", "messages": [], "tool_schemas": []}).content == {
+        "decision": {"tool_name": "finish", "args": {"message": "plain answer"}}
+    }
+
+
+def test_openai_compatible_chat_allows_empty_tool_calls_with_text_content():
+    transport = RecordingTransport(
+        {
+            "id": "chatcmpl-empty-tools",
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [],
+                        "content": "fallback text",
+                    }
+                }
+            ],
+        }
+    )
+    provider = OpenAIModelProvider(
+        api_key="relay-key",
+        model_id="custom-model",
+        provider_id="openai_compatible",
+        protocol="chat_completions",
+        transport=transport,
+    )
+
+    response = provider.complete({"request_id": "empty", "messages": [], "tool_schemas": []})
+
+    assert response.content == {
+        "decision": {"tool_name": "finish", "args": {"message": "fallback text"}}
+    }
+
+
 def test_openai_provider_rejects_malformed_function_arguments():
     transport = RecordingTransport(
         {
@@ -230,6 +376,73 @@ def test_factory_creates_openai_provider_from_credential_store(tmp_path):
     )
 
     assert isinstance(provider, OpenAIModelProvider)
+
+
+def test_factory_creates_openai_compatible_provider_with_custom_endpoint_model_and_protocol(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store.set("openai_compatible", "relay-secret")
+
+    provider = ModelProviderFactory().create(
+        {
+            "provider": "openai_compatible",
+            "model": "relay/model-alias",
+            "base_url": "https://relay.example.com/api/v1/",
+            "protocol": "chat_completions",
+            "timeout_seconds": 90,
+        },
+        credential_store=credential_store,
+    )
+
+    assert isinstance(provider, OpenAIModelProvider)
+    assert provider.provider_id == "openai_compatible"
+    assert provider.model_id == "relay/model-alias"
+    assert provider.base_url == "https://relay.example.com/api/v1"
+    assert provider.protocol == "chat_completions"
+    assert provider.timeout_seconds == 90
+
+
+def test_factory_allows_responses_protocol_for_openai_compatible_provider(tmp_path):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store.set("openai_compatible", "relay-secret")
+
+    provider = ModelProviderFactory().create(
+        {
+            "provider": "openai_compatible",
+            "model": "relay-responses-model",
+            "base_url": "http://127.0.0.1:8080/v1",
+            "protocol": "responses",
+        },
+        credential_store=credential_store,
+    )
+
+    assert provider.protocol == "responses"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"provider": "openai_compatible", "model": "", "base_url": "https://relay.test/v1"},
+        {"provider": "openai_compatible", "model": " model-with-space", "base_url": "https://relay.test/v1"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "relay.test/v1"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "ftp://relay.test/v1"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://user:pass@relay.test/v1"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://relay.test/v1?key=secret"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://relay.test/v1", "protocol": "unknown"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://relay.test/v1", "protocol": ["responses"]},
+        {"provider": "openai_compatible", "model": "m", "base_url": " https://relay.test/v1"},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://relay.test/v1", "timeout_seconds": True},
+        {"provider": "openai_compatible", "model": "m", "base_url": "https://relay.test/v1", "timeout_seconds": 0},
+    ],
+)
+def test_factory_rejects_invalid_openai_compatible_configuration(tmp_path, settings):
+    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store.set("openai_compatible", "relay-secret")
+
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create(settings, credential_store=credential_store)
+
+    assert exc.value.code == "provider_configuration_invalid"
+    assert exc.value.provider_id == "openai_compatible"
 
 
 def test_factory_wraps_provider_only_when_retry_enabled():

@@ -78,3 +78,15 @@ def test_readme_documents_terminal_user_interface():
     assert "Allow" in readme
     assert "little_code" in readme
     assert "默认使用当前目录" in readme
+
+
+def test_readme_documents_openai_compatible_relay_setup():
+    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "## OpenAI 兼容中转站" in readme
+    assert 'provider = "openai_compatible"' in readme
+    assert 'protocol = "chat_completions"' in readme
+    assert 'base_url = "https://relay.example.com/v1"' in readme
+    assert 'model = "relay-model-id"' in readme
+    assert "--provider openai_compatible --secret-stdin" in readme
+    assert "little_code" in readme
