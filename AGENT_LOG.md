@@ -373,3 +373,6 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   - `ec6f5e1` sequential ReAct runtime
   - `5be5db2` deterministic mechanism demos
   - `75df522` CLI, replay, telemetry, and final docs
+- Replaced the English operational README with a Chinese-first project guide covering the system boundary, architecture, domain model, module responsibilities, engineering patterns, implemented mechanisms, course-requirement mapping, installation, startup, configuration, credentials, security, distribution, and known limits.
+- Updated the README distribution contracts first and confirmed both Chinese documentation assertions failed before rewriting the document.
+- Verified the Chinese README with `tests/unit/test_distribution_assets.py` (6 passed), the complete deterministic suite (556 passed), and a source-tree Mock Quick Start followed by replay validation over all 15 invariant classes.

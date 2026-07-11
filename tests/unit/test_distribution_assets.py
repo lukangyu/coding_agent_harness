@@ -46,7 +46,7 @@ def test_gitlab_ci_keeps_unit_test_and_builds_container():
 def test_readme_contains_complete_mock_and_container_quick_start():
     readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "## Quick Start" in readme
+    assert "## 快速开始" in readme
     assert '"tool_name": "list_files"' in readme
     assert '"tool_name": "finish"' in readme
     assert "coding-agent-harness run" in readme
@@ -58,9 +58,9 @@ def test_readme_contains_complete_mock_and_container_quick_start():
 def test_readme_contains_complete_first_run_credential_flow():
     readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "## First-Run Credential Setup" in readme
+    assert "## 首次配置模型凭据" in readme
     assert "--secret-stdin" in readme
     assert "credentials status" in readme
     assert "credentials clear" in readme
-    assert "Run `credentials set` again to update" in readme
-    assert "plaintext fallback" in readme
+    assert "再次执行 `credentials set` 可以更新" in readme
+    assert "明文回退存储" in readme
