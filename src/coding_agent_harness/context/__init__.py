@@ -5,7 +5,12 @@ from coding_agent_harness.context.compression import (
     ContextCompressionError,
     ModelContextCompressor,
 )
-from coding_agent_harness.context.ledger import ContextBlock, ContextLedger
+from coding_agent_harness.context.ledger import (
+    ContextBlock,
+    ContextLedger,
+    ContextLedgerError,
+    PinnedContextSeed,
+)
 from coding_agent_harness.context.projection import ContextWindow, ContextWindowProjection
 
 __all__ = [
@@ -15,7 +20,9 @@ __all__ = [
     "ContextBlock",
     "ContextCompressionError",
     "ContextLedger",
+    "ContextLedgerError",
     "ContextWindow",
     "ContextWindowProjection",
     "ModelContextCompressor",
+    "PinnedContextSeed",
 ]

@@ -1,4 +1,9 @@
-from coding_agent_harness.context.ledger import ContextLedger
+import hashlib
+import json
+
+import pytest
+
+from coding_agent_harness.context.ledger import ContextLedger, ContextLedgerError, PinnedContextSeed
 from coding_agent_harness.context.projection import ContextWindowProjection
 
 
@@ -119,3 +124,96 @@ def test_summary_checkpoint_rejects_invalid_range_without_appending():
         raise AssertionError("expected ValueError")
 
     assert len(ledger.list()) == 1
+
+
+def test_context_ledger_reloads_and_continues_append_sequence(tmp_path):
+    path = tmp_path / "thread-context.jsonl"
+    first = ContextLedger(thread_id="thread-1", path=path)
+    first_block = first.append(source="user", block_type="message", content="hello", metadata={"kind": "request"})
+
+    second = ContextLedger(thread_id="thread-1", path=path)
+    second_block = second.append(source="tool_result", block_type="observation", content="done")
+
+    assert second.list()[0] == first_block
+    assert second_block.sequence == 2
+    assert second_block.block_id == "thread-1-ctx-0002"
+    assert ContextLedger(thread_id="thread-1", path=path).list() == [first_block, second_block]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"thread_id": "other", "sequence": 1, "block_id": "thread-1-ctx-0001", "content": "hello", "metadata": {}},
+        {"thread_id": "thread-1", "sequence": 2, "block_id": "thread-1-ctx-0002", "content": "hello", "metadata": {}},
+        {"thread_id": "thread-1", "sequence": 1, "block_id": "wrong", "content": "hello", "metadata": {}},
+        {"thread_id": "thread-1", "sequence": 1, "block_id": "thread-1-ctx-0001", "content": "hello", "metadata": []},
+        {
+            "thread_id": "thread-1",
+            "sequence": 1,
+            "block_id": "thread-1-ctx-0001",
+            "content": "hello",
+            "content_hash": "wrong",
+            "metadata": {},
+        },
+    ],
+)
+def test_context_ledger_fails_closed_for_invalid_persisted_block(tmp_path, payload):
+    payload.setdefault("source", "user")
+    payload.setdefault("block_type", "message")
+    payload.setdefault("visibility", "model_visible")
+    payload.setdefault("content_hash", hashlib.sha256(payload["content"].encode("utf-8")).hexdigest())
+    path = tmp_path / "thread-context.jsonl"
+    path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+
+    with pytest.raises(ContextLedgerError) as exc:
+        ContextLedger(thread_id="thread-1", path=path)
+
+    assert exc.value.code == "context_ledger_invalid"
+
+
+def test_context_ledger_reuses_matching_pinned_prefix_without_duplication(tmp_path):
+    path = tmp_path / "thread-context.jsonl"
+    seeds = [
+        PinnedContextSeed(
+            source="system",
+            block_type="system_prompt",
+            content="system prompt",
+            metadata={"prompt_id": "system", "prompt_version": "1", "prompt_hash": "system-hash"},
+        ),
+        PinnedContextSeed(
+            source="agent",
+            block_type="profile_context",
+            content="plan prompt",
+            metadata={
+                "profile_id": "plan",
+                "prompt_id": "profile.plan",
+                "prompt_version": "1",
+                "prompt_hash": "profile-hash",
+            },
+        ),
+    ]
+    first = ContextLedger(thread_id="thread-1", path=path)
+    created = first.ensure_pinned_prefix(seeds)
+    first.append(source="user", block_type="message", content="hello")
+
+    second = ContextLedger(thread_id="thread-1", path=path)
+    reused = second.ensure_pinned_prefix(seeds)
+
+    assert reused == created
+    assert len(second.list()) == 3
+
+
+def test_context_ledger_rejects_incompatible_pinned_prefix(tmp_path):
+    path = tmp_path / "thread-context.jsonl"
+    first = ContextLedger(thread_id="thread-1", path=path)
+    first.ensure_pinned_prefix(
+        [PinnedContextSeed(source="system", block_type="system_prompt", content="version one")]
+    )
+    second = ContextLedger(thread_id="thread-1", path=path)
+
+    with pytest.raises(ContextLedgerError) as exc:
+        second.ensure_pinned_prefix(
+            [PinnedContextSeed(source="system", block_type="system_prompt", content="version two")]
+        )
+
+    assert exc.value.code == "thread_context_incompatible"
