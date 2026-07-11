@@ -11,6 +11,22 @@ def _write_prompt(path, *, template_id: str, version: str, kind: str, content: s
     )
 
 
+def test_prompt_registry_loads_packaged_builtins_independent_of_cwd(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    registry = PromptRegistry().load_builtin()
+
+    assert {(template.template_id, template.version) for template in registry.list()} == {
+        ("builtin.system.base", "1"),
+        ("builtin.profile.coding", "1"),
+        ("builtin.compression.context-summary", "1"),
+    }
+    compression = registry.get("builtin.compression.context-summary", version="1")
+    assert compression.kind == "compression"
+    assert len(compression.content_hash) == 64
+    assert "Return JSON" in compression.content
+
+
 def test_prompt_registry_loads_multiple_versions_and_gets_latest(tmp_path):
     _write_prompt(tmp_path / "profiles" / "coding-v1.md", template_id="profile.coding", version="1", kind="profile", content="v1")
     _write_prompt(tmp_path / "profiles" / "coding-v2.md", template_id="profile.coding", version="2", kind="profile", content="v2")

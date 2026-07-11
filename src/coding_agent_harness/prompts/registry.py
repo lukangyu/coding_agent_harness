@@ -28,6 +28,9 @@ class PromptRegistry:
             self._templates[key] = template
         return self
 
+    def load_builtin(self) -> "PromptRegistry":
+        return self.load_directory(Path(__file__).parent / "templates")
+
     def get(self, template_id: str, version: str | None = None) -> PromptTemplate:
         if version is not None:
             return self._templates[(template_id, version)]
