@@ -60,6 +60,21 @@ def test_projection_uses_latest_summary_checkpoint_for_covered_blocks():
     assert window.diagnostics["covered_through_sequence"] == 2
 
 
+def test_projection_places_late_appended_checkpoint_before_recent_blocks():
+    ledger = ContextLedger(thread_id="th-1")
+    ledger.append(source="user", block_type="message", content="old request")
+    ledger.append(source="tool_result", block_type="observation", content="old observation")
+    recent = ledger.append(source="user", block_type="message", content="new request")
+    checkpoint = ledger.append_summary_checkpoint(
+        content="summary generated after the new request arrived",
+        covers_through_sequence=2,
+    )
+
+    window = ContextWindowProjection(max_tokens=1000).project(ledger.list(), tool_schemas=[])
+
+    assert [block.block_id for block in window.blocks] == [checkpoint.block_id, recent.block_id]
+
+
 def test_summary_checkpoint_rejects_invalid_range_without_appending():
     ledger = ContextLedger(thread_id="th-1")
     ledger.append(source="user", block_type="message", content="hello")

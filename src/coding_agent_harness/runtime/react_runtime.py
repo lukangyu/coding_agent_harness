@@ -7,6 +7,11 @@ from typing import Any
 
 from coding_agent_harness.artifact.store import FileArtifactStore
 from coding_agent_harness.tools.registry import ToolRegistry, built_in_tools
+from coding_agent_harness.context.compression import (
+    CompressionPolicy,
+    ContextCompressionError,
+    ModelContextCompressor,
+)
 from coding_agent_harness.context.ledger import ContextBlock, ContextLedger
 from coding_agent_harness.context.projection import ContextWindowProjection
 from coding_agent_harness.core.contracts import ApprovedToolCall, Observation, PolicyDecision, ResolvedToolCall, ToolCall
@@ -348,6 +353,9 @@ class ReActRuntime:
         max_turns: int = 10,
         model_provider_id: str = "runtime",
         model_id: str = "runtime-default",
+        context_max_tokens: int = 4000,
+        compression_policy: CompressionPolicy | None = None,
+        context_compressor: ModelContextCompressor | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> None:
@@ -355,6 +363,10 @@ class ReActRuntime:
         self.model = model
         self.model_provider_id = model_provider_id
         self.model_id = model_id
+        self.context_max_tokens = context_max_tokens
+        self.compression_policy = compression_policy
+        self.context_compressor = context_compressor
+        self._failed_compression_coverage: int | None = None
         self.registry = registry
         self.visible_tool_names = visible_tool_names
         self.max_turns = max_turns
@@ -407,18 +419,25 @@ class ReActRuntime:
         max_turns: int = 10,
         model_provider_id: str = "runtime",
         model_id: str = "runtime-default",
+        context_max_tokens: int = 4000,
+        compression_policy: CompressionPolicy | None = None,
+        context_compressor: ModelContextCompressor | None = None,
         approval_store: ApprovalStore | None = None,
         user_input_store: UserInputStore | None = None,
     ) -> "ReActRuntime":
         registry = cls.default_registry()
+        model = MockModelProvider(model_script)
         return cls(
             workspace_root=workspace_root,
-            model=MockModelProvider(model_script),
+            model=model,
             registry=registry,
             visible_tool_names=visible_tool_names or {tool.name for tool in registry.list_all()},
             max_turns=max_turns,
             model_provider_id=model_provider_id,
             model_id=model_id,
+            context_max_tokens=context_max_tokens,
+            compression_policy=compression_policy,
+            context_compressor=context_compressor,
             approval_store=approval_store,
             user_input_store=user_input_store,
         )
@@ -616,6 +635,7 @@ class ReActRuntime:
     ) -> RunResult:
         status = "failed"
         for turn_index in range(1, self.max_turns + 1):
+            self._compress_context_if_needed(turn_index)
             request_id = f"model-request-{turn_index:04d}"
             model_request = self._build_model_request(request_id)
             self._event("ModelRequestPrepared", self._model_request_event_payload(model_request))
@@ -789,9 +809,94 @@ class ReActRuntime:
             )
         )
 
+    def _compress_context_if_needed(self, turn_index: int) -> None:
+        if self.compression_policy is None or self.context_compressor is None:
+            return
+        decision = self.compression_policy.evaluate(self.ledger.list())
+        if not decision.should_compress or decision.covers_through_sequence is None:
+            return
+        if decision.covers_through_sequence == self._failed_compression_coverage:
+            return
+
+        request_id = f"context-compression-{turn_index:04d}"
+        prompt_metadata = self.context_compressor.prompt_metadata()
+        event_metadata = {
+            "request_id": request_id,
+            "provider_id": self.model_provider_id,
+            "model_id": self.model_id,
+            "covers_through_sequence": decision.covers_through_sequence,
+            "source_block_count": len(decision.blocks_to_compress),
+            "estimated_tokens": decision.estimated_tokens,
+            **prompt_metadata,
+        }
+        self._event("ContextCompressionRequested", event_metadata)
+        try:
+            result = self.context_compressor.compress(
+                request_id=request_id,
+                provider_id=self.model_provider_id,
+                model_id=self.model_id,
+                blocks=decision.blocks_to_compress,
+                previous_summary=decision.previous_summary,
+                covers_through_sequence=decision.covers_through_sequence,
+            )
+        except (ModelError, ContextCompressionError) as exc:
+            self._failed_compression_coverage = decision.covers_through_sequence
+            error_code = exc.code
+            self._event("ContextCompressionFailed", {**event_metadata, "code": error_code})
+            self._compression_span(
+                request_id=request_id,
+                usage="unknown",
+                cache="unknown",
+                metadata={**event_metadata, "error": {"code": error_code}},
+            )
+            return
+
+        checkpoint = self.ledger.append_summary_checkpoint(
+            content=result.summary,
+            covers_through_sequence=decision.covers_through_sequence,
+            covered_block_ids=[block.block_id for block in decision.blocks_to_compress],
+        )
+        self._failed_compression_coverage = None
+        self._event(
+            "ContextCompressionCompleted",
+            {
+                **event_metadata,
+                "checkpoint_id": checkpoint.block_id,
+                "summary_hash": result.summary_hash,
+                "summary_chars": len(result.summary),
+                "response_id": result.response_id,
+            },
+        )
+        self._compression_span(
+            request_id=request_id,
+            usage=result.usage,
+            cache=result.cache,
+            metadata={**event_metadata, "checkpoint_id": checkpoint.block_id},
+        )
+
+    def _compression_span(
+        self,
+        *,
+        request_id: str,
+        usage: dict[str, Any] | str,
+        cache: dict[str, Any] | str,
+        metadata: dict[str, Any],
+    ) -> None:
+        self.telemetry.append(
+            TelemetrySpan(
+                trace_id=f"trace-{request_id}",
+                span_id=f"{request_id}-span-model",
+                name="model.compress",
+                latency_ms=0,
+                tokens=usage,
+                cache=cache,
+                metadata=metadata,
+            )
+        )
+
     def _build_model_request(self, request_id: str) -> ModelRequest:
         tool_schemas = self._visible_tool_schemas()
-        context_window = ContextWindowProjection(max_tokens=4000).project(self.ledger.list(), tool_schemas=tool_schemas)
+        context_window = ContextWindowProjection(max_tokens=self.context_max_tokens).project(self.ledger.list(), tool_schemas=tool_schemas)
         messages = [
             {
                 "role": "context",

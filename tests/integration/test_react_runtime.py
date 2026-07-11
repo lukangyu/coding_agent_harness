@@ -1,10 +1,42 @@
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 import json
+from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.goal.governor import GoalSpec
 from coding_agent_harness.core.contracts import ToolCall
 from coding_agent_harness.governance.policy import ExecutionPolicy, HookChain, HookContext, HookResult
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.model.provider import ModelError, ModelResponse
+from coding_agent_harness.prompts.registry import PromptTemplate
+
+
+class SequencedRecordingProvider:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def complete(self, request):
+        self.requests.append(request)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return ModelResponse(
+            response_id=f"recorded-{len(self.requests)}",
+            request_id=request["request_id"],
+            content=response,
+            usage={"input_tokens": 10, "output_tokens": 4, "total_tokens": 14},
+            cache={"cached_input_tokens": 2, "cache_hit": True},
+        )
+
+
+def compression_prompt():
+    return PromptTemplate(
+        template_id="builtin.compression.context-summary",
+        version="1",
+        kind="compression",
+        content="Summarize faithfully.",
+        path="prompt.md",
+        content_hash="prompt-hash",
+    )
 
 
 def test_runtime_finishes_with_mock_model(tmp_path):
@@ -21,6 +53,120 @@ def test_runtime_finishes_with_mock_model(tmp_path):
     assert state["status"] == "finished"
     assert state["final_message"] == "done"
     assert state["thread_id"] == runtime.thread_id
+
+
+def test_runtime_compresses_context_before_normal_model_request(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            {"summary": "stable summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "done"}}},
+        ]
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+    )
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    result = runtime.run_user_message("recent request")
+
+    assert result.status == "finished"
+    checkpoints = [block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint"]
+    assert len(checkpoints) == 1
+    assert checkpoints[0].content == "stable summary"
+    assert provider.requests[0]["request_id"] == "context-compression-0001"
+    assert provider.requests[0]["tool_schemas"] == []
+    assert provider.requests[1]["request_id"] == "model-request-0001"
+    assert provider.requests[1]["messages"][0]["metadata"]["block_type"] == "summary_checkpoint"
+    event_types = [event.event_type for event in result.events]
+    assert event_types.count("ContextCompressionRequested") == 1
+    assert event_types.count("ContextCompressionCompleted") == 1
+    for event in result.events:
+        if event.event_type.startswith("ContextCompression"):
+            assert {"content", "summary", "messages", "source_blocks", "prompt"}.isdisjoint(event.payload)
+
+
+def test_runtime_continues_after_compression_model_error_and_records_safe_telemetry(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            ModelError(code="compression_unavailable", message="raw provider detail", provider_id="mock"),
+            {"decision": {"tool_name": "finish", "args": {"message": "continued"}}},
+        ]
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted",
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+    )
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    result = runtime.run_user_message("recent request")
+
+    assert result.status == "finished"
+    assert result.final_message == "continued"
+    assert not [block for block in runtime.ledger.list() if block.block_type == "summary_checkpoint"]
+    failed = [event for event in result.events if event.event_type == "ContextCompressionFailed"]
+    assert len(failed) == 1
+    assert failed[0].payload["code"] == "compression_unavailable"
+    assert "raw provider detail" not in json.dumps(failed[0].payload)
+    compression_spans = [span for span in runtime.telemetry.replay() if span.name == "model.compress"]
+    assert len(compression_spans) == 1
+    assert compression_spans[0].metadata["error"] == {"code": "compression_unavailable"}
+    assert "raw provider detail" not in json.dumps(compression_spans[0].metadata)
+
+
+def test_runtime_suppresses_identical_failed_coverage_until_prefix_advances(tmp_path):
+    provider = SequencedRecordingProvider(
+        [
+            ModelError(code="temporary", message="first failure", provider_id="mock"),
+            {"decision": {"args": {}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "first run"}}},
+            {"summary": "recovered summary"},
+            {"decision": {"tool_name": "finish", "args": {"message": "second run"}}},
+        ]
+    )
+    runtime = ReActRuntime(
+        workspace_root=tmp_path,
+        model=provider,
+        registry=ReActRuntime.default_registry(),
+        visible_tool_names={"finish"},
+        model_provider_id="mock",
+        model_id="scripted",
+        max_turns=2,
+        context_max_tokens=100,
+        compression_policy=CompressionPolicy(max_tokens=100, trigger_ratio=0.8, target_ratio=0.5),
+        context_compressor=ModelContextCompressor(provider, compression_prompt()),
+    )
+    runtime.ledger.append(source="user", block_type="message", content="a" * 160)
+    runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
+
+    first = runtime.run_user_message("recent request")
+
+    assert first.status == "finished"
+    first_compression_requests = [request for request in provider.requests if request["request_id"].startswith("context-compression")]
+    assert len(first_compression_requests) == 1
+
+    second = runtime.run_user_message("new request extends the eligible prefix")
+
+    assert second.status == "finished"
+    all_compression_requests = [request for request in provider.requests if request["request_id"].startswith("context-compression")]
+    assert len(all_compression_requests) == 2
+    assert any(block.block_type == "summary_checkpoint" for block in runtime.ledger.list())
 
 
 def test_runtime_turn_executes_read_file_then_finish(tmp_path):

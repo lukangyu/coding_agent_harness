@@ -27,11 +27,12 @@ class ContextWindowProjection:
         summary_checkpoint = self._latest_summary_checkpoint(visible_blocks)
         if summary_checkpoint is not None:
             covered_through = int(summary_checkpoint.metadata.get("covers_through_sequence", 0))
-            visible_blocks = [
+            recent_blocks = [
                 block
                 for block in visible_blocks
-                if block.sequence > covered_through or block.block_id == summary_checkpoint.block_id
+                if block.sequence > covered_through and block.block_id != summary_checkpoint.block_id
             ]
+            visible_blocks = [summary_checkpoint, *recent_blocks]
         selected: list[ContextBlock] = []
         total_tokens = 0
         for block in visible_blocks:
