@@ -39,10 +39,12 @@ def evaluate_replay_invariants(path: str | Path) -> ReplayInvariantReport:
     failures.extend(_check_ingress_event_payload(events))
     failures.extend(_check_budget_exceeded_payload(events))
     failures.extend(_check_context_compression_event_payload(events))
+    failures.extend(_check_hook_event_payload(events))
+    failures.extend(_check_hook_lifecycle_order(events))
     failures.extend(_check_secret_like_event_payload(events))
     return ReplayInvariantReport(
         ok=not failures,
-        checked_invariant_count=10,
+        checked_invariant_count=12,
         failed_invariant_count=len(failures),
         failures=failures,
     )
@@ -95,6 +97,66 @@ def _check_tool_event_payload(events: list[EventEnvelope]) -> list[ReplayInvaria
                     message=f"invalid tool event payload at sequence {event.sequence}",
                 )
             )
+    return failures
+
+
+def _check_hook_event_payload(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    allowed_results = {
+        "allow",
+        "deny",
+        "require_approval",
+        "warn",
+        "annotate",
+        "error",
+    }
+    required_fields = {"tool_name", "hook_ids", "results", "hook_set_hash"}
+    for event in events:
+        if event.event_type not in {"PreHookEvaluated", "PostHookEvaluated"}:
+            continue
+        payload = event.payload
+        hook_ids = payload.get("hook_ids")
+        results = payload.get("results")
+        valid = (
+            set(payload) == required_fields
+            and _is_non_empty_string(payload.get("tool_name"))
+            and isinstance(hook_ids, list)
+            and bool(hook_ids)
+            and all(_is_non_empty_string(hook_id) for hook_id in hook_ids)
+            and isinstance(results, list)
+            and len(results) == len(hook_ids)
+            and all(result in allowed_results for result in results)
+            and _is_non_empty_string(payload.get("hook_set_hash"))
+        )
+        if not valid:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="hook_event_payload",
+                    event_sequence=event.sequence,
+                    message=f"invalid hook event payload at sequence {event.sequence}",
+                )
+            )
+    return failures
+
+
+def _check_hook_lifecycle_order(events: list[EventEnvelope]) -> list[ReplayInvariantFailure]:
+    failures: list[ReplayInvariantFailure] = []
+    previous_by_thread: dict[str | None, str] = {}
+    expected_previous = {
+        "PreHookEvaluated": "PolicyEvaluated",
+        "PostHookEvaluated": "ObservationCreated",
+    }
+    for event in events:
+        required = expected_previous.get(event.event_type)
+        if required is not None and previous_by_thread.get(event.thread_id) != required:
+            failures.append(
+                ReplayInvariantFailure(
+                    invariant_id="hook_lifecycle_order",
+                    event_sequence=event.sequence,
+                    message=f"{event.event_type} out of order in thread {event.thread_id}",
+                )
+            )
+        previous_by_thread[event.thread_id] = event.event_type
     return failures
 
 

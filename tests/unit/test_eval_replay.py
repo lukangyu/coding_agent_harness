@@ -35,7 +35,7 @@ def test_replay_invariants_pass_for_valid_tool_lifecycle_and_budget_event(tmp_pa
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 10
+    assert report.checked_invariant_count == 12
     assert report.failed_invariant_count == 0
     assert report.failures == []
 
@@ -565,7 +565,7 @@ def test_replay_invariants_pass_for_slim_context_compression_events(tmp_path):
     report = evaluate_replay_invariants(tmp_path / "events.jsonl")
 
     assert report.ok is True
-    assert report.checked_invariant_count == 10
+    assert report.checked_invariant_count == 12
     assert report.failed_invariant_count == 0
 
 
@@ -608,5 +608,122 @@ def test_replay_invariants_reject_content_bearing_context_compression_events(tmp
     assert report.ok is False
     assert any(
         failure.invariant_id == "context_compression_event_payload" and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+
+
+def test_replay_invariants_pass_for_ordered_slim_hook_events(tmp_path):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="PolicyEvaluated",
+        thread_id="th-1",
+        payload={"tool_name": "read_file", "decision": "approved"},
+    )
+    store.append(
+        event_type="PreHookEvaluated",
+        thread_id="th-1",
+        payload={
+            "tool_name": "read_file",
+            "hook_ids": ["audit-read"],
+            "results": ["allow"],
+            "hook_set_hash": "a" * 64,
+        },
+    )
+    store.append(
+        event_type="ToolExecutionStarted",
+        thread_id="th-1",
+        payload={"tool_name": "read_file"},
+    )
+    store.append(
+        event_type="ObservationCreated",
+        thread_id="th-1",
+        payload={"tool_name": "read_file", "ok": True},
+    )
+    store.append(
+        event_type="PostHookEvaluated",
+        thread_id="th-1",
+        payload={
+            "tool_name": "read_file",
+            "hook_ids": ["mark-read"],
+            "results": ["annotate"],
+            "hook_set_hash": "a" * 64,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is True
+    assert report.checked_invariant_count == 12
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"tool_name": "read_file", "hook_ids": [], "results": [], "hook_set_hash": "a" * 64},
+        {"tool_name": "read_file", "hook_ids": ["one"], "results": [], "hook_set_hash": "a" * 64},
+        {"tool_name": "read_file", "hook_ids": ["one"], "results": ["invented"], "hook_set_hash": "a" * 64},
+        {"tool_name": "", "hook_ids": ["one"], "results": ["allow"], "hook_set_hash": "a" * 64},
+        {"tool_name": "read_file", "hook_ids": [""], "results": ["allow"], "hook_set_hash": "a" * 64},
+        {"tool_name": "read_file", "hook_ids": ["one"], "results": ["allow"], "hook_set_hash": ""},
+        {"tool_name": "read_file", "hook_ids": ["one"], "results": ["allow"], "hook_set_hash": "a" * 64,
+         "annotations": {"secret": "value"}},
+        {"tool_name": "read_file", "hook_ids": ["one"], "results": ["allow"], "hook_set_hash": "a" * 64,
+         "reason": "raw reason"},
+    ],
+)
+def test_replay_invariants_reject_malformed_or_content_bearing_hook_payload(tmp_path, payload):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type="PolicyEvaluated",
+        thread_id="th-1",
+        payload={"tool_name": "read_file", "decision": "approved"},
+    )
+    event = store.append(
+        event_type="PreHookEvaluated",
+        thread_id="th-1",
+        payload=payload,
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "hook_event_payload"
+        and failure.event_sequence == event.sequence
+        for failure in report.failures
+    )
+
+
+@pytest.mark.parametrize(
+    "event_type, preceding_type",
+    [
+        ("PreHookEvaluated", "ToolCallResolved"),
+        ("PostHookEvaluated", "RawToolResultReceived"),
+    ],
+)
+def test_replay_invariants_reject_hook_event_out_of_order(tmp_path, event_type, preceding_type):
+    store = JsonlEventStore(tmp_path / "events.jsonl")
+    store.append(
+        event_type=preceding_type,
+        thread_id="th-1",
+        payload={"tool_name": "read_file"},
+    )
+    event = store.append(
+        event_type=event_type,
+        thread_id="th-1",
+        payload={
+            "tool_name": "read_file",
+            "hook_ids": ["audit"],
+            "results": ["allow"],
+            "hook_set_hash": "a" * 64,
+        },
+    )
+
+    report = evaluate_replay_invariants(tmp_path / "events.jsonl")
+
+    assert report.ok is False
+    assert any(
+        failure.invariant_id == "hook_lifecycle_order"
+        and failure.event_sequence == event.sequence
         for failure in report.failures
     )

@@ -57,7 +57,7 @@ def test_replay_check_command_reports_passing_invariants(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
-    assert payload["checked_invariant_count"] == 10
+    assert payload["checked_invariant_count"] == 12
     assert payload["failed_invariant_count"] == 0
     assert payload["failures"] == []
 
@@ -1175,6 +1175,13 @@ def test_cli_configured_post_hook_annotates_observation_with_slim_event(tmp_path
     )
     assert hook_event["payload"]["hook_ids"] == ["mark-reads"]
     assert "annotations" not in hook_event["payload"]
+    replay = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "replay", "--check",
+         "--events", str(config_dir / "events.jsonl")],
+        text=True, capture_output=True, check=False,
+    )
+    assert replay.returncode == 0
+    assert json.loads(replay.stdout)["ok"] is True
 
 
 def test_cli_nonmatching_hook_produces_no_hook_event(tmp_path):

@@ -136,7 +136,7 @@ def test_tool_execution_coordinator_runs_post_tool_hooks_after_observation(tmp_p
         "tool_name": "read_file",
         "hook_ids": ["audit-read"],
         "results": ["annotate"],
-        "hook_set_hash": "",
+        "hook_set_hash": "programmatic-unversioned",
     }
 
 

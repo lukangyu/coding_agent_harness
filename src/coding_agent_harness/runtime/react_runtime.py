@@ -369,7 +369,10 @@ class ToolExecutionCoordinator:
             "tool_name": tool_name,
             "hook_ids": [str(result.get("hook_id", "")) for result in hook_results],
             "results": [str(result.get("result", "")) for result in hook_results],
-            "hook_set_hash": self.policy.hook_chain.hook_set_hash,
+            "hook_set_hash": (
+                self.policy.hook_chain.hook_set_hash
+                or "programmatic-unversioned"
+            ),
         }
 
     def _span(self, tool_call: ToolCall, name: str, sequence: int) -> None:
