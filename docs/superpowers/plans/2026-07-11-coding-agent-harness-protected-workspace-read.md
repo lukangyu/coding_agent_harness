@@ -92,7 +92,7 @@ Dependencies: Tasks 1-2.
 
 Parallel: no.
 
-- [ ] Mark the design implemented and update top-level documentation.
-- [ ] Run focused and full tests plus wheel smoke.
-- [ ] Commit implementation and documentation.
-- [ ] Audit a clean worktree.
+- [x] Mark the design implemented and update top-level documentation.
+- [x] Run focused and full tests plus wheel smoke.
+- [x] Commit implementation and documentation.
+- [x] Audit a clean worktree.

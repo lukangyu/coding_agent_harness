@@ -149,13 +149,15 @@ python -m coding_agent_harness.cli run --workspace . --message "inspect README a
 python -m coding_agent_harness.cli goal --workspace . --message "make the requested change" --objective "tests pass" --criteria "make test passes"
 ```
 
-`credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git. The minimal OpenAI provider adapter reads through this boundary when host wiring passes a `ModelCredentialStore`, without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
+`credentials set/status/clear` manages workspace-local provider secrets under `.coding-agent/credentials.json`. Status output reports only `configured` and `secret_ref`; it never prints secret values. `.coding-agent/credentials.json` is ignored by git and written with best-effort owner-only `0600` permissions. It is still a plaintext local file, not an encrypted keychain; local users or processes with sufficient filesystem access can read it. The minimal OpenAI provider adapter reads through this boundary when host wiring passes a `ModelCredentialStore`, without putting secrets in config snapshots, events, observations, telemetry, or artifacts.
 
 Expected provider setup failures exit with code `2` and write stable JSON to stderr, for example `{"error":{"code":"provider_credentials_missing","provider_id":"openai"}}`. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
 
 ## Security Boundaries
 
-Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. `SandboxPolicy` then enforces host-process path, command, and timeout checks before local handlers touch files or spawn commands. Workspace path escapes and invalid command/timeout values become failed sandbox observations instead of uncaught execution errors.
+Governance runs before execution. Hidden tools are denied. Dangerous shell commands such as destructive recursive deletion are intercepted before execution. `SandboxPolicy` then enforces path, protected-read, command-shape, and timeout checks before local handlers touch files or spawn commands. Workspace path escapes and invalid command/timeout values become failed sandbox observations instead of uncaught execution errors.
+
+Agent-facing `read_file`, `list_files`, and `rg_search` cannot read or expose `.coding-agent/credentials.json`; canonical checks also reject symlink aliases. Denial is recorded as a bounded `protected_path` sandbox observation without credential content. Credential setup/status/clear remain host CLI operations.
 
 Risky calls can pause for approval. An `ApprovalSubmitted` input resumes the same thread with a new run id and preserves correlation to the blocked tool call. CLI approval state is stored in `.coding-agent/approvals.jsonl` so a later `approve` command can resume work across processes.
 
@@ -216,6 +218,7 @@ Provider-neutral `ModelError` failures become failed `model` observations and `M
 - Provider fallback, profile/cost-aware model routing, circuit breakers, and cross-provider retry budgets are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
+- `run_command` is still a host shell process. Workspace path rules for direct file Tools do not confine shell filesystem or network access; command-governance hardening and process isolation are deferred.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.
 - File-backed scoped scratchpad and latest Thread/Session summaries are implemented; semantic ranking, embeddings, Vector/RAG, cross-Session long-term memory, and automatic background summarization are deferred.
 - Web UI and remote MCP are deferred.

@@ -409,6 +409,10 @@ Governance must intercept risky behavior before execution:
 
 Execution sandbox policy must reject path escapes, invalid commands, and invalid timeout values as failed tool results with `sandbox_violation` metadata. Docker/process isolation remains a future replacement for the host-process sandbox policy.
 
+Agent-facing workspace reads use a canonical protected-path rule in `SandboxPolicy`. Direct `read_file`, `list_files`, and both ripgrep/Python `rg_search` paths deny or omit `.coding-agent/credentials.json`, including in-workspace symlink aliases. A denied direct read becomes a failed observation with stable `protected_path` code and never appends credential content to ContextLedger. Credential management remains host ingress through `credentials set/status/clear`; no Agent-callable bypass exists.
+
+This protected workspace-read rule does not confine `run_command`. The MVP command runner remains a host shell process and can access host filesystem or network resources after governance approval; stronger command policy and process isolation remain security work, not implied properties of the path resolver.
+
 ### Credential Design
 
 MVP deterministic tests use `MockModelProvider` and require no credentials.
@@ -420,6 +424,8 @@ MVP deterministic tests use `MockModelProvider` and require no credentials.
 - `secret_ref`
 
 The CLI exposes `credentials set --secret-stdin`, `credentials status`, and `credentials clear`. CLI output must never print secret values. Provider bootstrap errors must also omit credential values, raw exception messages, model scripts, provider payloads, and model-visible context.
+
+The current store is a Git-ignored plaintext JSON file with best-effort owner-only `0600` permissions, not an encrypted secret store. Local users or processes with sufficient filesystem access remain in the credential threat model.
 
 Future real provider support must still include:
 
@@ -671,6 +677,7 @@ The project is acceptable when:
 - configuration loads deterministic defaults and snapshots
 - CI includes a `.gitlab-ci.yml` job named `unit-test`
 - README documents installation, tests, credentials, limits, and security boundaries
+- Agent-facing workspace read/query tools cannot disclose the workspace credential store
 
 Required deterministic demos:
 
@@ -720,6 +727,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-versioned-skill-context-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-evidence-goal-governor-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-retry-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-protected-workspace-read-design.md`
 
 Detailed module records live under:
 

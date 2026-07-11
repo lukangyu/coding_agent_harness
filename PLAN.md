@@ -1442,6 +1442,8 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Classify OpenAI transient/permanent failures and compose retry once through ModelProviderFactory config.
 - [x] Project retry outcomes through normal/compression/Worker events, observations, and telemetry without duplicate consumer loops.
 - [x] Add deterministic Mock provider failure injection and retry payload replay validation, bringing the suite to 15 invariants.
+- [x] Deny canonical credential-store reads and omit the protected path from Agent-facing workspace listing/search tools.
+- [x] Prove direct, symlink-alias, ripgrep/fallback, and ReAct ContextLedger protection with deterministic tests.
 
 Current verification command:
 

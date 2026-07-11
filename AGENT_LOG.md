@@ -305,6 +305,11 @@
   - `e1ce0a3` configure provider retry policy
   - `9dfad72` observe provider retry outcomes
   - `f24ceda` validate provider retry traces
+- Added the protected workspace-read design and TDD plan in the existing execution boundary rather than creating a new security module.
+- Reproduced five failing tests proving direct, symlink-alias, ripgrep/fallback, and ReAct ContextLedger credential disclosure paths.
+- Added canonical `SandboxPolicy` protected-read classification and applied it to `read_file`, `list_files`, and both `rg_search` implementations.
+- Documented that credential storage is owner-restricted plaintext and that direct workspace path rules do not sandbox the host shell command runner.
+- Final verification after protected workspace reads: `make test` passed with 504 tests; wheel and CLI ContextLedger disclosure smoke tests passed.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
