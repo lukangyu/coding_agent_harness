@@ -31,4 +31,4 @@ Verification: `pytest tests/unit/test_config_ingress.py tests/integration/test_c
 - [x] Confirm Loader and CLI tests fail first.
 - [x] Implement typed safe failure and docs.
 - [x] Run focused/full/wheel smoke and commit.
-- [ ] Audit a clean worktree.
+- [x] Audit a clean worktree.

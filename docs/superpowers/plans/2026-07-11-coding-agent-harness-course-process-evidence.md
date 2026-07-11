@@ -30,8 +30,8 @@ Dependencies: current completed implementation history.
 Parallel: independent cold-start review can run while local contract and commit
 evidence are prepared.
 
-- [ ] Confirm process-document tests fail first.
-- [ ] Add honest structured phase index and evidence artifact.
+- [x] Confirm process-document tests fail first.
+- [x] Add honest structured phase index and evidence artifact.
 
 ## Task 2: Independent Cold-Start Review
 
@@ -54,8 +54,8 @@ Dependencies: none.
 
 Parallel: yes; reviewer is independent from local process-index work.
 
-- [ ] Spawn independent context-free reviewer and capture output.
-- [ ] Resolve blocking findings and record repository response.
+- [x] Spawn independent context-free reviewer and capture output.
+- [x] Resolve blocking findings and record repository response.
 
 ## Task 3: Final Course Audit
 
@@ -74,7 +74,7 @@ make test
 git diff --check
 ```
 
-- [ ] Mark design implemented.
-- [ ] Run process contract, full tests, marker scan, and requirement matrix audit.
-- [ ] Commit documentation evidence.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented.
+- [x] Run process contract, full tests, marker scan, and requirement matrix audit.
+- [x] Commit documentation evidence.
+- [x] Audit a clean worktree.

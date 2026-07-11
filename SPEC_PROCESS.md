@@ -167,11 +167,22 @@ Review changes made on 2026-07-10:
 
 ## Cold-Start Validation Result
 
-Final handoff validation used only:
+The original early handoff checklist below was later superseded by a formal
+independent cold-start review. Context-free reviewer
+`019f504e-f26f-71f0-8a63-6ddd2bea8c36` used only:
 
 - `SPEC.md`
 - `PLAN.md`
 - `docs/assignment_requirements.md`
+
+The initial independent verdict was `BLOCKED` because the historical PLAN no
+longer reproduced the expanded SPEC, the feedback demo used a fixed response,
+and first-run credential guidance was incomplete. Those findings and the
+repository response are preserved in `docs/cold_start_validation.md`. A first
+re-review found and triggered correction of the C8/C9 Worker-vs-core-Runtime
+dependency order. The final same-scope verdict was `PASS`, with the explicit
+limitation that implementation claims still depend on tests and release
+evidence rather than the document review alone.
 
 Validation questions and results:
 
@@ -191,8 +202,31 @@ make test
 Latest observed result:
 
 ```text
-548 passed
+556 passed
 ```
+
+## Final Requirement Evidence
+
+| Course requirement | Authoritative evidence | Status |
+| --- | --- | --- |
+| Self-coded Harness kernel | `src/coding_agent_harness/runtime/react_runtime.py` plus provider/decision/Tool/governance/memory modules; no AgentExecutor/AutoGen/CrewAI/LlamaIndex runner dependency | verified |
+| Six minimum dimensions | SPEC functional/domain sections and deterministic decision, Tool, memory, governance, feedback, and config tests | verified |
+| Deep mechanism | Governance includes visibility, command-risk Strategy, declarative Hooks, protected paths, one-shot approval state machine, sandbox checks, and replay-safe events | verified |
+| Dangerous-call demo | `test_demo_guardrail_intercepts_dangerous_action` proves no `ToolExecutionStarted` | verified |
+| Causal feedback demo | `ObservationAwareProvider` selects `finish` only after the second request contains classified failure feedback | verified |
+| Third deep-mechanism demo | `test_demo_hidden_tool_denial` proves visibility policy interception | verified |
+| Mock/offline core tests | `make test` completed with 556 tests without provider credentials or model network calls | verified |
+| SPEC required sections | `SPEC.md` sections 1-14 include architecture, data, security, observability, mechanisms, acceptance, and risks | verified |
+| Executable PLAN | Current Tasks C1-C14 each contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS | verified |
+| Process evidence | Structured `AGENT_LOG.md` index and `docs/cold_start_validation.md` preserve initial/follow-up blockers and final independent PASS | verified |
+| Credentials | stdin set, value-free status, update, clear, first-run remediation, protected read path, plaintext fallback warning, and secret-suppression tests | verified |
+| CI | `.gitlab-ci.yml` contains required `unit-test` and separate `container-build` | verified |
+| Distribution | wheel/console Quick Start passed in an isolated venv; Docker assets are regression-tested and CI builds the image | verified with local Docker registry limitation documented |
+| Required documents | SPEC, PLAN, SPEC_PROCESS, README, AGENT_LOG, REFLECTION, assignment summary, Docker/CI/package assets are present and non-empty | verified |
+
+Local Docker build reached base-image metadata resolution but Docker Hub reset
+the connection. This does not weaken the independently verified wheel
+distribution path; `container-build` remains the networked image-build gate.
 
 ## Running Decisions Log
 

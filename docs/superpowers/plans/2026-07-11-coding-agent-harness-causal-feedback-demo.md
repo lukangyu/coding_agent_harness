@@ -31,5 +31,5 @@ Parallel: no; this updates the authoritative required demo.
 - [x] Confirm the stronger causal assertion is absent/fails first.
 - [x] Implement observation-aware test provider and assertions.
 - [x] Update top-level SPEC/PLAN description.
-- [ ] Run focused/full tests and commit.
-- [ ] Audit a clean worktree.
+- [x] Run focused/full tests and commit.
+- [x] Audit a clean worktree.

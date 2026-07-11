@@ -87,6 +87,322 @@ Dockerfile
 - Do not use an existing agent framework to implement the runtime.
 - Keep real provider support optional until the deterministic MVP passes.
 
+## Current Authoritative Implementation Plan
+
+The tasks in this section are the authoritative cold-start plan for the current
+`SPEC.md`. They supersede the historical baseline task bodies and the completed
+hardening ledger later in this file. The historical sections are retained only
+to preserve process evidence and must not be used to rebuild the current
+system.
+
+### Current Task C1: Course Scaffold, Process, And Distribution
+
+**Goal:** Establish the package, one-command tests, required documents, CI, and
+safe distribution assets before runtime implementation.
+
+**Files:** `pyproject.toml`, `Makefile`, `.gitlab-ci.yml`, `Dockerfile`,
+`.dockerignore`, `SPEC.md`, `PLAN.md`, `SPEC_PROCESS.md`, `README.md`,
+`AGENT_LOG.md`, `REFLECTION.md`, `tests/unit/test_scaffold.py`,
+`tests/unit/test_distribution_assets.py`, `tests/unit/test_process_documents.py`.
+
+**Implementation notes:** Initialize process documents before code; expose the
+installed CLI; keep `unit-test`; build the application container from explicit
+package inputs without credentials or local runtime state.
+
+**Failing test first:** package import/entry point and distribution/process
+asset contracts fail on an empty repository.
+
+**Verification:** `pytest tests/unit/test_scaffold.py tests/unit/test_distribution_assets.py tests/unit/test_process_documents.py -q`.
+
+**Dependencies:** none. **Parallel:** no; this establishes authoritative files.
+
+### Current Task C2: Core, Events, Session, And Persistent Threads
+
+**Goal:** Define identities/contracts and workspace-local Session/Thread/Event
+persistence, including per-Thread context and runtime-state locations.
+
+**Files:** `core/contracts.py`, `ids.py`, `events/store.py`, `session/store.py`,
+`thread/store.py`, `context/ledger.py`, `runtime/state.py`, and corresponding
+core/event/session/thread/context tests.
+
+**Implementation notes:** Use append-only JSONL latest-snapshot records, stable
+Thread ownership, per-Thread sequences, explicit create/use/archive, and one
+writer per workspace. Session is user-facing; Worker is a Thread, never a child
+Session.
+
+**Failing test first:** create two Threads, reload stores, and prove identity,
+active routing, event order, and ContextLedger isolation survive process restart.
+
+**Verification:** `pytest tests/unit/test_core_contracts.py tests/unit/test_event_store.py tests/unit/test_session_thread.py tests/unit/test_context_projection.py -q`.
+
+**Dependencies:** C1. **Parallel:** no; shared persistence contracts come first.
+
+### Current Task C3: Versioned Context, Prompts, Skills, And Profiles
+
+**Goal:** Build cache-stable model context from package-owned versioned prompts,
+immutable SkillContext, AgentProfile, and append-only Thread blocks.
+
+**Files:** `prompts/registry.py`, `prompts/templates/**`, `skills/manifest.py`,
+`agent/profile.py`, `context/projection.py`, `context/ledger.py`, and prompt,
+profile, skill, and context tests.
+
+**Implementation notes:** Resolve exact prompt id/version/hash; pin system,
+profile, and Skill blocks; project only profile-visible Tool schemas; never
+rewrite prior context when a Thread is resumed or migrated.
+
+**Failing test first:** load packaged prompts outside the repository cwd and
+prove exact versions/hashes, Profile Tool menus, pinned ordering, and old-Thread
+append-only migration.
+
+**Verification:** `pytest tests/unit/test_prompt_registry.py tests/unit/test_skill_manifests.py tests/unit/test_context_projection.py -q`.
+
+**Dependencies:** C2. **Parallel:** may run beside C4 after shared contracts are stable.
+
+### Current Task C4: Model Port, Providers, Retry, And Decision Normalization
+
+**Goal:** Keep Runtime provider-neutral while supporting deterministic Mock,
+minimal OpenAI, bounded provider retry, and validated ToolCall decisions.
+
+**Files:** `model/provider.py`, `model/mock_provider.py`, `model/openai_provider.py`,
+`model/factory.py`, `model/retry.py`, `model/credentials.py`, `decision/parser.py`,
+and model/decision/retry tests.
+
+**Implementation notes:** Adapters own protocol and retryability classification;
+one Decorator retries the identical request; DecisionParser performs bounded
+local repair and never dispatches malformed output.
+
+**Failing test first:** inject Mock responses/errors and fake OpenAI transports
+to prove protocol mapping, safe errors, exact request reuse, retry exhaustion,
+canonical ToolCall output, and invalid-decision feedback without network access.
+
+**Verification:** `pytest tests/unit/test_model_decision.py tests/unit/test_openai_provider.py tests/unit/test_model_retry.py -q`.
+
+**Dependencies:** C2; C3 before final request projection. **Parallel:** yes with C3 initially.
+
+### Current Task C5: Unified Tools And Implementation Domains
+
+**Goal:** Expose one Tool/ToolCall model while delegating workspace, edit,
+execution, artifact, control, Thread, and memory behavior through handler refs.
+
+**Files:** `tools/registry.py`, `execution/dispatcher.py`,
+`execution/handlers.py`, `workspace/symbols.py`, `artifact/store.py`,
+`tool_result/processor.py`, `tool_result/redaction.py`, and Tool/execution tests.
+
+**Implementation notes:** Validate schema before policy; read/search Git/workspace;
+apply atomic patches with checkpoints/rollback; classify command feedback;
+redact then truncate/store large outputs; do not add an Action or capabilities
+subsystem.
+
+**Failing test first:** resolve each built-in Tool through handler_ref and prove
+path escape, patch conflict atomicity, rollback, timeout, output redaction,
+artifact traversal protection, and compact structured observations.
+
+**Verification:** `pytest tests/unit/test_tool_registry.py tests/unit/test_execution_tool_result.py tests/unit/test_workspace_symbols.py -q`.
+
+**Dependencies:** C2. **Parallel:** implementation domains may be developed in disjoint files after Tool contracts freeze.
+
+### Current Task C6: Deep Governance Mechanism
+
+**Goal:** Implement the selected deep dimension: visibility, command risk,
+Hooks, protected paths, one-shot approvals, and execution guardrails.
+
+**Files:** `governance/policy.py`, `governance/command_risk.py`,
+`governance/hooks.py`, `governance/approval.py`, `execution/sandbox.py`, and
+governance/approval/command-risk tests.
+
+**Implementation notes:** Built-in risk runs before Hooks; risky/unknown commands
+require approval; protected credentials cannot be read through workspace Tools;
+approval follows `pending -> approved -> consumed` or `pending -> denied` and is
+consumed before side effects.
+
+**Failing test first:** prove a network/destructive command, credential path,
+allow-Hook bypass attempt, symlink alias, and duplicate approval currently reach
+execution or disclose data, then close every path deterministically.
+
+**Verification:** `pytest tests/unit/test_governance_policy.py tests/unit/test_command_risk.py tests/unit/test_approval_store.py tests/unit/test_runtime_tool_chain.py -q`.
+
+**Dependencies:** C5. **Parallel:** no; one policy chain owns precedence.
+
+### Current Task C7: Scoped Memory
+
+**Goal:** Persist scratchpad plus latest Thread/Session summaries and expose
+authorized write/search/get through unified Tools.
+
+**Files:** `memory/store.py`, `memory/service.py`, memory handler wiring, and
+memory tests.
+
+**Implementation notes:** Append replacement snapshots under stable ids;
+authorize current Session/Thread only; return bounded on-demand observations;
+do not prepend all memory or add vector/RAG.
+
+**Failing test first:** reload memory across CLI processes and prove Thread
+isolation, same-Session summary sharing, unauthorized-id indistinguishability,
+bounded search, and exact get.
+
+**Verification:** `pytest tests/unit/test_memory_goal.py tests/unit/test_memory_service.py -q`.
+
+**Dependencies:** C2, C5, C6. **Parallel:** yes with C8 after shared Tool contracts.
+
+### Current Task C8: WorkerThread Foundations
+
+**Goal:** Implement WorkerThread persistence, ownership, messaging, result
+records, and Tool-policy foundations without introducing a Worker execution
+loop before the core Runtime exists.
+
+**Files:** `thread/store.py`, `thread/service.py`, Worker handlers in
+`execution/handlers.py`, and Thread/handler unit tests.
+
+**Implementation notes:** Worker is a Thread owned by one parent, with immutable
+profile identity, scoped messages/status, and result merge records. Define the
+future execution port and visibility rule (`worker menu ∩ parent ceiling`) but
+do not run ReAct or add a second loop in this task.
+
+**Failing test first:** spawn/message/list/merge/close Worker records, then prove
+sibling/primary access is denied, ownership persists after reload, and Worker
+menus remove recursive Thread-management Tools.
+
+**Verification:** `pytest tests/unit/test_session_thread.py tests/unit/test_execution_tool_result.py tests/unit/test_skill_manifests.py -q -k worker`.
+
+**Dependencies:** C2-C6. **Parallel:** yes with C7 before Runtime integration.
+
+### Current Task C9: One ReAct Runtime, Worker Execution, And Causal Feedback
+
+**Goal:** Coordinate context -> model -> decision -> Tool -> governance ->
+execution -> observation until finish/pause/error/budget/cancel terminal states,
+then reuse that same Runtime for bounded WorkerThread execution.
+
+**Files:** `runtime/react_runtime.py`, `runtime/worker.py`, `ingress/requests.py`,
+`runtime/state.py`, and Runtime/Worker/causal-feedback integration tests.
+
+**Implementation notes:** One ToolCall per Turn; append every user/model/tool
+fact; preserve same Thread across new Runs; handle approval and ask_user resume;
+project terminal state; failed observations must enter the next ModelRequest.
+Worker execution constructs this Runtime over the Worker's immutable profile,
+own ledger/state/events/budget, and C8 ownership/visibility foundations.
+
+**Failing test first:** use an observation-aware Provider that returns `finish`
+only when the second request contains a classified failed Tool observation;
+without feedback it selects a sentinel action. Then run a Worker through the
+same Runtime and prove isolated context, bounded turns, result return, and no
+recursive Worker Tools.
+
+**Verification:** `pytest tests/integration/test_react_runtime.py tests/integration/test_required_demos.py -q`.
+
+**Dependencies:** C2-C8. **Parallel:** no; this is the central coordinator.
+
+### Current Task C10: Opt-In Evidence Goal Governor
+
+**Goal:** Supervise only explicit Goal runs and continue the same ReAct loop
+until Tool evidence satisfies criteria or bounded no-progress blocks.
+
+**Files:** `goal/evaluator.py`, `goal/governor.py`, Runtime Goal integration, and
+Goal/replay tests.
+
+**Implementation notes:** Validate immutable GoalSpec; derive exact facts from
+successful observations; reconstruct active Goal segments from ContextLedger;
+never accept final-message self-report; ordinary runs bypass Goal evaluation.
+
+**Failing test first:** repeated `finish` without evidence must append bounded
+feedback and continue, successful Tool facts must satisfy, three unchanged
+attempts must block, and cross-process answer resume must preserve evidence.
+
+**Verification:** `pytest tests/unit/test_goal_governor.py tests/integration/test_react_runtime.py -q -k goal`.
+
+**Dependencies:** C9. **Parallel:** no; it supervises Runtime finish semantics.
+
+### Current Task C11: Automatic Context Compression And Cache Stability
+
+**Goal:** Bound ordinary history with append-only SummaryCheckpoint while
+preserving pinned prefix identity and safe failure fallback.
+
+**Files:** `context/compression.py`, context projection/ledger, Runtime/CLI
+wiring, compression prompt, and compression tests.
+
+**Implementation notes:** Disabled by default; summarize a stable eligible old
+prefix through the same decorated provider; redact secret-like source; append
+checkpoint rather than rewrite; keep pinned instructions even over budget.
+
+**Failing test first:** exceed threshold and prove one reusable checkpoint,
+stable cache prefix, recent-block preservation, pinned-over-budget behavior, and
+normal request continuation after compression failure.
+
+**Verification:** `pytest tests/unit/test_context_compression.py tests/integration/test_react_runtime.py -q -k compression`.
+
+**Dependencies:** C3, C4, C9. **Parallel:** no after Runtime request construction.
+
+### Current Task C12: Replay, Golden Traces, And Telemetry
+
+**Goal:** Evaluate recorded facts without re-running model, Tool, Hook, retry,
+compression, or Goal behavior, and emit content-free operational metrics.
+
+**Files:** `eval/replay.py`, `eval/golden.py`, `telemetry/store.py`, event payload
+producers, and eval/telemetry tests.
+
+**Implementation notes:** Validate lifecycle/order and slim payload invariants;
+detect secret-like data without echoing it; correlate model request ids; golden
+traces store event types/hashes only; telemetry records identity/usage/cache/
+latency and safe errors.
+
+**Failing test first:** malformed JSONL lifecycles and forbidden payload fields
+must fail each invariant while replay monkeypatches all executable dependencies
+to prove no side effects.
+
+**Verification:** `pytest tests/unit/test_eval_replay.py tests/unit/test_eval_golden.py tests/unit/test_memory_goal.py tests/integration/test_react_runtime.py -q`.
+
+**Dependencies:** C9-C11. **Parallel:** invariant implementations may split by event family.
+
+### Current Task C13: CLI, Credentials, And Provider Setup
+
+**Goal:** Assemble the same Runtime for Mock/OpenAI and expose safe lifecycle,
+control, credential, replay, and golden commands.
+
+**Files:** `cli.py`, `config/loader.py`, `model/credentials.py`, README credential
+flow, and CLI/config/credential tests.
+
+**Implementation notes:** Config is the only provider source; Mock requires a
+script, real providers reject scripts; first-run errors direct users to
+`credentials set --secret-stdin`; status never reveals values; set/update/clear
+use owner-only plaintext fallback with explicit risk warning. Settings read,
+decode, or TOML parse failures become typed content-free bootstrap errors before
+provider/runtime construction.
+
+**Failing test first:** missing credential/model, conflicting script/provider,
+invalid retry/hook/Goal config, status/set/clear, and stored-secret error paths
+must return stable JSON without traceback or secret disclosure; malformed
+secret-like TOML must return `configuration_invalid` without parser/source text.
+
+**Verification:** `pytest tests/unit/test_config_ingress.py tests/unit/test_model_credentials.py tests/integration/test_cli_replay.py -q`.
+
+**Dependencies:** C1-C12. **Parallel:** CLI command groups may split after assembly contract freezes.
+
+### Current Task C14: Required Demos And Final Handoff
+
+**Goal:** Prove the three course mechanisms offline and finish current process,
+security, installation, known-limit, and reflection evidence.
+
+**Files:** `tests/integration/test_required_demos.py`, `README.md`, `SPEC_PROCESS.md`,
+`AGENT_LOG.md`, `REFLECTION.md`, `docs/cold_start_validation.md`.
+
+**Implementation notes:** Documents were initialized in C1 and are updated
+chronologically here, not created after implementation. Preserve an independent
+context-free SPEC/PLAN review and resolve blocking findings before acceptance.
+
+**Failing test first:** dangerous execution must start no Tool, the
+observation-aware Provider must causally change its second action, hidden Tool
+must be denied, and process-document contracts must identify any missing final
+evidence.
+
+**Verification:** `pytest tests/integration/test_required_demos.py tests/unit/test_process_documents.py -q && make test`.
+
+**Dependencies:** C1-C13. **Parallel:** independent cold-start review may run beside final local audit.
+
+## Historical Baseline Plan
+
+The original Tasks 1-14 below document the first deterministic MVP rollout.
+They are intentionally preserved for chronology, but their early in-memory
+stores, prompt layout, and final-document wording were superseded by Current
+Tasks C1-C14 above.
+
 ## Task 1: Project Scaffold And Test Entry Point
 
 **Goal:** Create the Python package, pytest configuration, `make test`, and CI skeleton.
@@ -984,7 +1300,7 @@ Expected: FAIL because memory and goal modules are missing.
 
 - [x] **Step 3: Implement memory and goal**
 
-Implement write/search, session summary placeholder interface, `GoalSpec`, `GoalGovernor`, and explicit opt-in checks.
+Implement write/search, the session summary interface, `GoalSpec`, `GoalGovernor`, and explicit opt-in checks.
 
 - [x] **Step 4: Run verification**
 
@@ -1206,17 +1522,17 @@ Parallel: no.
 - Create: `src/coding_agent_harness/eval/replay.py`
 - Create: `src/coding_agent_harness/telemetry/store.py`
 - Create: `tests/integration/test_cli_replay.py`
-- Create: `README.md`
-- Create: `SPEC_PROCESS.md`
-- Create: `AGENT_LOG.md`
-- Create: `REFLECTION.md`
+- Update the C1-initialized `README.md`
+- Update the C1-initialized `SPEC_PROCESS.md`
+- Update the C1-initialized `AGENT_LOG.md`
+- Update the C1-initialized `REFLECTION.md`
 - Create: `Dockerfile`
 
 **Implementation notes:**
 
 - CLI should expose `run`, `goal`, `approve`, `replay`, and `config-check` MVP commands.
 - CLI approval resume uses the same governance `ApprovalStore`, persisted under `.coding-agent/approvals.jsonl`.
-- `AGENT_LOG.md` starts during implementation and is updated after each task.
+- `AGENT_LOG.md` was initialized before implementation and is updated after each task.
 - README documents installation, running, credential setup, known limits, and security boundaries.
 - Dockerfile is the distribution asset.
 
@@ -1270,7 +1586,7 @@ Expected: FAIL because CLI/replay modules are missing.
 
 - [x] **Step 3: Implement CLI, replay, telemetry, docs**
 
-Implement argparse CLI, replay reader, telemetry JSONL store, file-backed approval resume, README, process log, reflection scaffold, and Dockerfile.
+Implement argparse CLI, replay reader, telemetry JSONL store, file-backed approval resume, and Dockerfile; finalize the process/README/reflection documents initialized in C1.
 
 - [x] **Step 4: Run verification**
 
@@ -1339,7 +1655,11 @@ tests/
 - Distribution: Task 14
 - CI: Task 1
 
-## Post-Plan MVP Hardening Completed
+## Historical Post-Plan Hardening Ledger
+
+This checked ledger records how the first MVP evolved. It is not the current
+implementation plan; Current Tasks C1-C14 above provide the required files,
+red tests, verification, dependencies, and parallelism for a fresh build.
 
 After the initial 14-task MVP, the implementation was extended while preserving the same architecture boundaries:
 

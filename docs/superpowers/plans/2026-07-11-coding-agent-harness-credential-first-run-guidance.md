@@ -30,5 +30,5 @@ Verification: `pytest tests/unit/test_model_credentials.py tests/unit/test_distr
 
 - [x] Confirm guidance tests fail first.
 - [x] Implement safe remediation and complete setup/update/status/clear docs.
-- [ ] Run focused/full tests and commit.
-- [ ] Audit a clean worktree.
+- [x] Run focused/full tests and commit.
+- [x] Audit a clean worktree.

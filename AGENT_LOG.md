@@ -1,5 +1,25 @@
 # Agent Log
 
+## Course Process Index
+
+This index maps the detailed chronological entries below to the course-required
+process fields. Commit timestamps are authoritative Git author timestamps. A
+`none` entry is intentional and does not imply unrecorded skill or subagent use.
+
+| Timestamp | Task / Phase | Superpowers Skill | Key Prompt / Context | Subagent Output / Commit | Human Intervention | Lesson Learned |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-10T14:28:09+08:00 | Requirements and architecture brainstorming | `superpowers:brainstorming` | Convert the AI4SE Project A handout and the user's full Coding Agent concept into explicit scope. | `7234185`, then architecture records through `dbdf1ba`; no implementation subagent. | User rejected heavy DDD, mode-specific runtimes, parent/child Sessions, prompt-centric naming, and parallel Action/Tool abstractions. | One ReAct runtime, Session-managed Threads, append-only ContextLedger, opt-in Goal, and unified Tool make the system explainable and cache-oriented. |
+| 2026-07-10T16:37:04+08:00 | SPEC/PLAN handoff | `superpowers:brainstorming` | Consolidate module records into course-ready SPEC, executable TDD PLAN, and process history before code. | `0a271dd`, `72a5f03`; no implementation subagent. | User required the complete prior design rather than a reduced MVP architecture. | Top-level documents must carry the authoritative architecture; detailed records support rather than replace them. |
+| 2026-07-10T16:46:18+08:00 | PLAN Tasks 1-14 deterministic MVP | none (direct TDD) | Implement scaffold through ReAct loop, required demos, CLI/replay, and distribution skeleton using Mock LLM tests first. | `c3666a5` through `5a7b6d8`; no subagent output. | User required design -> failing test -> implementation -> verification for every feature. | A network-free Mock provider makes loop, governance, feedback, memory, and finish semantics independently testable. |
+| 2026-07-10T17:26:09+08:00 | Unified Tool and governance responsibility chain | none (direct TDD) | Correct `capabilities/` drift, route one Tool abstraction through visibility, policy, approval, dispatch, result processing, events, and telemetry. | `837d18e`, `620302e`, `29a85ad` and subsequent focused commits. | User explicitly corrected AGENTS.md and required workspace/edit/execution to remain implementation domains behind ToolRegistry. | Responsibility Chain and Strategy patterns are useful only when they preserve one callable model rather than create parallel systems. |
+| 2026-07-11T13:57:44+08:00 | Persistent Thread, Worker, profile, context, Skill, and memory hardening | none (direct TDD) | Make Session/Thread semantics, Worker ReAct execution, scoped memory, automatic compression, profiles, and pinned versioned Skill context work across CLI processes. | Representative completions: `50ceed3`, `c001710`; no subagent output. | User required Threads instead of child Sessions, explicit reuse, profile-injected modes, subagents, and append-only cache stability. | Persist identity and context at Thread boundaries; profiles and Workers should reuse the same runtime and governance chain. |
+| 2026-07-11T14:26:58+08:00 | Evidence Goal Governor and provider retry | none (direct TDD) | Replace self-reported Goal success with Tool evidence and add provider-level retry without creating consumer-specific loops. | `adaa231`..`c58e70a`, `a939d84`..`8411174`; no subagent output. | User required Goal only when explicitly started and asked for full mainstream model/runtime behavior. | Optional supervision and provider resilience belong around one loop; evidence and adapter classification remain deterministic. |
+| 2026-07-11T15:40:43+08:00 | Protected workspace reads | none (direct TDD) | Reproduce and close Agent-facing credential disclosure through read, listing, search fallback, symlink, and ContextLedger paths. | `1f2ff85`, `ae220e3`, `b8d65b0`; no subagent output. | User authorized implementation after reviewing the release gap audit. | Redaction is not authorization; canonical resource checks belong in SandboxPolicy and must cover every query path. |
+| 2026-07-11T15:55:26+08:00 | One-shot approval state machine | none (direct TDD) | Prevent stale approval replay and duplicate side effects while preserving one approved-before-consume crash recovery path. | `abae845`, `de05414`, `43f6920`; no subagent output. | User authorized implementation of the identified P0 governance gaps. | `pending -> approved -> consumed` gives at-most-once dispatch under the documented single-writer assumption. |
+| 2026-07-11T16:13:25+08:00 | Command risk Strategy | none (direct TDD) | Keep understood feedback automatic while requiring approval for destructive, network, publish, sensitive, composed, dynamic, malformed, and unknown commands. | `1b61576`, `68440cd`, `9ff8e4c`; no subagent output. | User prioritized software-engineering patterns without overdesign. | A focused injectable Strategy keeps Shell semantics out of policy orchestration and lets built-in risk run before Hooks. |
+| 2026-07-11T16:25:02+08:00 | Release readiness | none (direct TDD) | Add installed CLI, safe Docker context/application entry point, container CI, and a runnable Mock Quick Start. | `06e4913`, `3f43146`, `2b784e7`; no subagent output. | User requested a project that is not only course-complete but runnable and usable. | Distribution assets need executable contracts; application packaging is not process isolation. |
+| 2026-07-11T16:32:46+08:00 | Final process evidence and cold-start review | none (direct TDD) locally; independent reviewer separately | Add course-required process fields and obtain a context-free review using only SPEC, PLAN, and assignment requirements. | Design `849cf85`; independent reviewer id/output recorded in `docs/cold_start_validation.md`. | User required continued implementation through final completeness assessment. | Claims of independent validation need durable scope, reviewer identity, findings, and repository response. |
+
 ## 2026-07-10
 
 - Created top-level `SPEC.md`, `PLAN.md`, and `SPEC_PROCESS.md`.
@@ -326,6 +346,18 @@
 - Updated Reflection to recognize the implemented minimal OpenAI adapter and distinguish application packaging from Docker sandboxing.
 - Final release-readiness verification: `make test` passed with 548 tests; an isolated wheel/venv exposed the console command and completed the documented Mock Quick Start plus replay.
 - Local Docker build parsed the hardened Dockerfile and safe context but could not fetch `python:3.11-slim` metadata because the Docker Hub connection was reset; GitLab `container-build` now provides the networked build gate.
+- Independent cold-start review correctly found that the fixed two-response feedback demo proved sequencing but not causal action change.
+- Replaced the fixed feedback demo with an ObservationAwareProvider that chooses `finish` only after seeing the classified failed Tool observation in its second request.
+- Independent review also found that the real-provider first-run error was safe but not actionable.
+- Added a secret-free installed-CLI setup command to missing OpenAI credential errors and documented set/update/status/clear plus the owner-only plaintext fallback risk.
+- Context-free reviewer `019f504e-f26f-71f0-8a63-6ddd2bea8c36` returned initial `BLOCKED`: top-level PLAN was stale, feedback proof was predetermined, process timing conflicted, and first-run credentials were incomplete.
+- Added authoritative Current Tasks C1-C14 with all required task fields, causal feedback proof, corrected process timing, and credential guidance; preserved historical plan sections as non-authoritative evidence.
+- First re-review resolved all initial blockers but found C8 Worker execution depended circularly on the C9 core Runtime. Split C8 into Worker foundations and C9 into one Runtime plus Worker execution; removed C12's test filter.
+- Final same-scope independent cold-start verdict: `PASS`; reviewer explicitly did not inspect implementation or tests.
+- Preliminary course audit mapped every hard requirement to repository evidence; `make test` passed with 554 tests and the focused course set passed with 55 tests.
+- Final wheel verification initially used malformed temporary TOML and exposed an untested raw `TOMLDecodeError` traceback in CLI bootstrap.
+- Added typed `ConfigLoadError`, safe `configuration_invalid` CLI JSON, and unit/process tests proving malformed secret-like settings do not disclose source or parser details.
+- Final verification after the discovered config-bootstrap fix: `make test` passed with 556 tests; isolated wheel credential remediation, malformed-config, Mock Quick Start, and replay smoke tests passed.
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
