@@ -383,3 +383,7 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Direct Rich SVG browser inspection found and resolved wrapped Thread buttons, hidden compact-screen approvals, and 24-line Composer crowding.
 - Built and installed an isolated Wheel with Textual dependencies, verified installed `tui --help`, and started the installed application in a pseudo-terminal.
 - Final TUI verification: 17 new deterministic tests, including read-only Worker inspection; `make test` passed with 573 tests.
+- Reworked the functionally complete three-column TUI after user review because it resembled a dashboard rather than Codex CLI.
+- Replaced persistent sidebars with one chronological transcript, compact Thread/Profile/Model status, bottom Composer, inline approval controls, a modal Thread picker, and local `/threads`, `/new`, `/archive`, `/mode`, and `/help` commands.
+- Added the installed `little_code` console entry point; no arguments use `Path.cwd()` while `--workspace` and `--model-script` remain available.
+- Built a fresh Wheel and launched `little_code` from an unrelated temporary directory, proving current-directory workspace discovery. Final suite: 576 passed.

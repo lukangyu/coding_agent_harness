@@ -202,10 +202,10 @@ make test
 Latest observed result:
 
 ```text
-573 passed
+576 passed
 ```
 
-The pre-TUI course-ready baseline was `556 passed`; the additional 17 tests
+The pre-TUI course-ready baseline was `556 passed`; the additional 20 tests
 cover the TUI backend, Textual interactions, CLI entry point, documentation,
 bounded rendering, and narrow/short terminal behavior.
 
@@ -256,7 +256,12 @@ Textual pilot tests verify layout and interactions at 120x36, 80x30, and
 fixed wrapped Thread action buttons, hidden narrow-screen approval controls,
 and a Composer that initially crowded Thread rows out of a 24-line terminal.
 An isolated Wheel installation resolved Textual, exposed `tui --help`, and
-started the installed TUI in a pseudo-terminal. Final `make test`: 573 passed.
+started the installed TUI in a pseudo-terminal. A follow-up presentation review
+replaced the three-column dashboard with a Codex CLI-style single transcript,
+compact status header, bottom composer, modal Thread picker, and local slash
+commands. The installed `little_code` entry point was then verified from an
+arbitrary temporary directory with that directory selected as the workspace.
+Final `make test`: 576 passed.
 
 ## Running Decisions Log
 

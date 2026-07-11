@@ -423,6 +423,17 @@ locking, and error recovery before implementation exists.
 **Dependencies:** C2, C9, C10, C13. **Parallel:** backend and visual shell may
 split only after the typed adapter contract is fixed.
 
+**Presentation revision:** The first three-column implementation passed its
+mechanism tests but did not satisfy the requested Codex CLI interaction model.
+Keep `TuiBackend` unchanged and replace the dashboard shell with a single
+chronological transcript, compact session header, bottom composer, inline
+pending controls, modal Thread picker, and local slash commands. Add failing
+tests that prohibit persistent sidebars and prove picker/slash workflows.
+
+**Launch revision:** Add an installed `little_code` console script that starts
+the same TUI with `Path.cwd()` as the default workspace, while preserving
+explicit `--workspace` and optional Mock `--model-script` overrides.
+
 ## Historical Baseline Plan
 
 The original Tasks 1-14 below document the first deterministic MVP rollout.

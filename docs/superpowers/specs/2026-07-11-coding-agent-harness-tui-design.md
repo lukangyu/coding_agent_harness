@@ -6,6 +6,12 @@ Accepted for implementation on 2026-07-11 after review against `SPEC.md`, the
 single-Runtime rule, the unified Tool boundary, and the append-only Thread
 model.
 
+Revised after the first implementation review: the original three-column
+dashboard was functionally complete but did not match the requested Codex CLI
+interaction model. The accepted presentation is now conversation-first and
+single-column. This revision changes only the Textual adapter, not the Backend
+contract or Harness mechanisms.
+
 ## Problem
 
 The Harness is usable through individual CLI commands, but ordinary Coding
@@ -31,27 +37,36 @@ prevents the TUI and CLI from becoming behaviorally different Agent products.
 
 ## User Experience
 
-The first screen is the working application, not a landing page:
+The first screen is the working conversation, not a dashboard or landing page:
 
 ```text
-+ Threads --------+ Conversation ---------------------+ Run details ------+
-| Main      coding| user  Inspect this repository     | provider  openai  |
-| Plan        plan| tool  README.md ...                | profile   coding  |
-| Worker research| agent Found two issues ...         | status    finished|
-|                 |                                    | thread    ...     |
-| [New] [Archive] |                                    | [Approve] [Deny] |
-+-----------------+------------------------------------+--------------------+
-| Run | Goal       Message / answer input                     [Send]       |
++--------------------------------------------------------------------------+
+| CODING AGENT       Main · coding · finished        openai / gpt-5.2      |
+| /workspace/project                                      [Threads] [New] |
++--------------------------------------------------------------------------+
+| › Inspect this repository                                             |
+|                                                                        |
+| • list_files                                                           |
+|   README.md  src/  tests/                                              |
+|                                                                        |
+| Found two issues in the runtime boundary.                              |
+|                                                                        |
+| ! Approval required: run_command                         [Allow] [Deny] |
++--------------------------------------------------------------------------+
+| Run  Write a message...                                            [↑] |
+| ^Enter send   ^T threads   ^N new   / for commands                     |
 +--------------------------------------------------------------------------+
 ```
 
-Desktop terminals use three columns. Narrow terminals collapse the details
-panel below the conversation while preserving the composer. Stable widget
-heights prevent status changes from moving the input area.
+The transcript owns the available height. User messages, Tool observations,
+Goal feedback, summaries, and Agent output appear in one chronological stream.
+There are no persistent Thread or details sidebars. A compact header shows the
+active Thread, Profile, status, provider/model, and workspace.
 
-Thread rows show title, profile, kind, and status. Worker rows are visible for
-inspection but cannot be activated as Primary Threads. New Threads require a
-title and one built-in Profile. Archive acts on Primary Threads only.
+`Ctrl+T`, the Threads header command, or `/threads` opens a modal picker. Thread
+rows show title, Profile, kind, and status. Primary Threads can be selected or
+archived; Worker rows open as read-only transcript inspection. New Threads use
+a second small modal and require a title plus one built-in Profile.
 
 The composer has two explicit modes:
 
@@ -60,8 +75,25 @@ The composer has two explicit modes:
 
 Goal is never inferred from message text. A pending `ask_user` request changes
 the composer action to Answer. A pending approval shows the Tool name and
-reason with Approve and Deny commands. UI buttons become disabled while a
+reason with Allow and Deny commands. UI buttons become disabled while a
 Runtime call is in flight.
+
+The composer recognizes local slash commands before Runtime submission:
+
+- `/threads`
+- `/new`
+- `/archive`
+- `/mode run`
+- `/mode goal`
+- `/help`
+
+Slash commands are TUI navigation commands, not Agent Tools and not model
+context.
+
+The package exposes `little_code` as the ergonomic interactive entry point.
+With no arguments it launches the TUI in the current directory. The existing
+`coding-agent-harness tui --workspace PATH` command remains the explicit
+automation-compatible form.
 
 ## Adapter Contract
 
@@ -109,7 +141,8 @@ to import and run the Harness without constructing a Textual App.
 ## Acceptance
 
 1. Installed CLI exposes `tui --workspace` and starts without a model call.
-2. Initial render shows Thread navigation, conversation, details, and composer.
+2. Initial render shows a compact session header, one chronological transcript,
+   an inline pending-control area, and a bottom composer with no sidebars.
 3. Thread create/select/archive uses persistent lifecycle services.
 4. Normal and Goal submission call the same Runtime assembly as CLI.
 5. Runtime execution does not block the Textual message loop.
@@ -117,3 +150,5 @@ to import and run the Harness without constructing a Textual App.
 7. History and terminal status survive app restart.
 8. Mock backend pilot tests cover interaction without network access.
 9. The complete deterministic Harness suite still passes.
+10. Thread navigation is available through a modal and slash command without
+    reducing transcript width.

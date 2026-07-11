@@ -10,6 +10,7 @@ def test_package_declares_installed_cli_entry_point():
     project = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
     assert project["project"]["scripts"]["coding-agent-harness"] == "coding_agent_harness.cli:main"
+    assert project["project"]["scripts"]["little_code"] == "coding_agent_harness.cli:little_code_main"
 
 
 def test_dockerfile_builds_application_from_explicit_package_inputs():
@@ -74,4 +75,6 @@ def test_readme_documents_terminal_user_interface():
     assert "--model-script model.json" in readme
     assert "Run" in readme
     assert "Goal" in readme
-    assert "Approve" in readme
+    assert "Allow" in readme
+    assert "little_code" in readme
+    assert "默认使用当前目录" in readme

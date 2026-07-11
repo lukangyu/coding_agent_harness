@@ -42,6 +42,30 @@ class CliBootstrapError(RuntimeError):
         self.provider_id = provider_id
 
 
+def little_code_main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="little_code",
+        description="Start the Coding Agent Harness TUI in a workspace.",
+    )
+    parser.add_argument(
+        "--workspace",
+        type=Path,
+        default=Path.cwd(),
+        help="workspace directory (default: current directory)",
+    )
+    parser.add_argument(
+        "--model-script",
+        type=Path,
+        help="deterministic Mock provider script",
+    )
+    args = parser.parse_args()
+
+    from coding_agent_harness.tui.app import run_tui
+
+    run_tui(workspace=args.workspace, model_script_path=args.model_script)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="coding-agent-harness")
     subparsers = parser.add_subparsers(dest="command", required=True)

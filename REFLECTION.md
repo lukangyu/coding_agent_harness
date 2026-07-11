@@ -8,9 +8,11 @@ The strongest implemented mechanism is the runtime-coordinated tool chain. A mod
 
 The most useful extension beyond the first MVP plan was making approval and goal continuation concrete. Approval resume now enters through `ApprovalSubmitted`, resumes the same thread with a new run id, and preserves the blocked tool-call correlation. Goal mode remains opt-in, and only goal runs intercept `finish` to append bounded feedback and continue.
 
-The Harness remains local and intentionally deterministic. A Textual TUI now
-makes Thread navigation, Run/Goal work, approval, and user-input continuation
-usable without changing the core Runtime boundary. A minimal non-streaming
+The Harness remains local and intentionally deterministic. A conversation-first
+Textual TUI now makes Thread navigation, Run/Goal work, approval, and user-input
+continuation usable without changing the core Runtime boundary. The
+`little_code` entry point launches that workspace directly from the current
+directory. A minimal non-streaming
 OpenAI adapter is available, while additional providers, Docker/process
 sandboxing, long-term vector memory, and Web UI support remain deferred so the
 project can focus on verifiable mechanisms. The application image is a

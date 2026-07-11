@@ -79,13 +79,16 @@ memory, Goal, or replay semantics itself.
 The runnable minimum includes:
 
 - `coding-agent-harness tui --workspace PATH`
-- a Primary/Worker Thread navigator with create, activate, refresh, and archive
+- `little_code` using the current directory as its default workspace
+- a modal Primary/Worker Thread picker with create, activate, refresh, and archive
 - a conversation view projected from the selected Thread's ContextLedger
 - normal Run and explicit Goal submission modes
 - non-blocking Runtime execution so the terminal remains responsive
 - pending approval approve/deny controls
 - pending `ask_user` answer submission
 - provider, model, Profile, Thread, and Runtime status visibility
+- a conversation-first single-column layout without persistent management sidebars
+- local `/threads`, `/new`, `/archive`, `/mode`, and `/help` navigation commands
 - bounded error presentation without traceback or secret values
 
 The TUI must use the same workspace-local stores and Runtime composition path

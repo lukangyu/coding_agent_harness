@@ -102,19 +102,21 @@ class BlockingBackend(FakeBackend):
 
 
 @pytest.mark.asyncio
-async def test_tui_renders_workspace_threads_history_and_details():
+async def test_tui_renders_conversation_first_shell_without_sidebars():
     backend = FakeBackend()
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(120, 36)) as pilot:
         await pilot.pause()
         assert "CODING AGENT" in str(app.query_one("#brand").render())
-        thread_labels = [str(item.query_one("Label").render()) for item in app.query("ThreadListItem")]
-        assert any("Main" in label for label in thread_labels)
+        assert len(app.query("#thread-panel")) == 0
+        assert len(app.query("#details-panel")) == 0
+        session_status = str(app.query_one("#session-status").render())
+        model_status = str(app.query_one("#model-status").render())
+        assert "Main" in session_status
+        assert "coding" in session_status
+        assert "mock" in model_status
         assert any("Inspect README" in line.text for line in app.query_one("#history-log").lines)
-        details = str(app.query_one("#run-details").render())
-        assert "mock" in details
-        assert "coding" in details
 
 
 @pytest.mark.asyncio
@@ -171,7 +173,6 @@ async def test_tui_completes_approval_and_question_flows():
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(80, 30)) as pilot:
-        assert app.query_one("#details-panel").display is False
         assert app.query_one("#pending-bar").display is True
         app.query_one("#approve-button").press()
         await pilot.pause()
@@ -205,7 +206,9 @@ async def test_tui_creates_and_archives_threads_from_dialog():
         await pilot.pause()
         assert backend.create_calls == [("Review changes", "review")]
 
-        await pilot.click("#archive-thread-button")
+        await pilot.click("#threads-button")
+        assert app.query_one("#thread-picker-list") is not None
+        app.query_one("#thread-picker-archive").press()
         await pilot.pause()
         assert backend.archive_calls == ["thread-2"]
 
@@ -216,8 +219,8 @@ async def test_tui_keeps_event_loop_responsive_and_compacts_narrow_layout():
     app = HarnessTuiApp(backend)
 
     async with app.run_test(size=(80, 30)) as pilot:
-        assert app.screen.has_class("compact")
-        assert app.query_one("#details-panel").display is False
+        assert len(app.query("#thread-panel")) == 0
+        assert len(app.query("#details-panel")) == 0
         app.query_one("#composer").text = "Long operation"
         await pilot.click("#send-button")
         await pilot.pause()
@@ -238,11 +241,28 @@ async def test_tui_keeps_core_controls_visible_at_80_by_24():
 
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
-        assert app.screen.has_class("compact")
         assert app.screen.has_class("short")
-        assert app.query_one("ThreadListItem").region.height == 3
-        assert app.query_one("#composer").region.height == 3
+        assert app.query_one("#history-log").region.height > 5
+        assert app.query_one("#composer").region.height >= 2
         assert app.query_one("#send-button").region.height > 0
+
+
+@pytest.mark.asyncio
+async def test_tui_supports_codex_style_local_slash_commands():
+    backend = FakeBackend()
+    app = HarnessTuiApp(backend)
+
+    async with app.run_test(size=(100, 30)) as pilot:
+        app.query_one("#composer").text = "/mode goal"
+        app.query_one("#send-button").press()
+        await pilot.pause()
+        assert app.query_one("#mode-select").value == "goal"
+        assert backend.run_calls == []
+
+        app.query_one("#composer").text = "/threads"
+        app.query_one("#send-button").press()
+        await pilot.pause()
+        assert app.query_one("#thread-picker-list") is not None
 
 
 @pytest.mark.asyncio

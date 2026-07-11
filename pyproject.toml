@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 coding-agent-harness = "coding_agent_harness.cli:main"
+little_code = "coding_agent_harness.cli:little_code_main"
 
 [project.optional-dependencies]
 dev = [

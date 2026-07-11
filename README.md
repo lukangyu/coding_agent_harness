@@ -283,7 +283,25 @@ coding-agent-harness replay \
 
 ## TUI 交互界面
 
-安装后可以直接进入工作区终端界面：
+安装后，在任意项目目录中直接执行：
+
+```bash
+little_code
+```
+
+`little_code` 默认使用当前目录作为 Workspace。也可以显式指定其他目录：
+
+```bash
+little_code --workspace /path/to/project
+```
+
+默认 Mock Provider 可以附带确定性模型脚本：
+
+```bash
+little_code --model-script model.json
+```
+
+原有完整命令入口仍然保留：
 
 ```bash
 coding-agent-harness tui --workspace .
@@ -297,27 +315,30 @@ coding-agent-harness tui --workspace . --model-script model.json
 
 TUI 是现有 Harness 的交互适配器，不是另一套 Agent。它与 CLI 共用 Session/Thread Store、ContextLedger、Runtime 装配、Governance、审批和 Goal Governor。
 
-界面提供：
+界面采用类似 Codex CLI 的单列对话布局，并提供：
 
-- 左侧 Thread 列表：查看 Primary/Worker Thread，新建、切换、归档和刷新；Worker 轨迹为只读检查视图；
-- 中间 Conversation：显示用户消息、Tool Observation、Goal Feedback、摘要与 Agent 最终输出；
-- 右侧 Run Details：显示 Provider、Model、Profile、Thread 类型和 Runtime 状态；
+- 顶部状态行：显示 Workspace、Thread、Profile、Provider、Model 与 Runtime 状态；
+- 单列 Conversation：连续显示用户消息、Tool Observation、Goal Feedback、摘要与 Agent 输出；
+- Thread Picker：通过 `Ctrl+T` 或 `/threads` 打开，新建、切换和归档 Thread；Worker 轨迹为只读检查视图；
 - 底部 Composer：通过明确的 `Run` / `Goal` 模式提交任务；
 - Goal 输入：填写 Objective 和一条或多条 Success Criteria，不会从普通消息自动推断 Goal；
-- 审批操作条：危险 ToolCall 暂停时显示 Tool 与原因，可执行 `Approve` 或 `Deny`；
+- 审批操作条：危险 ToolCall 暂停时显示 Tool 与原因，可执行 `Allow` 或 `Deny`；
 - 提问恢复：`ask_user` 暂停时，Composer 自动切换为回答入口；
 - 后台执行：模型和 Runtime 调用在线程 Worker 中运行，终端输入循环不会被冻结；
-- 窄屏模式：80 列终端隐藏只读详情栏，但保留 Thread、Conversation、Composer 和审批/回答操作。
+- 窄屏模式：80×24 终端仍保留状态行、Conversation、Composer 和审批/回答操作。
+
+Composer 还支持本地命令：`/threads`、`/new`、`/archive`、`/mode run`、`/mode goal` 和 `/help`。这些命令只控制 TUI，不会发送给模型。
 
 常用快捷键：
 
 | 快捷键 | 操作 |
 | --- | --- |
 | `Ctrl+Enter` | 发送消息或回答 |
+| `Ctrl+T` | 打开 Thread Picker |
 | `Ctrl+N` | 新建 Thread |
 | `Ctrl+R` | 刷新 Workspace |
 | `Ctrl+C` | 提交当前 Thread 的取消请求 |
-| `Q` | 退出 TUI（编辑器聚焦时可正常输入文本） |
+| `Ctrl+Q` | 退出 TUI |
 
 使用 OpenAI 时不传 `--model-script`，凭据仍通过 `credentials set --secret-stdin` 配置。TUI 只显示稳定错误码，不把异常文本、模型原始载荷或 Secret 写入通知。
 
