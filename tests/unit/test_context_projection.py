@@ -217,3 +217,58 @@ def test_context_ledger_rejects_incompatible_pinned_prefix(tmp_path):
         )
 
     assert exc.value.code == "thread_context_incompatible"
+
+
+def test_context_ledger_appends_missing_trailing_pinned_seed_without_rewriting_history(tmp_path):
+    path = tmp_path / "thread-context.jsonl"
+    original_seeds = [
+        PinnedContextSeed(source="system", block_type="system_prompt", content="system"),
+        PinnedContextSeed(source="agent", block_type="profile_context", content="profile"),
+    ]
+    upgraded_seeds = [
+        *original_seeds,
+        PinnedContextSeed(
+            source="skills",
+            block_type="skill_context",
+            content="skills",
+            metadata={"skill_ids": ["workspace_navigation"], "skill_context_hash": "skill-hash"},
+        ),
+    ]
+    first = ContextLedger(thread_id="thread-1", path=path)
+    first.ensure_pinned_prefix(original_seeds)
+    user = first.append(source="user", block_type="message", content="existing history")
+
+    second = ContextLedger(thread_id="thread-1", path=path)
+    pinned = second.ensure_pinned_prefix(upgraded_seeds)
+
+    assert [block.sequence for block in pinned] == [1, 2, 4]
+    assert second.list()[2] == user
+    assert second.list()[3].block_type == "skill_context"
+    window = ContextWindowProjection(max_tokens=1000).project(second.list(), tool_schemas=[])
+    assert [block.block_type for block in window.blocks] == [
+        "system_prompt",
+        "profile_context",
+        "skill_context",
+        "message",
+    ]
+
+
+def test_context_ledger_rejects_changed_appended_skill_context(tmp_path):
+    path = tmp_path / "thread-context.jsonl"
+    base = [
+        PinnedContextSeed(source="system", block_type="system_prompt", content="system"),
+        PinnedContextSeed(source="agent", block_type="profile_context", content="profile"),
+    ]
+    first = ContextLedger(thread_id="thread-1", path=path)
+    first.ensure_pinned_prefix(base)
+    first.append(source="user", block_type="message", content="existing history")
+    first.ensure_pinned_prefix(
+        [*base, PinnedContextSeed(source="skills", block_type="skill_context", content="version one")]
+    )
+
+    with pytest.raises(ContextLedgerError) as exc:
+        ContextLedger(thread_id="thread-1", path=path).ensure_pinned_prefix(
+            [*base, PinnedContextSeed(source="skills", block_type="skill_context", content="version two")]
+        )
+
+    assert exc.value.code == "thread_context_incompatible"

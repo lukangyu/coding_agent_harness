@@ -27,15 +27,15 @@
 
 ## Task 3: Append-Only Runtime Projection
 
-- [ ] Add failing runtime tests for pinned Skill context, developer role, template hashes, and content-free events/telemetry.
-- [ ] Add failing ContextLedger/projection tests for append-only two-block Thread upgrade and changed-bundle rejection.
-- [ ] Add failing compression tests proving Skill context is never summarized.
-- [ ] Confirm red tests.
-- [ ] Accept immutable SkillContext in ReActRuntime and append one pinned block.
-- [ ] Extend pinned-context verification for trailing append-only upgrades.
-- [ ] Project all pinned blocks first and preserve stable sequence order.
-- [ ] Run context/runtime/replay tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: inject pinned skill context`.
+- [x] Add failing runtime tests for pinned Skill context, developer role, template hashes, and content-free events/telemetry.
+- [x] Add failing ContextLedger/projection tests for append-only two-block Thread upgrade and changed-bundle rejection.
+- [x] Add failing compression tests proving Skill context is never summarized.
+- [x] Confirm red tests.
+- [x] Accept immutable SkillContext in ReActRuntime and append one pinned block.
+- [x] Extend pinned-context verification for trailing append-only upgrades.
+- [x] Project all pinned blocks first and preserve stable sequence order.
+- [x] Run context/runtime/replay tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: inject pinned skill context`.
 
 ## Task 4: Worker Skill Context
 

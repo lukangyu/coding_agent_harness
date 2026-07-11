@@ -18,6 +18,7 @@ from coding_agent_harness.prompts.registry import PromptTemplate
 from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.runtime.state import RuntimeStateStore
 from coding_agent_harness.session.store import SessionStore
+from coding_agent_harness.skills.manifest import SkillContext
 from coding_agent_harness.thread.store import ThreadStore
 
 
@@ -59,6 +60,18 @@ def prompt_template(template_id, kind, content):
         content=content,
         path=f"{template_id}.md",
         content_hash=f"{kind}-prompt-hash",
+    )
+
+
+def skill_context(*skill_ids):
+    hashes = {skill_id: f"{skill_id}-hash" for skill_id in skill_ids}
+    content = "skill instructions: " + ", ".join(skill_ids)
+    return SkillContext(
+        skill_ids=tuple(skill_ids),
+        content=content,
+        prompt_refs=tuple(f"builtin:skills/{skill_id}@1" for skill_id in skill_ids),
+        prompt_hashes=hashes,
+        content_hash="skill-context-hash",
     )
 
 
@@ -411,6 +424,7 @@ def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
     profile = built_in_profiles()["plan"]
     system_prompt = prompt_template("builtin.system.base", "system", "system instructions")
     profile_prompt = prompt_template("builtin.profile.plan", "profile", "plan instructions")
+    skills = skill_context("artifact_access", "workspace_navigation")
     runtime = ReActRuntime(
         workspace_root=tmp_path,
         model=provider,
@@ -421,14 +435,15 @@ def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
         agent_profile=profile,
         system_prompt=system_prompt,
         profile_prompt=profile_prompt,
+        skill_context=skills,
     )
 
     result = runtime.run_user_message("make a plan")
 
     assert result.status == "finished"
     assert runtime.primary_thread.profile_id == "plan"
-    prefix = runtime.ledger.list()[:2]
-    assert [block.block_type for block in prefix] == ["system_prompt", "profile_context"]
+    prefix = runtime.ledger.list()[:3]
+    assert [block.block_type for block in prefix] == ["system_prompt", "profile_context", "skill_context"]
     assert prefix[0].metadata == {
         "pinned": True,
         "prompt_id": "builtin.system.base",
@@ -442,20 +457,42 @@ def test_runtime_injects_profile_context_roles_and_safe_identity(tmp_path):
         "prompt_version": "1",
         "prompt_hash": "profile-prompt-hash",
     }
+    assert prefix[2].metadata == {
+        "pinned": True,
+        "skill_ids": ["artifact_access", "workspace_navigation"],
+        "prompt_refs": [
+            "builtin:skills/artifact_access@1",
+            "builtin:skills/workspace_navigation@1",
+        ],
+        "prompt_hashes": {
+            "artifact_access": "artifact_access-hash",
+            "workspace_navigation": "workspace_navigation-hash",
+        },
+        "skill_context_hash": "skill-context-hash",
+    }
     request = provider.requests[0]
-    assert [message["role"] for message in request["messages"]] == ["system", "developer", "context"]
+    assert [message["role"] for message in request["messages"]] == [
+        "system",
+        "developer",
+        "developer",
+        "context",
+    ]
     assert request["metadata"]["profile_id"] == "plan"
     assert request["metadata"]["context_template_hashes"] == {
         "system": "system-prompt-hash",
         "profile": "profile-prompt-hash",
+        "skill:artifact_access": "artifact_access-hash",
+        "skill:workspace_navigation": "workspace_navigation-hash",
     }
     prepared = next(event for event in result.events if event.event_type == "ModelRequestPrepared")
     assert prepared.payload["profile_id"] == "plan"
     assert prepared.payload["context_template_hashes"] == request["metadata"]["context_template_hashes"]
     assert "content" not in prepared.payload
+    assert skills.content not in json.dumps(prepared.payload)
     span = next(span for span in runtime.telemetry.replay() if span.name == "model.complete")
     assert span.metadata["profile_id"] == "plan"
     assert span.metadata["context_template_hashes"] == request["metadata"]["context_template_hashes"]
+    assert skills.content not in json.dumps(span.metadata)
 
 
 def test_runtime_compression_preserves_profile_prefix_verbatim(tmp_path):
@@ -479,6 +516,7 @@ def test_runtime_compression_preserves_profile_prefix_verbatim(tmp_path):
         agent_profile=profile,
         system_prompt=prompt_template("builtin.system.base", "system", "system instructions"),
         profile_prompt=prompt_template("builtin.profile.plan", "profile", "plan instructions"),
+        skill_context=skill_context("workspace_navigation"),
     )
     runtime.ledger.append(source="user", block_type="message", content="a" * 160)
     runtime.ledger.append(source="tool_result", block_type="observation", content="b" * 160)
@@ -490,9 +528,11 @@ def test_runtime_compression_preserves_profile_prefix_verbatim(tmp_path):
     compression_source = compression_request["messages"][1]["content"]
     assert "system instructions" not in compression_source
     assert "plan instructions" not in compression_source
+    assert "skill instructions" not in compression_source
     normal_request = provider.requests[1]
-    assert [message["role"] for message in normal_request["messages"][:3]] == [
+    assert [message["role"] for message in normal_request["messages"][:4]] == [
         "system",
+        "developer",
         "developer",
         "context",
     ]

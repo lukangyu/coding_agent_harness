@@ -113,10 +113,10 @@ class ContextLedger:
                 )
                 for seed in seeds
             ]
-        if len(self._blocks) < len(seeds):
+        pinned = [block for block in self._blocks if block.metadata.get("pinned") is True]
+        if len(pinned) > len(seeds):
             raise ContextLedgerError(code="thread_context_incompatible")
-        prefix = self._blocks[: len(seeds)]
-        for block, seed in zip(prefix, seeds, strict=True):
+        for block, seed in zip(pinned, seeds):
             expected_metadata = {**seed.metadata, "pinned": True}
             if (
                 block.source != seed.source
@@ -125,7 +125,16 @@ class ContextLedger:
                 or block.metadata != expected_metadata
             ):
                 raise ContextLedgerError(code="thread_context_incompatible")
-        return prefix
+        for seed in seeds[len(pinned) :]:
+            pinned.append(
+                self.append(
+                    source=seed.source,
+                    block_type=seed.block_type,
+                    content=seed.content,
+                    metadata={**seed.metadata, "pinned": True},
+                )
+            )
+        return pinned
 
     def _load(self) -> None:
         assert self.path is not None

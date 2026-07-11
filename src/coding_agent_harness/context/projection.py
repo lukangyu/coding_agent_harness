@@ -24,18 +24,20 @@ class ContextWindowProjection:
 
     def project(self, blocks: list[ContextBlock], tool_schemas: list[dict[str, Any]]) -> ContextWindow:
         visible_blocks = [block for block in sorted(blocks, key=lambda b: b.sequence) if block.visibility == "model_visible"]
+        pinned_blocks = [block for block in visible_blocks if block.metadata.get("pinned") is True]
+        ordinary_blocks = [block for block in visible_blocks if block.metadata.get("pinned") is not True]
         summary_checkpoint = self._latest_summary_checkpoint(visible_blocks)
         if summary_checkpoint is not None:
             covered_through = int(summary_checkpoint.metadata.get("covers_through_sequence", 0))
-            pinned_blocks = [block for block in visible_blocks if block.metadata.get("pinned") is True]
             recent_blocks = [
                 block
-                for block in visible_blocks
+                for block in ordinary_blocks
                 if block.sequence > covered_through
                 and block.block_id != summary_checkpoint.block_id
-                and block.metadata.get("pinned") is not True
             ]
             visible_blocks = [*pinned_blocks, summary_checkpoint, *recent_blocks]
+        else:
+            visible_blocks = [*pinned_blocks, *ordinary_blocks]
         selected: list[ContextBlock] = []
         total_tokens = 0
         for block in visible_blocks:

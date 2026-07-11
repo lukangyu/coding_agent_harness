@@ -84,6 +84,12 @@ def test_policy_keeps_pinned_prefix_out_of_compression_sources():
         content="p" * 80,
         metadata={"pinned": True},
     )
+    skill = ledger.append(
+        source="skills",
+        block_type="skill_context",
+        content="k" * 80,
+        metadata={"pinned": True},
+    )
     first = ledger.append(source="user", block_type="message", content="a" * 160)
     second = ledger.append(source="tool_result", block_type="observation", content="b" * 160)
     ledger.append(source="user", block_type="message", content="recent")
@@ -94,6 +100,7 @@ def test_policy_keeps_pinned_prefix_out_of_compression_sources():
     assert decision.blocks_to_compress == [first, second]
     assert system not in decision.blocks_to_compress
     assert profile not in decision.blocks_to_compress
+    assert skill not in decision.blocks_to_compress
 
 
 def test_policy_stops_prefix_before_pending_block():

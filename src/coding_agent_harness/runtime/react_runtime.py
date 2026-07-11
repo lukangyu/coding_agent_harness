@@ -459,6 +459,8 @@ class ReActRuntime:
         self.profile_id = agent_profile.profile_id if agent_profile is not None else "coding"
         if (system_prompt is None) != (profile_prompt is None):
             raise ValueError("system_prompt and profile_prompt must be provided together")
+        if skill_context is not None and system_prompt is None:
+            raise ValueError("skill_context requires system and profile prompts")
         self.system_prompt = system_prompt
         self.profile_prompt = profile_prompt
         self.skill_context = skill_context
@@ -468,6 +470,13 @@ class ReActRuntime:
                 "system": system_prompt.content_hash,
                 "profile": profile_prompt.content_hash,
             }
+            if skill_context is not None:
+                self.context_template_hashes.update(
+                    {
+                        f"skill:{skill_id}": prompt_hash
+                        for skill_id, prompt_hash in skill_context.prompt_hashes.items()
+                    }
+                )
         self._failed_compression_coverage: int | None = None
         self.registry = registry
         self.visible_tool_names = visible_tool_names
@@ -526,31 +535,44 @@ class ReActRuntime:
         if self.ledger.thread_id != self.thread_id:
             raise ValueError("context ledger thread does not match runtime thread")
         if system_prompt is not None and profile_prompt is not None:
-            self.ledger.ensure_pinned_prefix(
-                [
+            pinned_seeds = [
+                PinnedContextSeed(
+                    source="system",
+                    block_type="system_prompt",
+                    content=system_prompt.content,
+                    metadata={
+                        "prompt_id": system_prompt.template_id,
+                        "prompt_version": system_prompt.version,
+                        "prompt_hash": system_prompt.content_hash,
+                    },
+                ),
+                PinnedContextSeed(
+                    source="agent",
+                    block_type="profile_context",
+                    content=profile_prompt.content,
+                    metadata={
+                        "profile_id": self.profile_id,
+                        "prompt_id": profile_prompt.template_id,
+                        "prompt_version": profile_prompt.version,
+                        "prompt_hash": profile_prompt.content_hash,
+                    },
+                ),
+            ]
+            if skill_context is not None:
+                pinned_seeds.append(
                     PinnedContextSeed(
-                        source="system",
-                        block_type="system_prompt",
-                        content=system_prompt.content,
+                        source="skills",
+                        block_type="skill_context",
+                        content=skill_context.content,
                         metadata={
-                            "prompt_id": system_prompt.template_id,
-                            "prompt_version": system_prompt.version,
-                            "prompt_hash": system_prompt.content_hash,
+                            "skill_ids": list(skill_context.skill_ids),
+                            "prompt_refs": list(skill_context.prompt_refs),
+                            "prompt_hashes": dict(skill_context.prompt_hashes),
+                            "skill_context_hash": skill_context.content_hash,
                         },
-                    ),
-                    PinnedContextSeed(
-                        source="agent",
-                        block_type="profile_context",
-                        content=profile_prompt.content,
-                        metadata={
-                            "profile_id": self.profile_id,
-                            "prompt_id": profile_prompt.template_id,
-                            "prompt_version": profile_prompt.version,
-                            "prompt_hash": profile_prompt.content_hash,
-                        },
-                    ),
-                ]
-            )
+                    )
+                )
+            self.ledger.ensure_pinned_prefix(pinned_seeds)
         self.events = JsonlEventStore(self.workspace_root / ".coding-agent" / "events.jsonl")
         self.telemetry = JsonlTelemetryStore(self.workspace_root / ".coding-agent" / "telemetry.jsonl")
         self.state_store = state_store or RuntimeStateStore(
@@ -1286,7 +1308,7 @@ class ReActRuntime:
     def _context_block_role(self, block: ContextBlock) -> str:
         if block.block_type == "system_prompt":
             return "system"
-        if block.block_type == "profile_context":
+        if block.block_type in {"profile_context", "skill_context"}:
             return "developer"
         return "context"
 
@@ -1312,6 +1334,10 @@ class ReActRuntime:
             "covers_through_sequence",
             "covered_block_ids",
             "profile_id",
+            "skill_ids",
+            "prompt_refs",
+            "prompt_hashes",
+            "skill_context_hash",
             "prompt_id",
             "prompt_version",
             "memory_ids",
