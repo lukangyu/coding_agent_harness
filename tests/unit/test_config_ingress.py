@@ -440,6 +440,35 @@ def test_cli_runtime_assembles_configured_plan_profile_and_tools(tmp_path):
     assert {"apply_patch", "run_command", "write_memory"}.isdisjoint(runtime.visible_tool_names)
 
 
+def test_cli_runtime_reuses_persisted_thread_and_its_profile(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    settings = config_dir / "settings.toml"
+    settings.write_text('[agent]\nprofile = "plan"\n', encoding="utf-8")
+    first_script = tmp_path / "first.json"
+    first_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "planned"}}}]),
+        encoding="utf-8",
+    )
+
+    first = _runtime_from_workspace(tmp_path, first_script)
+    first.run_user_message("make a plan")
+    settings.write_text('[agent]\nprofile = "coding"\n', encoding="utf-8")
+    second_script = tmp_path / "second.json"
+    second_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "still planning"}}}]),
+        encoding="utf-8",
+    )
+
+    second = _runtime_from_workspace(tmp_path, second_script)
+
+    assert second.session_id == first.session_id
+    assert second.thread_id == first.thread_id
+    assert second.agent_profile.profile_id == "plan"
+    assert second.ledger.path == config_dir / "context" / f"{first.thread_id}.jsonl"
+    assert second.state_store.path == config_dir / "runtime-state" / f"{first.thread_id}.json"
+
+
 def test_cli_runtime_requires_script_for_mock_provider(tmp_path):
     factory = RecordingProviderFactory()
 

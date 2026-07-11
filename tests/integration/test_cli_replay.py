@@ -340,7 +340,143 @@ def test_run_command_executes_mock_react_turn(tmp_path):
     payload = json.loads(result.stdout)
     assert payload["status"] == "finished"
     assert payload["final_message"] == "done from cli"
+    assert payload["session_id"] == "workspace-session-0001"
+    assert payload["thread_id"] == "workspace-thread-0001"
     assert (tmp_path / ".coding-agent" / "events.jsonl").exists()
+
+
+def test_two_cli_runs_reuse_active_thread_and_context(tmp_path):
+    first_script = tmp_path / "first.json"
+    first_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "first"}}}]),
+        encoding="utf-8",
+    )
+    second_script = tmp_path / "second.json"
+    second_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "second"}}}]),
+        encoding="utf-8",
+    )
+
+    first = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "first message", "--model-script", str(first_script)],
+        text=True, capture_output=True, check=False,
+    )
+    second = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "second message", "--model-script", str(second_script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert first.returncode == second.returncode == 0
+    first_payload = json.loads(first.stdout)
+    second_payload = json.loads(second.stdout)
+    assert second_payload["session_id"] == first_payload["session_id"]
+    assert second_payload["thread_id"] == first_payload["thread_id"]
+    context = (tmp_path / ".coding-agent" / "context" / f'{first_payload["thread_id"]}.jsonl').read_text(
+        encoding="utf-8"
+    )
+    assert "first message" in context
+    assert "second message" in context
+
+
+def test_archived_active_thread_is_not_silently_reused(tmp_path):
+    script = tmp_path / "finish.json"
+    script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "done"}}}]),
+        encoding="utf-8",
+    )
+    first = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "first", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+    first_thread_id = json.loads(first.stdout)["thread_id"]
+    subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "archive", "--workspace", str(tmp_path),
+         "--thread-id", first_thread_id],
+        text=True, capture_output=True, check=True,
+    )
+
+    second = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "second", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert second.returncode == 0
+    assert json.loads(second.stdout)["thread_id"] != first_thread_id
+
+    explicit = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--thread-id", first_thread_id, "--message", "do not resume", "--model-script", str(script)],
+        text=True, capture_output=True, check=False,
+    )
+    assert explicit.returncode == 2
+    assert json.loads(explicit.stderr)["error"]["code"] == "thread_archived"
+
+
+def test_session_and_thread_lifecycle_commands(tmp_path):
+    status = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "session", "status", "--workspace", str(tmp_path)],
+        text=True, capture_output=True, check=False,
+    )
+    assert status.returncode == 0
+    assert json.loads(status.stdout)["active_thread_id"] is None
+
+    created = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "create", "--workspace", str(tmp_path),
+         "--profile", "plan", "--title", "Plan work"],
+        text=True, capture_output=True, check=False,
+    )
+    created_payload = json.loads(created.stdout)
+    thread_id = created_payload["thread_id"]
+    assert created.returncode == 0
+    assert created_payload["profile_id"] == "plan"
+
+    listed = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "list", "--workspace", str(tmp_path)],
+        text=True, capture_output=True, check=False,
+    )
+    assert [item["thread_id"] for item in json.loads(listed.stdout)["threads"]] == [thread_id]
+
+    archived = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "archive", "--workspace", str(tmp_path),
+         "--thread-id", thread_id],
+        text=True, capture_output=True, check=False,
+    )
+    assert json.loads(archived.stdout)["status"] == "archived"
+    assert json.loads(subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "session", "status", "--workspace", str(tmp_path)],
+        text=True, capture_output=True, check=False,
+    ).stdout)["active_thread_id"] is None
+
+    used = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "use", "--workspace", str(tmp_path),
+         "--thread-id", thread_id],
+        text=True, capture_output=True, check=False,
+    )
+    assert json.loads(used.stdout)["status"] == "ready"
+    assert json.loads(subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "session", "status", "--workspace", str(tmp_path)],
+        text=True, capture_output=True, check=False,
+    ).stdout)["active_thread_id"] == thread_id
+
+
+def test_thread_create_rejects_unknown_profile_without_persisting_thread(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "create", "--workspace", str(tmp_path),
+         "--profile", "unknown", "--title", "Invalid"],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr)["error"]["code"] == "agent_profile_not_found"
+    listed = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "list", "--workspace", str(tmp_path)],
+        text=True, capture_output=True, check=False,
+    )
+    assert json.loads(listed.stdout)["threads"] == []
 
 
 def test_mock_run_without_model_script_returns_safe_error(tmp_path):
@@ -774,6 +910,8 @@ def test_approve_command_records_approval_submission(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["status"] == "resumed"
+    assert payload["session_id"] == blocked_payload["session_id"]
+    assert payload["thread_id"] == blocked_payload["thread_id"]
     assert (tmp_path / "approved.txt").read_text(encoding="utf-8") == "approved"
     events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
     assert "ApprovalSubmitted" in events
@@ -864,9 +1002,50 @@ def test_answer_command_resumes_pending_ask_user(tmp_path):
     payload = json.loads(resumed.stdout)
     assert payload["status"] == "finished"
     assert payload["final_message"] == "Use pytest"
+    assert payload["session_id"] == blocked_payload["session_id"]
+    assert payload["thread_id"] == blocked_payload["thread_id"]
     events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
     assert "UserInputSubmitted" in events
     assert "ThreadResumed" in events
+
+
+def test_answer_command_rejects_explicit_thread_mismatch_before_consuming_input(tmp_path):
+    ask_script = tmp_path / "ask.json"
+    ask_script.write_text(
+        json.dumps([{"decision": {"tool_name": "ask_user", "args": {"question": "Which command?"}}}]),
+        encoding="utf-8",
+    )
+    blocked = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "run", "--workspace", str(tmp_path),
+         "--message", "ask", "--model-script", str(ask_script)],
+        text=True, capture_output=True, check=False,
+    )
+    blocked_payload = json.loads(blocked.stdout)
+    created = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "thread", "create", "--workspace", str(tmp_path),
+         "--title", "Other"],
+        text=True, capture_output=True, check=True,
+    )
+    other_thread_id = json.loads(created.stdout)["thread_id"]
+    finish_script = tmp_path / "finish.json"
+    finish_script.write_text(
+        json.dumps([{"decision": {"tool_name": "finish", "args": {"message": "wrong"}}}]),
+        encoding="utf-8",
+    )
+
+    rejected = subprocess.run(
+        [sys.executable, "-m", "coding_agent_harness.cli", "answer", "--workspace", str(tmp_path),
+         "--question-id", blocked_payload["question_id"], "--answer", "pytest",
+         "--thread-id", other_thread_id, "--model-script", str(finish_script)],
+        text=True, capture_output=True, check=False,
+    )
+
+    assert rejected.returncode == 2
+    assert json.loads(rejected.stderr)["error"]["code"] == "thread_target_mismatch"
+    pending = [json.loads(line) for line in (tmp_path / ".coding-agent" / "user-inputs.jsonl").read_text(
+        encoding="utf-8"
+    ).splitlines()]
+    assert pending[-1]["status"] == "pending"
 
 
 def test_cancel_command_records_cancelled_state(tmp_path):
@@ -892,5 +1071,7 @@ def test_cancel_command_records_cancelled_state(tmp_path):
     events = (tmp_path / ".coding-agent" / "events.jsonl").read_text(encoding="utf-8")
     assert "CancelRequested" in events
     assert "RunCancelled" in events
-    state = json.loads((tmp_path / ".coding-agent" / "runtime-state.json").read_text(encoding="utf-8"))
+    state = json.loads((
+        tmp_path / ".coding-agent" / "runtime-state" / f'{payload["thread_id"]}.json'
+    ).read_text(encoding="utf-8"))
     assert state["status"] == "cancelled"
