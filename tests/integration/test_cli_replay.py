@@ -17,6 +17,32 @@ def test_cli_config_check(tmp_path):
     assert "config_snapshot_id" in result.stdout
 
 
+def test_cli_config_check_rejects_malformed_settings_without_traceback(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    secret_like_source = "[model\napi_key = 'must-not-appear'\n"
+    (config_dir / "settings.toml").write_text(secret_like_source, encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "config-check",
+            "--workspace",
+            str(tmp_path),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert json.loads(result.stderr) == {"error": {"code": "configuration_invalid"}}
+    assert "Traceback" not in result.stderr
+    assert "must-not-appear" not in result.stderr
+
+
 def test_replay_command_reads_events_without_execution(tmp_path):
     event_log = tmp_path / "events.jsonl"
     event_log.write_text(

@@ -10,7 +10,7 @@ from coding_agent_harness.cli import (
     _hook_runtime_options,
     _runtime_from_workspace,
 )
-from coding_agent_harness.config.loader import ConfigLoader
+from coding_agent_harness.config.loader import ConfigLoadError, ConfigLoader
 from coding_agent_harness.ingress.requests import (
     ApprovalSubmitted,
     CancelRequested,
@@ -24,6 +24,19 @@ from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry
+
+
+def test_config_loader_normalizes_malformed_settings_without_source_content(tmp_path):
+    config_dir = tmp_path / ".coding-agent"
+    config_dir.mkdir()
+    secret_like_source = "[model\napi_key = 'must-not-appear'\n"
+    (config_dir / "settings.toml").write_text(secret_like_source, encoding="utf-8")
+
+    with pytest.raises(ConfigLoadError) as exc:
+        ConfigLoader().load(tmp_path)
+
+    assert exc.value.code == "configuration_invalid"
+    assert "must-not-appear" not in str(exc.value)
 
 
 class RecordingProviderFactory:

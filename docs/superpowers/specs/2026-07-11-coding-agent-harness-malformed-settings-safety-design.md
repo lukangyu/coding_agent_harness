@@ -1,6 +1,6 @@
 # Coding Agent Harness Malformed Settings Safety Design
 
-Status: accepted
+Status: implemented
 
 Date: 2026-07-11
 

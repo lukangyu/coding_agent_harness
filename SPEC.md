@@ -81,6 +81,11 @@ Loads deterministic settings and project rules:
 Each run uses an immutable `ConfigSnapshot`.
 Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile/Skill prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
 
+Settings file read, UTF-8 decode, and TOML parse failures become typed
+`ConfigLoadError(code="configuration_invalid")`. CLI returns stable JSON with
+exit code 2 and no provider id, traceback, parser detail, source content, or
+local path because provider configuration was not safely available.
+
 ### session/ and thread/
 
 `Session` is the user-facing container. `Thread` is the agent work trajectory.
@@ -694,6 +699,7 @@ The project is acceptable when:
 - Agent-facing workspace read/query tools cannot disclose the workspace credential store
 - repeated approval submissions cannot dispatch the same stored ToolCall twice
 - risky or unknown shell commands require approval before Hooks and execution, while understood feedback commands remain automatic
+- malformed workspace settings fail with content-free `configuration_invalid` JSON rather than a traceback
 
 Required deterministic demos:
 

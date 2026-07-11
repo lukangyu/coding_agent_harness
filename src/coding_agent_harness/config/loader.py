@@ -10,6 +10,12 @@ from typing import Any
 from coding_agent_harness.core.contracts import ConfigSnapshot
 
 
+class ConfigLoadError(RuntimeError):
+    def __init__(self, *, code: str = "configuration_invalid") -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class ConfigLoader:
     def __init__(self, env: dict[str, str] | None = None) -> None:
         self.env = env or {}
@@ -19,7 +25,13 @@ class ConfigLoader:
         settings = self.default_settings()
         settings_path = root / ".coding-agent" / "settings.toml"
         if settings_path.exists():
-            settings = self._deep_merge(settings, tomllib.loads(settings_path.read_text(encoding="utf-8")))
+            try:
+                workspace_settings = tomllib.loads(
+                    settings_path.read_text(encoding="utf-8")
+                )
+            except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+                raise ConfigLoadError() from exc
+            settings = self._deep_merge(settings, workspace_settings)
         if overrides:
             settings = self._deep_merge(settings, overrides)
 

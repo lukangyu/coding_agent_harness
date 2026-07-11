@@ -92,6 +92,7 @@ With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require 
 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
+Unreadable, non-UTF-8, or malformed TOML settings fail before provider/runtime construction with exit code `2` and `{"error":{"code":"configuration_invalid"}}`; parser details, source content, and local paths are not printed.
 
 Provider retry is explicit and disabled by default:
 
@@ -210,7 +211,7 @@ coding-agent-harness credentials clear --workspace . --provider openai
 
 This owner-restricted JSON store is a plaintext fallback, not an OS keychain or encrypted secret service. `--secret-stdin` keeps the value out of command arguments, but it may still be observable to sufficiently privileged local processes and remains on disk until cleared.
 
-Expected provider setup failures exit with code `2` and write stable JSON to stderr. A missing OpenAI credential includes a content-free setup command with a literal `WORKSPACE` placeholder; it never includes the actual path or secret. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
+Expected provider setup failures exit with code `2` and write stable JSON to stderr. A missing OpenAI credential includes a content-free setup command with the literal token `WORKSPACE`; it never includes the actual path or secret. These errors omit exception messages, script contents, credentials, provider payloads, and context content.
 
 ## Security Boundaries
 

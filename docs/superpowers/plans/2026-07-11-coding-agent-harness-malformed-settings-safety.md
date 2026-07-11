@@ -28,7 +28,7 @@ Parallel: no; Loader exception and CLI mapping are one contract.
 
 Verification: `pytest tests/unit/test_config_ingress.py tests/integration/test_cli_replay.py -q`.
 
-- [ ] Confirm Loader and CLI tests fail first.
-- [ ] Implement typed safe failure and docs.
-- [ ] Run focused/full/wheel smoke and commit.
+- [x] Confirm Loader and CLI tests fail first.
+- [x] Implement typed safe failure and docs.
+- [x] Run focused/full/wheel smoke and commit.
 - [ ] Audit a clean worktree.

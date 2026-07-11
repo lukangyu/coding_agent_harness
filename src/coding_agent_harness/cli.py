@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from coding_agent_harness.agent.profile import AgentProfileRegistry
-from coding_agent_harness.config.loader import ConfigLoader
+from coding_agent_harness.config.loader import ConfigLoadError, ConfigLoader
 from coding_agent_harness.context.compression import CompressionPolicy, ModelContextCompressor
 from coding_agent_harness.context.ledger import ContextLedger
 from coding_agent_harness.core.contracts import ConfigSnapshot
@@ -144,6 +144,9 @@ def main() -> int:
         _print_bootstrap_error(exc.code, None)
         return 2
     except GoalSpecError as exc:
+        _print_bootstrap_error(exc.code, None)
+        return 2
+    except ConfigLoadError as exc:
         _print_bootstrap_error(exc.code, None)
         return 2
 
