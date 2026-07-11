@@ -203,15 +203,19 @@ Defines provider-neutral model interfaces:
 - `ModelProviderFactory`
 - provider-neutral `ModelError`
 - configured provider routing
+- optional `RetryingModelProvider`
+- deterministic `ModelRetryPolicy`
 - usage and cache metrics
 
-Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, fails closed for missing credentials or model configuration, and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented.
+Runtime depends only on the `ModelProvider` port; real provider adapters must be addable without changing runtime orchestration. `ModelProviderFactory` converts normalized settings into a provider instance for host/CLI wiring. The factory creates `MockModelProvider` for `provider="mock"`, creates the minimal non-streaming `OpenAIModelProvider` for `provider="openai"` when an explicit model id and a `ModelCredentialStore` secret are available, fails closed for missing credentials or model configuration, and fails closed with `provider_adapter_not_configured` for real providers whose adapters are not implemented. When `[model.retry]` is explicitly enabled, Factory decorates the selected provider once; normal turns, compression, and Workers therefore share the same bounded policy without Runtime-specific loops.
 
 CLI `run`, `goal`, and `answer` use one provider-aware runtime assembly path. `ConfigSnapshot.model.provider` is the only provider source: mock mode requires a JSON-array `--model-script`, while non-mock mode rejects scripts and receives the workspace credential store. Expected bootstrap and provider setup failures return exit code `2` with stable JSON containing only an error code and optional provider id. Runtime receives the constructed `ModelProvider` and contains no provider-specific branch.
 
 At the OpenAI protocol boundary, supported `system`, `developer`, `user`, and `assistant` roles are preserved. Harness-only and unknown message roles are mapped to `user`; provider-neutral context blocks and metadata remain unchanged.
 
-Provider failures that raise `ModelError` are converted by runtime into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. The raw provider error message is not copied into event payloads; replay uses stable error code and provider id fields.
+Adapters classify `ModelError` as permanent or retryable. The deterministic retry policy allows 1..5 total attempts, bounded exponential or numeric Retry-After delay, and no jitter. Every attempt reuses the exact provider-neutral request and does not mutate ContextLedger. OpenAI 408/409/429/5xx and timeout/network errors are retryable; ordinary 4xx, configuration/credential failures, and invalid responses are permanent.
+
+Successful retry and exhaustion produce bounded summaries in response/error metadata. Runtime emits content-free `ModelRetryCompleted`/`ModelRetryExhausted` events and aggregate telemetry; compression carries the same summary in its existing events/spans. Final failures are converted into failed `model` observations, append-only context blocks, and `ModelErrorReceived` events. Raw provider error messages, bodies, headers, credentials, and requests are not copied into events or telemetry.
 
 ### decision/
 
@@ -356,7 +360,7 @@ Ordinary runs do not invoke goal supervision.
 
 Provides deterministic replay invariants and golden trace tests.
 
-MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, Hook event payload/lifecycle validation, Goal event payload/lifecycle validation, and secret-like event payload detection. The current suite has 14 invariant classes. Invariant evaluation reads JSONL events only and must not execute model calls, compression, tools, hooks, Goal evaluators, or handlers.
+MVP replay invariants include tool lifecycle order checks, slim tool-event payload validation, slim model response/error payload validation, slim decision-event payload validation, slim ingress/control-event payload validation, model request/response correlation by request id, `ModelRequestPrepared` payload-shape validation including provider/model identity fields, `RunBudgetExceeded` payload validation, context-compression event payload validation, Hook event payload/lifecycle validation, Goal event payload/lifecycle validation, model-retry payload validation, and secret-like event payload detection. The current suite has 15 invariant classes. Invariant evaluation reads JSONL events only and must not execute model calls, retries, compression, tools, hooks, Goal evaluators, or handlers.
 The CLI exposes these checks through `replay --check`, returning JSON and exit code `1` when invariants fail.
 `GoldenTraceStore` persists named event-type sequences, counts, and hashes without storing event payloads. Golden checks compare the candidate sequence and also run the replay invariant suite. The CLI exposes this through `golden create` and `golden check`.
 
@@ -697,7 +701,7 @@ Resolved implementation decisions:
 Deferred decisions:
 
 - richer unified-diff patch metadata support for binary patches, renames, mode changes, and fuzzy matching
-- additional real provider API adapters, streaming, retries, and adapter-specific credential validation
+- additional real provider API adapters, streaming, fallback/multi-model routing, circuit breaking, and adapter-specific credential validation
 - Docker sandboxing
 - vector/RAG long-term memory
 - Web UI and remote MCP integration
@@ -715,6 +719,7 @@ Primary design records:
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-agent-profile-runtime-wiring-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-versioned-skill-context-design.md`
 - `docs/superpowers/specs/2026-07-11-coding-agent-harness-evidence-goal-governor-design.md`
+- `docs/superpowers/specs/2026-07-11-coding-agent-harness-provider-retry-design.md`
 
 Detailed module records live under:
 

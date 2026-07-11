@@ -1438,6 +1438,10 @@ After the initial 14-task MVP, the implementation was extended while preserving 
 - [x] Replace final-message substring acceptance with rich evidence decisions, bounded feedback, and repeated-no-progress blocking.
 - [x] Reconstruct active Goal evidence/progress from ContextLedger across explicit segments and cross-process user-input resume.
 - [x] Add GoalBlocked state projection plus content-free Goal payload/lifecycle replay checks, bringing the suite to 14 invariants.
+- [x] Add a provider-neutral Retry Decorator/Strategy with bounded attempts, deterministic delay, safe summaries, and exact request reuse.
+- [x] Classify OpenAI transient/permanent failures and compose retry once through ModelProviderFactory config.
+- [x] Project retry outcomes through normal/compression/Worker events, observations, and telemetry without duplicate consumer loops.
+- [x] Add deterministic Mock provider failure injection and retry payload replay validation, bringing the suite to 15 invariants.
 
 Current verification command:
 

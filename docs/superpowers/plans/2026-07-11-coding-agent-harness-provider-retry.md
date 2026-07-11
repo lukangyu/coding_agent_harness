@@ -51,9 +51,9 @@
 
 ## Task 5: Documentation And Verification
 
-- [ ] Mark design implemented.
-- [ ] Update SPEC/PLAN/README/AGENT_LOG with retry policy, classification, cache, observability, and limits.
-- [ ] Run focused model/OpenAI/config/runtime/compression/Worker/replay/CLI tests.
-- [ ] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
-- [ ] Commit as `docs: record provider retry`.
-- [ ] Audit a clean worktree.
+- [x] Mark design implemented.
+- [x] Update SPEC/PLAN/README/AGENT_LOG with retry policy, classification, cache, observability, and limits.
+- [x] Run focused model/OpenAI/config/runtime/compression/Worker/replay/CLI tests.
+- [x] Run `make test`, `git diff --check`, incomplete-marker scan, and wheel smoke test.
+- [x] Commit as `docs: record provider retry`.
+- [x] Audit a clean worktree.

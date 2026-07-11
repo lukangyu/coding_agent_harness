@@ -48,6 +48,18 @@ With the default `model.provider = "mock"`, `run`, `goal`, and `answer` require 
 `.coding-agent/settings.toml` is loaded into an immutable `ConfigSnapshot` before runtime construction. The CLI currently injects `runtime.max_turns` and `tools.visible` into the run instead of reading hidden global config inside the loop.
 The CLI also injects configured `model.provider` and `model.model` values into runtime construction so provider-neutral model requests carry the active model identity. Config is the only provider source; there is no `--provider` override. Non-mock providers reject `--model-script`, while mock runs fail closed when it is absent.
 
+Provider retry is explicit and disabled by default:
+
+```toml
+[model.retry]
+enabled = true
+max_attempts = 3
+base_delay_ms = 250
+max_delay_ms = 2000
+```
+
+The provider Decorator retries only adapter-classified transient failures. OpenAI 408/409/429/5xx, timeout, and network errors are retryable; normal 4xx, credentials/configuration failures, and malformed responses are permanent. Attempts reuse the same request and cache prefix. Runtime, compression, and Workers share the Decorator. Retry summaries contain only counts, stable error codes, bounded delays, and exhaustion state.
+
 Declarative governance Hooks can be configured without loading executable workspace code:
 
 ```toml
@@ -182,7 +194,7 @@ Cancellation is an ingress control request, not an agent-callable tool. A valid 
 
 When a run exhausts `runtime.max_turns`, the harness records a `RunBudgetExceeded` event and returns `budget_exceeded`.
 
-Replay invariant evaluation reads JSONL event facts without re-running tools, compression, Hooks, or Goal evaluation and can report malformed tool lifecycle, model request ordering, slim model/decision/ingress/compression/Hook/Goal payloads, Goal lifecycle ordering, budget, or secret-like events. Use `replay --check` to emit a JSON report over the 14 invariant classes and a non-zero exit code when checks fail.
+Replay invariant evaluation reads JSONL event facts without re-running tools, model retries, compression, Hooks, or Goal evaluation and can report malformed tool lifecycle, model request ordering, slim model/retry/decision/ingress/compression/Hook/Goal payloads, Goal lifecycle ordering, budget, or secret-like events. Use `replay --check` to emit a JSON report over the 15 invariant classes and a non-zero exit code when checks fail.
 Hook event payload and lifecycle ordering are also replay-validated without re-running Hook code.
 Golden trace commands snapshot only event type sequences and hashes, not raw payloads. `golden check` also runs replay invariants and returns a non-zero exit code when the trace or invariant checks fail.
 Model response events carry request ids so replay can correlate successful responses to prepared model requests without storing response content.
@@ -195,12 +207,13 @@ The decision parser performs one bounded local repair: top-level `{tool_name, ar
 
 `ModelProviderFactory` creates the deterministic mock provider from normalized settings, creates the minimal OpenAI provider when explicit credentials are available, and fails closed for providers whose adapters or credentials are not configured.
 The OpenAI protocol adapter preserves supported `system`, `developer`, `user`, and `assistant` roles and maps harness-only or unknown roles to `user` without changing provider-neutral context records.
-Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events instead of uncaught runtime exceptions.
-Model calls write `model.complete` telemetry spans with safe request/provider/model identity metadata. Failed model calls include safe error metadata without the raw provider message.
+Provider-neutral `ModelError` failures become failed `model` observations and `ModelErrorReceived` events after any configured retry policy is exhausted. Model calls write aggregate `model.complete` telemetry spans with safe request/provider/model identity and retry metadata. Failed model calls include safe error codes without the raw provider message.
 
 ## Known Limits
 
 - Anthropic and other real provider adapters are deferred. The OpenAI adapter is minimal and non-streaming; adapter tests use fake transports, while an actual OpenAI CLI run requires network access.
+- Provider retry is synchronous, has no jitter, and cannot currently be cancelled during sleep. A timeout after provider acceptance may produce duplicate billed generations; Tool side effects still execute only after one response succeeds.
+- Provider fallback, profile/cost-aware model routing, circuit breakers, and cross-provider retry budgets are deferred.
 - Runtime already depends on the provider-neutral `ModelProvider` port, and `ModelProviderFactory` is the host wiring boundary for provider adapters.
 - Docker sandboxing is not implemented; the MVP uses a host-process `SandboxPolicy` boundary.
 - Full LSP-backed symbol indexing is deferred; `list_symbols` uses a deterministic Python AST index.

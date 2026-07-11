@@ -291,6 +291,20 @@
   - `2cfa647` validate goal supervision traces
   - `f5b0d6e` reject invalid goal specs safely
   - `9adad4b` remove goal objective event previews
+- Added and accepted the provider retry design and plan, choosing one Model-domain Decorator/Strategy instead of Runtime, compression, or Worker retry loops.
+- Extended ModelError with bounded adapter-owned retry classification and Decorator-owned safe summary metadata.
+- Added deterministic retry policy, exact request reuse, injected sleeper tests, transient recovery, permanent-failure bypass, and bounded exhaustion.
+- Classified OpenAI 408/409/429/5xx, timeout, network, ordinary 4xx, and invalid response paths with bounded numeric Retry-After handling.
+- Added disabled-by-default `[model.retry]` settings and one ModelProviderFactory composition path for mock and real providers.
+- Projected safe retry summaries through normal model observations/events/telemetry, context compression, and the existing Worker ReAct runtime.
+- Added deterministic `model_error` Mock script injection for offline CLI failure/recovery demos.
+- Added `model_retry_event_payload` plus nested compression-summary validation, increasing replay from 14 to 15 invariant classes.
+- Final verification after provider retry: `make test` passed with 499 tests.
+- Provider retry commits:
+  - `81a7c1d` retry transient model failures
+  - `e1ce0a3` configure provider retry policy
+  - `9dfad72` observe provider retry outcomes
+  - `f24ceda` validate provider retry traces
 - Final implementation commits on `codex/implement-harness-mvp`:
   - `c3666a5` scaffold package and test entry point
   - `1534710` core contracts
