@@ -817,7 +817,13 @@ def test_goal_command_requires_explicit_goal_mode_and_criteria(tmp_path):
         json.dumps(
             [
                 {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
-                {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+                {
+                    "decision": {
+                        "tool_name": "run_command",
+                        "args": {"cmd": "printf 'tests pass'", "purpose": "test"},
+                    }
+                },
+                {"decision": {"tool_name": "finish", "args": {"message": "verified"}}},
             ]
         ),
         encoding="utf-8",
@@ -848,7 +854,86 @@ def test_goal_command_requires_explicit_goal_mode_and_criteria(tmp_path):
     assert result.returncode == 0
     payload = json.loads(result.stdout)
     assert payload["status"] == "finished"
-    assert payload["final_message"] == "tests pass"
+    assert payload["final_message"] == "verified"
+
+
+def test_goal_evidence_survives_cross_process_user_input_resume(tmp_path):
+    goal_script = tmp_path / "goal.json"
+    goal_script.write_text(
+        json.dumps(
+            [
+                {
+                    "decision": {
+                        "tool_name": "run_command",
+                        "args": {"cmd": "printf 'tests pass'", "purpose": "test"},
+                    }
+                },
+                {
+                    "decision": {
+                        "tool_name": "ask_user",
+                        "args": {"question": "Continue with verified evidence?"},
+                    }
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    blocked = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "goal",
+            "--workspace",
+            str(tmp_path),
+            "--message",
+            "verify tests",
+            "--objective",
+            "make tests pass",
+            "--criteria",
+            "tests pass",
+            "--model-script",
+            str(goal_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    blocked_payload = json.loads(blocked.stdout)
+    answer_script = tmp_path / "answer.json"
+    answer_script.write_text(
+        json.dumps(
+            [{"decision": {"tool_name": "finish", "args": {"message": "verified"}}}]
+        ),
+        encoding="utf-8",
+    )
+
+    resumed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "answer",
+            "--workspace",
+            str(tmp_path),
+            "--question-id",
+            blocked_payload["question_id"],
+            "--answer",
+            "continue",
+            "--model-script",
+            str(answer_script),
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert blocked.returncode == 0
+    assert blocked_payload["status"] == "input_required"
+    assert resumed.returncode == 0
+    resumed_payload = json.loads(resumed.stdout)
+    assert resumed_payload["status"] == "finished"
+    assert resumed_payload["final_message"] == "verified"
 
 
 def test_approve_command_records_approval_submission(tmp_path):

@@ -27,14 +27,14 @@
 
 ## Task 3: Append-Only Runtime Integration
 
-- [ ] Add failing runtime tests for observation-backed success, rejected self-report, partial progress, and blocked threshold.
-- [ ] Add failing tests for active Goal segment reconstruction and `ask_user` resume evidence retention.
-- [ ] Confirm red tests.
-- [ ] Persist safe Tool identity on observation blocks and reconstruct Goal evidence/progress from ContextLedger.
-- [ ] Emit bounded feedback blocks and return blocked without `RunFinished` when threshold is reached.
-- [ ] Preserve normal-run finish behavior unchanged.
-- [ ] Run runtime/CLI Goal tests, `make test`, and `git diff --check`.
-- [ ] Commit as `feat: supervise goals from ledger evidence`.
+- [x] Add failing runtime tests for observation-backed success, rejected self-report, partial progress, and blocked threshold.
+- [x] Add failing tests for active Goal segment reconstruction and `ask_user` resume evidence retention.
+- [x] Confirm red tests.
+- [x] Persist safe Tool identity on observation blocks and reconstruct Goal evidence/progress from ContextLedger.
+- [x] Emit bounded feedback blocks and return blocked without `RunFinished` when threshold is reached.
+- [x] Preserve normal-run finish behavior unchanged.
+- [x] Run runtime/CLI Goal tests, `make test`, and `git diff --check`.
+- [x] Commit as `feat: supervise goals from ledger evidence`.
 
 ## Task 4: State And Replay Safety
 

@@ -1229,7 +1229,13 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
         workspace_root=tmp_path,
         model_script=[
             {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
-            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+            {
+                "decision": {
+                    "tool_name": "run_command",
+                    "args": {"cmd": "printf 'tests pass'", "purpose": "test"},
+                }
+            },
+            {"decision": {"tool_name": "finish", "args": {"message": "verified"}}},
         ],
     )
     goal = GoalSpec(goal_id="goal-1", objective="make tests pass", success_criteria=["tests pass"])
@@ -1237,7 +1243,7 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     result = runtime.run_goal_message("work until tests pass", goal_spec=goal)
 
     assert result.status == "finished"
-    assert result.final_message == "tests pass"
+    assert result.final_message == "verified"
     assert [event.event_type for event in result.events if event.event_type.startswith("Goal")] == [
         "GoalSubmitted",
         "GoalEvaluationRequested",
@@ -1253,6 +1259,67 @@ def test_runtime_goal_mode_evaluates_finish_and_continues(tmp_path):
     goal_feedback_blocks = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
     assert len(goal_feedback_blocks) == 1
     assert "tests pass" in goal_feedback_blocks[0].content
+    observation_block = next(
+        block
+        for block in runtime.ledger.list()
+        if block.source == "tool_result" and block.metadata.get("tool_name") == "run_command"
+    )
+    assert observation_block.metadata["classification"] == "test_passed"
+
+
+def test_runtime_goal_mode_blocks_after_repeated_no_progress_finish(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "tests pass again"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "still tests pass"}}},
+        ],
+    )
+    goal = GoalSpec(goal_id="goal-stalled", objective="verify tests", success_criteria=["tests pass"])
+
+    result = runtime.run_goal_message("verify before finishing", goal_spec=goal)
+
+    assert result.status == "blocked"
+    assert result.final_message is None
+    goal_events = [event for event in result.events if event.event_type.startswith("Goal")]
+    assert [event.event_type for event in goal_events].count("GoalNotSatisfied") == 2
+    assert goal_events[-1].event_type == "GoalBlocked"
+    assert not any(event.event_type == "RunFinished" for event in result.events)
+    feedback = [block for block in runtime.ledger.list() if block.block_type == "goal_feedback"]
+    assert [block.metadata["repeat_count"] for block in feedback] == [1, 2, 3]
+
+
+def test_runtime_new_goal_submission_resets_same_id_evidence_segment(tmp_path):
+    runtime = ReActRuntime.for_test(
+        workspace_root=tmp_path,
+        model_script=[
+            {"decision": {"tool_name": "read_file", "args": {"path": "evidence.txt"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "verified first"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "reuse old evidence"}}},
+        ],
+    )
+    (tmp_path / "evidence.txt").write_text("tests pass", encoding="utf-8")
+    first_goal = GoalSpec(
+        goal_id="same-goal",
+        objective="verify tests",
+        success_criteria=["tests pass"],
+    )
+    second_goal = GoalSpec(
+        goal_id="same-goal",
+        objective="verify again",
+        success_criteria=["tests pass"],
+        blocked_threshold=1,
+    )
+
+    first = runtime.run_goal_message("first attempt", goal_spec=first_goal)
+    second = runtime.run_goal_message("new explicit attempt", goal_spec=second_goal)
+
+    assert first.status == "finished"
+    assert second.status == "blocked"
+    goal_specs = [block for block in runtime.ledger.list() if block.block_type == "goal_spec"]
+    assert len(goal_specs) == 2
+    assert goal_specs[-1].metadata["blocked_threshold"] == 1
 
 
 def test_runtime_records_tool_chain_telemetry_sidecar(tmp_path):
@@ -1588,9 +1655,14 @@ def test_goal_mode_ask_user_resume_preserves_goal_supervision(tmp_path):
     runtime = ReActRuntime.for_test(
         workspace_root=tmp_path,
         model_script=[
+            {
+                "decision": {
+                    "tool_name": "run_command",
+                    "args": {"cmd": "printf 'tests pass'", "purpose": "test"},
+                }
+            },
             {"decision": {"tool_call_id": "tc-goal-question", "tool_name": "ask_user", "args": {"question": "Which success text?"}}},
-            {"decision": {"tool_name": "finish", "args": {"message": "not yet"}}},
-            {"decision": {"tool_name": "finish", "args": {"message": "tests pass"}}},
+            {"decision": {"tool_name": "finish", "args": {"message": "verified"}}},
         ],
     )
     goal = GoalSpec(goal_id="goal-ask", objective="finish when tests pass", success_criteria=["tests pass"])
@@ -1608,9 +1680,8 @@ def test_goal_mode_ask_user_resume_preserves_goal_supervision(tmp_path):
     )
 
     assert resumed.status == "finished"
-    assert resumed.final_message == "tests pass"
+    assert resumed.final_message == "verified"
     event_types = [event.event_type for event in resumed.events]
-    assert "GoalNotSatisfied" in event_types
     assert "GoalSatisfied" in event_types
 
 

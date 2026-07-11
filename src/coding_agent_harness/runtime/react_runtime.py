@@ -907,7 +907,12 @@ class ReActRuntime:
                 source="goal",
                 block_type="goal_spec",
                 content=goal_spec.objective,
-                metadata={"goal_id": goal_spec.goal_id, "success_criteria": goal_spec.success_criteria},
+                metadata={
+                    "goal_id": goal_spec.goal_id,
+                    "success_criteria": list(goal_spec.success_criteria),
+                    "blocked_threshold": goal_spec.blocked_threshold,
+                    "schema_version": goal_spec.schema_version,
+                },
             )
             self._event(
                 "GoalSubmitted",
@@ -1022,7 +1027,9 @@ class ReActRuntime:
                             "goal_spec": {
                                 "goal_id": goal_spec.goal_id,
                                 "objective": goal_spec.objective,
-                                "success_criteria": goal_spec.success_criteria,
+                                "success_criteria": list(goal_spec.success_criteria),
+                                "blocked_threshold": goal_spec.blocked_threshold,
+                                "schema_version": goal_spec.schema_version,
                             }
                         },
                     )
@@ -1047,17 +1054,84 @@ class ReActRuntime:
 
             if tool_result.status == "finished":
                 if goal_spec is not None:
-                    self._event("GoalEvaluationRequested", {"goal_id": goal_spec.goal_id, "final_message": tool_result.final_message})
-                    decision = self.goal_governor.evaluate_finish(goal_spec=goal_spec, final_message=tool_result.final_message or "")
+                    (
+                        goal_observations,
+                        attempt,
+                        previous_progress_signature,
+                        previous_repeat_count,
+                    ) = self._goal_evaluation_state(goal_spec)
+                    decision = self.goal_governor.evaluate_finish(
+                        goal_spec=goal_spec,
+                        final_message=tool_result.final_message or "",
+                        observations=goal_observations,
+                        attempt=attempt,
+                        previous_progress_signature=previous_progress_signature,
+                        previous_repeat_count=previous_repeat_count,
+                    )
+                    self._event(
+                        "GoalEvaluationRequested",
+                        {
+                            "goal_id": goal_spec.goal_id,
+                            "attempt": decision.attempt,
+                            "evidence_count": decision.evidence_count,
+                            "evidence_hash": decision.evidence_hash,
+                        },
+                    )
                     if decision.status == "satisfied":
-                        self._event("GoalSatisfied", {"goal_id": goal_spec.goal_id})
+                        self._event(
+                            "GoalSatisfied",
+                            {
+                                "goal_id": goal_spec.goal_id,
+                                "attempt": decision.attempt,
+                                "evidence_count": decision.evidence_count,
+                                "evidence_hash": decision.evidence_hash,
+                            },
+                        )
                     else:
-                        self._event("GoalNotSatisfied", {"goal_id": goal_spec.goal_id, "feedback": decision.feedback})
                         self.ledger.append(
                             source="goal",
                             block_type="goal_feedback",
                             content=decision.feedback,
-                            metadata={"goal_id": goal_spec.goal_id},
+                            metadata={
+                                "goal_id": goal_spec.goal_id,
+                                "decision": decision.status,
+                                "attempt": decision.attempt,
+                                "progress_signature": decision.progress_signature,
+                                "repeat_count": decision.repeat_count,
+                                "evidence_hash": decision.evidence_hash,
+                                "evidence_count": decision.evidence_count,
+                                "missing_criteria_count": len(decision.missing_criteria),
+                                "satisfied_criteria_count": len(decision.satisfied_criteria),
+                            },
+                        )
+                        if decision.status == "blocked":
+                            self._event(
+                                "GoalBlocked",
+                                {
+                                    "goal_id": goal_spec.goal_id,
+                                    "attempt": decision.attempt,
+                                    "progress_signature": decision.progress_signature,
+                                    "repeat_count": decision.repeat_count,
+                                    "blocked_threshold": goal_spec.blocked_threshold,
+                                },
+                            )
+                            return self._finish_result(
+                                RunResult(
+                                    status="blocked",
+                                    observations=observations,
+                                    events=self._thread_events(),
+                                )
+                            )
+                        self._event(
+                            "GoalNotSatisfied",
+                            {
+                                "goal_id": goal_spec.goal_id,
+                                "attempt": decision.attempt,
+                                "missing_criteria_count": len(decision.missing_criteria),
+                                "satisfied_criteria_count": len(decision.satisfied_criteria),
+                                "progress_signature": decision.progress_signature,
+                                "repeat_count": decision.repeat_count,
+                            },
                         )
                         continue
                 final_message = tool_result.final_message
@@ -1143,6 +1217,7 @@ class ReActRuntime:
     def _append_tool_observation(self, observation: Observation) -> None:
         metadata = {
             **observation.metadata,
+            "tool_name": observation.tool_name,
             "ok": observation.ok,
             "observation_truncated": observation.truncated,
         }
@@ -1334,6 +1409,10 @@ class ReActRuntime:
             "checkpoint_id",
             "artifact_refs",
             "goal_id",
+            "success_criteria",
+            "blocked_threshold",
+            "schema_version",
+            "tool_name",
             "question_id",
             "covers_through_sequence",
             "covered_block_ids",
@@ -1374,4 +1453,60 @@ class ReActRuntime:
             goal_id=str(payload["goal_id"]),
             objective=str(payload["objective"]),
             success_criteria=[str(item) for item in payload.get("success_criteria", [])],
+            blocked_threshold=int(payload.get("blocked_threshold", 3)),
+            schema_version=str(payload.get("schema_version", "1")),
         )
+
+    def _goal_evaluation_state(
+        self,
+        goal_spec: GoalSpec,
+    ) -> tuple[list[Observation], int, str | None, int]:
+        blocks = self.ledger.list()
+        goal_start = next(
+            (
+                block.sequence
+                for block in reversed(blocks)
+                if block.block_type == "goal_spec"
+                and block.metadata.get("goal_id") == goal_spec.goal_id
+            ),
+            0,
+        )
+        observations: list[Observation] = []
+        feedback_blocks: list[ContextBlock] = []
+        for block in blocks:
+            if block.sequence <= goal_start:
+                continue
+            if block.block_type == "observation" and block.source == "tool_result":
+                observations.append(
+                    Observation(
+                        tool_name=str(block.metadata.get("tool_name", "unknown")),
+                        content=block.content,
+                        ok=block.metadata.get("ok") is True,
+                        truncated=block.metadata.get("observation_truncated") is True,
+                        metadata=dict(block.metadata),
+                    )
+                )
+            elif (
+                block.block_type == "goal_feedback"
+                and block.metadata.get("goal_id") == goal_spec.goal_id
+            ):
+                feedback_blocks.append(block)
+
+        if not feedback_blocks:
+            return observations, 1, None, 0
+        latest = feedback_blocks[-1]
+        signature = latest.metadata.get("progress_signature")
+        repeat_count = latest.metadata.get("repeat_count")
+        attempt = latest.metadata.get("attempt")
+        if (
+            not isinstance(signature, str)
+            or not signature
+            or not isinstance(repeat_count, int)
+            or isinstance(repeat_count, bool)
+            or repeat_count < 1
+            or not isinstance(attempt, int)
+            or isinstance(attempt, bool)
+            or attempt < 1
+        ):
+            raise ValueError("invalid persisted goal feedback state")
+        return observations, attempt + 1, signature, repeat_count
