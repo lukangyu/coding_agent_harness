@@ -473,6 +473,36 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     assert json.loads(clear_result.stdout)["configured"] is False
 
 
+def test_credentials_cli_honors_environment_plaintext_opt_in(tmp_path):
+    env = {
+        **os.environ,
+        "LITTLE_CODE_CONFIG_HOME": str(tmp_path / "global"),
+        "LITTLE_CODE_PLAINTEXT_CREDENTIALS": "1",
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+    }
+    base = [sys.executable, "-m", "coding_agent_harness.cli", "credentials"]
+
+    configured = subprocess.run(
+        [*base, "set", "--global", "--provider", "openai", "--secret-stdin"],
+        input="environment-fallback-secret",
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    status = subprocess.run(
+        [*base, "status", "--global", "--provider", "openai"],
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+
+    assert configured.returncode == 0
+    assert json.loads(status.stdout)["configured"] is True
+    assert (tmp_path / "global" / "credentials.json").exists()
+
+
 def test_run_command_executes_mock_react_turn(tmp_path):
     model_script = tmp_path / "model.json"
     model_script.write_text(

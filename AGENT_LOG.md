@@ -528,3 +528,7 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   still-unmet WebUI and student-authored reflection requirements.
 - Final local verification before review: credential/provider/CLI integration
   passed with 168 focused tests and `make test` passed with 647 tests.
+- Stage-one compliance reviewer `Jason` found that argparse's default `False`
+  masked the environment plaintext opt-in and that process evidence claimed PR
+  completion too early. Added an isolated Null-Keyring subprocess regression,
+  fixed the parser precedence, and marked PR/CI evidence pending until real.
