@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
-from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.credentials import CredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.openai_provider import OpenAIModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider
@@ -16,7 +16,7 @@ class ModelProviderFactory:
         settings: dict[str, Any],
         *,
         model_script: list[dict[str, Any]] | None = None,
-        credential_store: ModelCredentialStore | None = None,
+        credential_store: CredentialStore | None = None,
     ) -> ModelProvider:
         provider_id = str(settings.get("provider", "mock"))
         if provider_id == "mock":
@@ -154,6 +154,6 @@ def create_model_provider(
     settings: dict[str, Any],
     *,
     model_script: list[dict[str, Any]] | None = None,
-    credential_store: ModelCredentialStore | None = None,
+    credential_store: CredentialStore | None = None,
 ) -> ModelProvider:
     return ModelProviderFactory().create(settings, model_script=model_script, credential_store=credential_store)

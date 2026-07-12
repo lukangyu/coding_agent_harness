@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "A self-coded deterministic coding agent harness for AI4SE."
 requires-python = ">=3.11"
 dependencies = [
+  "keyring>=25,<26",
   "textual>=0.80,<2",
 ]
 

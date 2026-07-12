@@ -5,7 +5,7 @@ import urllib.error
 
 import pytest
 
-from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.credentials import PlaintextFileCredentialStore
 from coding_agent_harness.model.factory import ModelProviderFactory
 from coding_agent_harness.model.openai_provider import OpenAIModelProvider, UrllibJSONTransport
 from coding_agent_harness.model.provider import ModelError
@@ -622,7 +622,7 @@ def test_openai_transport_classifies_retryable_transport_errors(
 
 
 def test_factory_creates_openai_provider_from_credential_store(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
     credential_store.set("openai", "sk-factory")
 
     provider = ModelProviderFactory().create(
@@ -634,7 +634,7 @@ def test_factory_creates_openai_provider_from_credential_store(tmp_path):
 
 
 def test_factory_creates_openai_compatible_provider_with_custom_endpoint_model_and_protocol(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
     credential_store.set("openai_compatible", "relay-secret")
 
     provider = ModelProviderFactory().create(
@@ -657,7 +657,7 @@ def test_factory_creates_openai_compatible_provider_with_custom_endpoint_model_a
 
 
 def test_factory_allows_responses_protocol_for_openai_compatible_provider(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
     credential_store.set("openai_compatible", "relay-secret")
 
     provider = ModelProviderFactory().create(
@@ -674,7 +674,7 @@ def test_factory_allows_responses_protocol_for_openai_compatible_provider(tmp_pa
 
 
 def test_factory_enables_openai_streaming_only_for_strict_true(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / "credentials.json")
     credential_store.set("openai_compatible", "relay-secret")
 
     provider = ModelProviderFactory().create(
@@ -719,7 +719,7 @@ def test_factory_enables_openai_streaming_only_for_strict_true(tmp_path):
     ],
 )
 def test_factory_rejects_invalid_openai_compatible_configuration(tmp_path, settings):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
     credential_store.set("openai_compatible", "relay-secret")
 
     with pytest.raises(ModelError) as exc:
@@ -785,7 +785,7 @@ def test_factory_rejects_invalid_retry_configuration(retry_settings):
 
 
 def test_factory_fails_closed_when_openai_credentials_missing(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
 
     with pytest.raises(ModelError) as exc:
         ModelProviderFactory().create({"provider": "openai", "model": "gpt-test"}, credential_store=credential_store)
@@ -795,7 +795,7 @@ def test_factory_fails_closed_when_openai_credentials_missing(tmp_path):
 
 
 def test_factory_requires_explicit_openai_model_id(tmp_path):
-    credential_store = ModelCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
+    credential_store = PlaintextFileCredentialStore(tmp_path / ".coding-agent" / "credentials.json")
     credential_store.set("openai", "sk-factory")
 
     with pytest.raises(ModelError) as exc:

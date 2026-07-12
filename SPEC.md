@@ -132,8 +132,9 @@ As an explicit plaintext fallback, the user-level `settings.toml` may contain
 `model.api_key`. ConfigLoader must remove this field before normalized settings,
 hashes, Runtime options, events, or telemetry are constructed. Workspace
 `settings.toml` must reject `model.api_key` to reduce accidental Git commits.
-The global-file fallback is documented as plaintext and is lower assurance than
-the owner-only credential store.
+The default credential path is the operating-system Keyring. The global-file
+fallback is documented as plaintext, is lower assurance, and is read only when
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1` is explicitly enabled.
 
 Each run uses an immutable `ConfigSnapshot`.
 Runtime construction receives settings explicitly from this snapshot. MVP settings include `agent.profile`, `runtime.max_turns`, `tools.visible`, model provider metadata, `context.max_tokens`, and disabled-by-default `context.compression` policy defaults; config must not be read as hidden global state inside the run loop. CLI run paths resolve the profile, exact system/profile/Skill prompts, skill-projected tool menu, model identity, and context options before runtime construction. When compression is enabled, CLI assembly constructs `CompressionPolicy` and `ModelContextCompressor` over the selected provider and exact configured prompt version before the run starts.
@@ -317,7 +318,8 @@ stream = true # optional; defaults to false
 ```
 
 `model` is an opaque provider model id and is sent unchanged. The compatible
-provider reads its key from `credentials.json` under `openai_compatible`; the
+provider reads its key from the selected `CredentialStore` under
+`openai_compatible`; the
 URL, model id, protocol, timeout, and credential id are validated before any
 network call. Keys and authorization headers never belong in TOML. `openai`
 continues to default to the official Responses API, while
@@ -601,7 +603,10 @@ This protected workspace-read rule does not confine `run_command`. Deterministic
 
 MVP deterministic tests use `MockModelProvider` and require no credentials.
 
-`ModelCredentialStore` provides the local workspace credential boundary for future real providers. It stores provider secrets under `.coding-agent/credentials.json`, keeps secrets out of `ConfigSnapshot`, and exposes only safe status fields:
+`ModelCredentialStore` uses the operating-system Keyring as the default local
+credential boundary. It separates global and workspace accounts, hashes the
+canonical workspace path into a non-reversible namespace, keeps secrets out of
+project files and `ConfigSnapshot`, and exposes only safe status fields:
 
 - `provider_id`
 - `configured`
@@ -615,7 +620,12 @@ using literal `WORKSPACE` and `--secret-stdin`. The setup flow documents set,
 value-free status, update by setting again, and clear. No actual workspace path
 or secret is copied into remediation output.
 
-The current store is a Git-ignored plaintext JSON file with best-effort owner-only `0600` permissions, not an encrypted secret store. Local users or processes with sufficient filesystem access remain in the credential threat model.
+Keyring backend failures become stable `credential_store_unavailable` errors
+without raw backend text or Secret values; there is no silent downgrade. An
+explicit `PlaintextFileCredentialStore` compatibility path is available only
+through `--plaintext-fallback` or
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`. It writes a Git-ignored JSON file with
+best-effort `0600` permissions and remains inside the documented threat model.
 
 Future real provider support must still include:
 
@@ -702,7 +712,10 @@ Contracts are defined in:
 
 The MVP ships with mock-provider tests first. Real providers are interface-compatible but not required for grading the core deterministic mechanisms.
 
-When real providers are added, secrets must be outside committed files.
+Real Provider secrets are stored in the operating-system Keyring by default.
+Set/status/update/clear never reveal values. Headless environments may opt into
+the documented owner-only plaintext fallback, but it is never selected
+silently and must remain outside committed files.
 
 ### Distribution
 

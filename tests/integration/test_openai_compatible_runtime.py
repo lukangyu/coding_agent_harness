@@ -3,10 +3,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 from coding_agent_harness.cli import _runtime_from_workspace
-from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.credentials import PlaintextFileCredentialStore
 
 
-def test_runtime_uses_local_openai_compatible_chat_endpoint_with_custom_model(tmp_path):
+def test_runtime_uses_local_openai_compatible_chat_endpoint_with_custom_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITTLE_CODE_PLAINTEXT_CREDENTIALS", "1")
     received = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -60,7 +61,7 @@ def test_runtime_uses_local_openai_compatible_chat_endpoint_with_custom_model(tm
             'model = "relay/custom-model"\n',
             encoding="utf-8",
         )
-        ModelCredentialStore(config_dir / "credentials.json").set(
+        PlaintextFileCredentialStore(config_dir / "credentials.json").set(
             "openai_compatible",
             "local-relay-key",
         )
@@ -85,7 +86,8 @@ def test_runtime_uses_local_openai_compatible_chat_endpoint_with_custom_model(tm
     )
 
 
-def test_runtime_uses_local_openai_compatible_chat_sse_stream(tmp_path):
+def test_runtime_uses_local_openai_compatible_chat_sse_stream(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITTLE_CODE_PLAINTEXT_CREDENTIALS", "1")
     received = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -137,7 +139,7 @@ def test_runtime_uses_local_openai_compatible_chat_sse_stream(tmp_path):
             'model = "relay/stream-model"\nstream = true\n',
             encoding="utf-8",
         )
-        ModelCredentialStore(config_dir / "credentials.json").set(
+        PlaintextFileCredentialStore(config_dir / "credentials.json").set(
             "openai_compatible", "local-relay-key"
         )
 

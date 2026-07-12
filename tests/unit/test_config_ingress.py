@@ -1,4 +1,6 @@
 import json
+import os
+from unittest.mock import patch
 
 import pytest
 
@@ -19,7 +21,7 @@ from coding_agent_harness.ingress.requests import (
     UserInputSubmitted,
     UserMessageSubmitted,
 )
-from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.credentials import ModelCredentialStore, PlaintextFileCredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
@@ -713,7 +715,8 @@ def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path
     }
     assert call["model_script"] is None
     assert isinstance(call["credential_store"], ModelCredentialStore)
-    assert call["credential_store"].path == tmp_path / ".coding-agent" / "credentials.json"
+    assert call["credential_store"].scope == "workspace"
+    assert call["credential_store"].namespace != "default"
     assert runtime.model is factory.provider
     assert runtime.model_provider_id == "openai"
     assert runtime.model_id == "gpt-test"
@@ -732,12 +735,13 @@ def test_cli_runtime_uses_global_model_config_and_credentials_in_fresh_workspace
         'model = "global-model"\nstream = true\n',
         encoding="utf-8",
     )
-    ModelCredentialStore(
+    PlaintextFileCredentialStore(
         global_dir / "credentials.json", scope="global"
     ).set("openai_compatible", "global-secret")
     factory = RecordingProviderFactory()
 
-    runtime = _runtime_from_workspace(tmp_path / "fresh-workspace", None, provider_factory=factory)
+    with patch.dict(os.environ, {"LITTLE_CODE_PLAINTEXT_CREDENTIALS": "1"}):
+        runtime = _runtime_from_workspace(tmp_path / "fresh-workspace", None, provider_factory=factory)
 
     call = factory.calls[0]
     assert call["settings"]["provider"] == "openai_compatible"

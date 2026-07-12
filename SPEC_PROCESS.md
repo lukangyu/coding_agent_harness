@@ -220,14 +220,15 @@ narrow/short terminal behavior.
 | Dangerous-call demo | `test_demo_guardrail_intercepts_dangerous_action` proves no `ToolExecutionStarted` | verified |
 | Causal feedback demo | `ObservationAwareProvider` selects `finish` only after the second request contains classified failure feedback | verified |
 | Third deep-mechanism demo | `test_demo_hidden_tool_denial` proves visibility policy interception | verified |
-| Mock/offline core tests | `make test` completed with 573 tests without provider credentials or model network calls | verified |
+| Mock/offline core tests | `make test` runs without provider credentials or model network calls; latest count is recorded in `AGENT_LOG.md` and CI | verified |
 | SPEC required sections | `SPEC.md` sections 1-14 include architecture, data, security, observability, mechanisms, acceptance, and risks | verified |
-| Executable PLAN | Current Tasks C1-C15 each contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS for the course baseline and deterministic TUI tests for C15 | verified |
-| Process evidence | Structured `AGENT_LOG.md` index and `docs/cold_start_validation.md` preserve initial/follow-up blockers and final independent PASS | verified |
-| Credentials | stdin set, value-free status, update, clear, first-run remediation, protected read path, plaintext fallback warning, and secret-suppression tests | verified |
-| CI | `.gitlab-ci.yml` contains required `unit-test` and separate `container-build` | verified |
+| Executable PLAN | Current Tasks C1-C27 contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS covers the course baseline | verified |
+| Process evidence | Structured `AGENT_LOG.md` and cold-start review exist, but historical implementation used no GitHub PRs and limited implementation subagents; C27 restores branch/worker/PR review evidence without rewriting history | partial |
+| Credentials | OS Keyring default, stdin set, value-free status, update, clear, stable backend failure, protected reads, explicit plaintext fallback, and secret-suppression tests | verified |
+| CI | `.gitlab-ci.yml` contains required `unit-test`; GitHub Actions tests, packages, and builds/publishes the container | verified |
 | Distribution | wheel/console Quick Start passed in an isolated venv; Docker assets are regression-tested and CI builds the image | verified with local Docker registry limitation documented |
-| Required documents | SPEC, PLAN, SPEC_PROCESS, README, AGENT_LOG, REFLECTION, assignment summary, Docker/CI/package assets are present and non-empty | verified |
+| Required documents | SPEC, PLAN, SPEC_PROCESS, README, AGENT_LOG, assignment summary, Docker/CI/package assets are substantive; `REFLECTION.md` remains an English placeholder pending the student's Chinese 1500-2500 character report | partial |
+| WebUI and public deployment URL | User explicitly excluded WebUI from C27; TUI and GHCR image are not substitutes for a deployed Web application | unmet |
 
 Local Docker build reached base-image metadata resolution but Docker Hub reset
 the connection. This does not weaken the independently verified wheel
@@ -303,3 +304,6 @@ Latest `make test`: 619 passed.
 | 2026-07-11 | Map user conversations to Sessions; keep Thread lifecycle internal and expose Workers read-only. | accepted |
 | 2026-07-11 | Add opt-in SSE streaming for OpenAI Responses and compatible Chat/Responses with final-only Tool dispatch. | accepted |
 | 2026-07-11 | Add global user config and credential fallback with workspace override precedence. | accepted |
+| 2026-07-12 | Replace default plaintext credentials with OS Keyring; retain plaintext only by explicit opt-in. | accepted |
+| 2026-07-12 | Do not implement WebUI in the final remediation despite the delivery requirement. | user decision; requirement remains unmet |
+| 2026-07-12 | Keep `REFLECTION.md` for student authorship rather than AI ghostwriting. | required by academic rules |

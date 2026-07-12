@@ -377,6 +377,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             "--provider",
             "openai",
             "--secret-stdin",
+            "--plaintext-fallback",
         ],
         input=secret,
         text=True,
@@ -401,6 +402,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             str(tmp_path),
             "--provider",
             "openai",
+            "--plaintext-fallback",
         ],
         text=True,
         capture_output=True,
@@ -422,6 +424,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             str(tmp_path),
             "--provider",
             "openai",
+            "--plaintext-fallback",
         ],
         text=True,
         capture_output=True,
@@ -439,7 +442,7 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     base = [sys.executable, "-m", "coding_agent_harness.cli", "credentials"]
 
     set_result = subprocess.run(
-        [*base, "set", "--global", "--provider", "openai_compatible", "--secret-stdin"],
+        [*base, "set", "--global", "--provider", "openai_compatible", "--secret-stdin", "--plaintext-fallback"],
         input=secret,
         text=True,
         capture_output=True,
@@ -452,7 +455,7 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     assert json.loads(set_result.stdout)["secret_ref"] == "global:openai_compatible"
 
     status_result = subprocess.run(
-        [*base, "status", "--global", "--provider", "openai_compatible"],
+        [*base, "status", "--global", "--provider", "openai_compatible", "--plaintext-fallback"],
         text=True,
         capture_output=True,
         check=False,
@@ -461,7 +464,7 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     assert json.loads(status_result.stdout)["configured"] is True
 
     clear_result = subprocess.run(
-        [*base, "clear", "--global", "--provider", "openai_compatible"],
+        [*base, "clear", "--global", "--provider", "openai_compatible", "--plaintext-fallback"],
         text=True,
         capture_output=True,
         check=False,

@@ -19,6 +19,7 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 | 2026-07-11T16:13:25+08:00 | Command risk Strategy | none (direct TDD) | Keep understood feedback automatic while requiring approval for destructive, network, publish, sensitive, composed, dynamic, malformed, and unknown commands. | `1b61576`, `68440cd`, `9ff8e4c`; no subagent output. | User prioritized software-engineering patterns without overdesign. | A focused injectable Strategy keeps Shell semantics out of policy orchestration and lets built-in risk run before Hooks. |
 | 2026-07-11T16:25:02+08:00 | Release readiness | none (direct TDD) | Add installed CLI, safe Docker context/application entry point, container CI, and a runnable Mock Quick Start. | `06e4913`, `3f43146`, `2b784e7`; no subagent output. | User requested a project that is not only course-complete but runnable and usable. | Distribution assets need executable contracts; application packaging is not process isolation. |
 | 2026-07-11T16:32:46+08:00 | Final process evidence and cold-start review | none (direct TDD) locally; independent reviewer separately | Add course-required process fields and obtain a context-free review using only SPEC, PLAN, and assignment requirements. | Design `849cf85`; independent reviewer id/output recorded in `docs/cold_start_validation.md`. | User required continued implementation through final completeness assessment. | Claims of independent validation need durable scope, reviewer identity, findings, and repository response. |
+| 2026-07-12T12:18:03+08:00 | C27 final credential and delivery compliance | direct TDD plus worker delegation | Replace plaintext-default credentials and make mandatory README evidence explicit. | Worker `Gauss` (`019f547d-39dd-7cb2-8d6a-5c9bfd47b37f`) implemented the injectable Keyring core and deterministic tests; parent integrated CLI/docs. | User explicitly excluded WebUI and requested AI-written reflection; WebUI remains unmet and reflection remains reserved for student authorship. | Compliance audits must distinguish a present file from a satisfied mechanism, especially for encrypted credentials, process history, and deployment. |
 
 ## 2026-07-10
 
@@ -518,3 +519,12 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   after the run surfaced Node 20 deprecation annotations.
 - A follow-up run showed the same annotation for artifact and Docker Actions;
   upgraded their remaining Node 20 major versions before final validation.
+- C27 replaced the default plaintext credential file with an injectable OS
+  Keyring store. Worker `Gauss` implemented the isolated core/tests; parent
+  review added stable secret-free backend failures, workspace Hash namespaces,
+  CLI secure defaults, and explicit-only plaintext compatibility.
+- Added exact README delivery sections, module directory map, dependency
+  license attribution, `.env` ignores, and honest process evidence for the
+  still-unmet WebUI and student-authored reflection requirements.
+- Final local verification before review: credential/provider/CLI integration
+  passed with 168 focused tests and `make test` passed with 647 tests.
