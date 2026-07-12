@@ -795,6 +795,10 @@ def test_openai_run_without_credentials_returns_safe_error(tmp_path):
         text=True,
         capture_output=True,
         check=False,
+        env={
+            **os.environ,
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        },
     )
 
     assert result.returncode == 2
@@ -833,6 +837,10 @@ def test_openai_compatible_run_without_credentials_returns_safe_setup_command(tm
         text=True,
         capture_output=True,
         check=False,
+        env={
+            **os.environ,
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        },
     )
 
     assert result.returncode == 2

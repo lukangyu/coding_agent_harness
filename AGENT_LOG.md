@@ -549,3 +549,8 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   credential scanning found no non-test matches.
 - Pushed `codex/final-delivery-compliance` and opened GitHub PR #1 with worker,
   reviewer, human-integration, verification, and known-unmet-item disclosure.
+- Initial PR CI failed only in two missing-credential subprocess tests because
+  clean GitHub runners have no Secret Service while the development host does.
+  Forced those tests to the Null Keyring backend so they deterministically test
+  missing credentials rather than host keyring availability; production still
+  fails closed with `credential_store_unavailable` when no secure backend exists.
