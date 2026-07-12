@@ -11,6 +11,7 @@ def test_package_declares_installed_cli_entry_point():
 
     assert project["project"]["scripts"]["coding-agent-harness"] == "coding_agent_harness.cli:main"
     assert project["project"]["scripts"]["little_code"] == "coding_agent_harness.cli:little_code_main"
+    assert project["project"]["version"] == "0.2.0"
 
 
 def test_dockerfile_builds_application_from_explicit_package_inputs():
@@ -84,6 +85,9 @@ def test_readme_contains_complete_first_run_credential_flow():
     assert "credentials status" in readme
     assert "credentials clear" in readme
     assert "再次执行 `credentials set` 可以更新" in readme
+    assert "操作系统 Keyring" in readme
+    assert "LITTLE_CODE_PLAINTEXT_CREDENTIALS=1" in readme
+    assert "--plaintext-fallback" in readme
     assert "明文回退存储" in readme
 
 
@@ -110,3 +114,38 @@ def test_readme_documents_openai_compatible_relay_setup():
     assert 'model = "relay-model-id"' in readme
     assert "--provider openai_compatible --secret-stdin" in readme
     assert "little_code" in readme
+
+
+def test_readme_contains_all_required_delivery_sections_and_directory_map():
+    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+    for heading in (
+        "## 项目简介",
+        "## 安装",
+        "## 运行",
+        "## 分发",
+        "## 目录结构",
+        "## 安全边界",
+    ):
+        assert heading in readme
+    assert "runtime/" in readme
+    assert "governance/" in readme
+    assert "tools/" in readme
+    assert "tests/" in readme
+
+
+def test_readme_attributes_third_party_dependencies_and_licenses():
+    readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "## 第三方依赖与许可证" in readme
+    assert "Textual" in readme
+    assert "Keyring" in readme
+    assert "MIT" in readme
+
+
+def test_gitignore_excludes_environment_secret_files():
+    ignored = (REPOSITORY_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    assert ".env" in ignored
+    assert ".env.*" in ignored
+    assert "!.env.example" in ignored

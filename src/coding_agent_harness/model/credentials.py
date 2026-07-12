@@ -6,7 +6,7 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -23,18 +23,134 @@ class ProviderCredentialStatus:
         }
 
 
-class ModelCredentialStore:
+class CredentialStore(Protocol):
+    def set(self, provider_id: str, secret: str) -> ProviderCredentialStatus: ...
+
+    def status(self, provider_id: str) -> ProviderCredentialStatus: ...
+
+    def clear(self, provider_id: str) -> ProviderCredentialStatus: ...
+
+    def get_secret(self, provider_id: str) -> str: ...
+
+
+class CredentialStoreError(RuntimeError):
+    """Stable public error for unavailable secure credential storage."""
+
+
+class KeyringBackend(Protocol):
+    def set_password(self, service_name: str, username: str, password: str) -> None: ...
+
+    def get_password(self, service_name: str, username: str) -> str | None: ...
+
+    def delete_password(self, service_name: str, username: str) -> None: ...
+
+
+class KeyringCredentialStore:
+    """Credential store backed by the operating system's configured keyring."""
+
+    def __init__(
+        self,
+        *,
+        keyring_backend: KeyringBackend | None = None,
+        service_name: str = "coding-agent-harness",
+        scope: str = "workspace",
+        namespace: str | None = None,
+        fallback: CredentialStore | None = None,
+    ) -> None:
+        _validate_scope(scope)
+        if scope == "workspace" and not namespace:
+            raise ValueError("workspace credential namespace is required")
+        resolved_namespace = namespace or "user"
+        if not service_name or not resolved_namespace or ":" in resolved_namespace:
+            raise ValueError("credential service name and namespace must be non-empty")
+        self.keyring_backend = (
+            keyring_backend if keyring_backend is not None else _system_keyring_backend()
+        )
+        self.service_name = service_name
+        self.scope = scope
+        self.namespace = resolved_namespace
+        self.fallback = fallback
+
+    def set(self, provider_id: str, secret: str) -> ProviderCredentialStatus:
+        _validate_provider_id(provider_id)
+        if not secret:
+            raise ValueError("credential secret must not be empty")
+        try:
+            self.keyring_backend.set_password(
+                self.service_name,
+                self._account_name(provider_id),
+                secret,
+            )
+        except Exception:
+            raise CredentialStoreError("secure credential storage unavailable") from None
+        return self.status(provider_id)
+
+    def status(self, provider_id: str) -> ProviderCredentialStatus:
+        _validate_provider_id(provider_id)
+        configured = self._read_secret(provider_id) is not None
+        if not configured and self.fallback is not None:
+            return self.fallback.status(provider_id)
+        return ProviderCredentialStatus(
+            provider_id=provider_id,
+            configured=configured,
+            secret_ref=self._secret_ref(provider_id),
+        )
+
+    def clear(self, provider_id: str) -> ProviderCredentialStatus:
+        _validate_provider_id(provider_id)
+        if self._read_secret(provider_id) is not None:
+            try:
+                self.keyring_backend.delete_password(
+                    self.service_name,
+                    self._account_name(provider_id),
+                )
+            except Exception:
+                raise CredentialStoreError("secure credential storage unavailable") from None
+        return self.status(provider_id)
+
+    def get_secret(self, provider_id: str) -> str:
+        _validate_provider_id(provider_id)
+        secret = self._read_secret(provider_id)
+        if secret is not None:
+            return secret
+        if self.fallback is not None:
+            return self.fallback.get_secret(provider_id)
+        raise KeyError(provider_id)
+
+    def _read_secret(self, provider_id: str) -> str | None:
+        try:
+            secret = self.keyring_backend.get_password(
+                self.service_name,
+                self._account_name(provider_id),
+            )
+        except Exception:
+            raise CredentialStoreError("secure credential storage unavailable") from None
+        return secret if isinstance(secret, str) and bool(secret) else None
+
+    def _account_name(self, provider_id: str) -> str:
+        return f"{self.scope}:{self.namespace}:{provider_id}"
+
+    def _secret_ref(self, provider_id: str) -> str:
+        return f"keyring:{self.scope}:{provider_id}"
+
+
+class ModelCredentialStore(KeyringCredentialStore):
+    """Default model credential store, secured by an OS keyring."""
+
+
+class PlaintextFileCredentialStore:
+    """Explicit compatibility store that persists secrets as plaintext JSON."""
+
     def __init__(
         self,
         path: str | Path,
         *,
         scope: str = "workspace",
-        fallback: "ModelCredentialStore | None" = None,
+        fallback: CredentialStore | None = None,
         plaintext_settings_path: str | Path | None = None,
     ) -> None:
         self.path = Path(path)
-        if scope not in {"workspace", "global"}:
-            raise ValueError("credential scope must be workspace or global")
+        _validate_scope(scope)
         self.scope = scope
         self.fallback = fallback
         self.plaintext_settings_path = (
@@ -42,7 +158,7 @@ class ModelCredentialStore:
         )
 
     def set(self, provider_id: str, secret: str) -> ProviderCredentialStatus:
-        self._validate_provider_id(provider_id)
+        _validate_provider_id(provider_id)
         if not secret:
             raise ValueError("credential secret must not be empty")
         payload = self._read()
@@ -54,13 +170,13 @@ class ModelCredentialStore:
         return self.status(provider_id)
 
     def status(self, provider_id: str) -> ProviderCredentialStatus:
-        self._validate_provider_id(provider_id)
+        _validate_provider_id(provider_id)
         configured = provider_id in self._read()
         if not configured and self._plaintext_secret(provider_id) is not None:
             return ProviderCredentialStatus(
                 provider_id=provider_id,
                 configured=True,
-                secret_ref=f"global_settings:{provider_id}",
+                secret_ref=f"plaintext:global_settings:{provider_id}",
             )
         if not configured and self.fallback is not None:
             return self.fallback.status(provider_id)
@@ -71,14 +187,14 @@ class ModelCredentialStore:
         )
 
     def clear(self, provider_id: str) -> ProviderCredentialStatus:
-        self._validate_provider_id(provider_id)
+        _validate_provider_id(provider_id)
         payload = self._read()
         payload.pop(provider_id, None)
         self._write(payload)
         return self.status(provider_id)
 
     def get_secret(self, provider_id: str) -> str:
-        self._validate_provider_id(provider_id)
+        _validate_provider_id(provider_id)
         payload = self._read()
         provider_payload = payload.get(provider_id)
         if not isinstance(provider_payload, dict) or not provider_payload.get("secret"):
@@ -106,12 +222,8 @@ class ModelCredentialStore:
         except OSError:
             pass
 
-    def _validate_provider_id(self, provider_id: str) -> None:
-        if re.fullmatch(r"[A-Za-z0-9_.-]+", provider_id) is None:
-            raise ValueError(f"invalid provider id: {provider_id}")
-
     def _secret_ref(self, provider_id: str) -> str:
-        return f"{self.scope}:{provider_id}"
+        return f"plaintext:{self.scope}:{provider_id}"
 
     def _plaintext_secret(self, provider_id: str) -> str | None:
         if self.scope != "global" or self.plaintext_settings_path is None:
@@ -129,3 +241,19 @@ class ModelCredentialStore:
             return None
         secret = model.get("api_key")
         return secret if isinstance(secret, str) and bool(secret) else None
+
+
+def _validate_provider_id(provider_id: str) -> None:
+    if re.fullmatch(r"[A-Za-z0-9_.-]+", provider_id) is None:
+        raise ValueError(f"invalid provider id: {provider_id}")
+
+
+def _validate_scope(scope: str) -> None:
+    if scope not in {"workspace", "global"}:
+        raise ValueError("credential scope must be workspace or global")
+
+
+def _system_keyring_backend() -> KeyringBackend:
+    import keyring
+
+    return keyring

@@ -10,7 +10,7 @@ Coding Agent = LLM + Harness
 
 LLM 负责生成下一步决策；Harness 负责决定模型能看到什么、能调用什么、调用是否安全、结果如何反馈、状态如何持久化，以及整个过程能否测试、回放和审计。
 
-## 项目定位
+## 项目简介
 
 本项目的设计目标是构建一个小而完整、机制可验证的 Coding Agent 内核：
 
@@ -89,6 +89,33 @@ ContextLedger
 | `events/`、`eval/`、`telemetry/` | JSONL 事件、回放不变量、Golden Trace 和指标 |
 | `config/`、`ingress/` | 不可变配置快照和外部输入边界 |
 | `tui/` | Textual 终端界面和 Workspace Backend；只适配输入与展示，不实现另一套 Runtime |
+
+## 目录结构
+
+```text
+src/coding_agent_harness/
+  runtime/       # 唯一 ReAct 主循环、Turn 协调与 Worker 执行
+  model/         # Provider 协议、OpenAI 适配、重试与凭据端口
+  decision/      # 模型决策解析、校验、修复与 ToolCall 标准化
+  tools/         # 统一 Tool、ToolRegistry 与内置能力元数据
+  governance/    # 可见性、命令风险、Hook 与一次性审批状态机
+  context/       # Append-only ContextLedger、投影与压缩检查点
+  session/       # 用户会话持久化
+  thread/        # 主 Thread、WorkerThread 与生命周期服务
+  execution/     # 已批准命令分发、Sandbox Policy 与 Handler
+  workspace/     # 代码库查询与符号读取
+  memory/        # Thread/Session 范围记忆与检索
+  goal/          # 显式 GoalSpec、证据评估与继续反馈
+  events/        # JSONL 事件存储
+  eval/          # Replay invariants 与 Golden Trace
+  tui/           # Textual 终端交互界面
+tests/
+  unit/          # 确定性机制单元测试
+  integration/   # Mock LLM、CLI、TUI 与必需机制演示
+```
+
+`workspace/`、`execution/`、`thread/` 等是统一 Tool 层背后的实现域，
+不是并列能力系统。Runtime 只能通过 `ToolRegistry` 调用这些能力。
 
 ## 为什么这样架构
 
@@ -247,6 +274,10 @@ python -m pip install -e ".[dev]"
 ```
 
 安装后可直接使用 `coding-agent-harness`；也可以在源码环境中使用 `python -m coding_agent_harness.cli`。
+
+## 运行
+
+推荐先运行离线 Mock 流程确认安装和工作区权限，再配置真实 Provider。
 
 ## 快速开始
 
@@ -474,7 +505,46 @@ coding-agent-harness credentials status --workspace . --provider openai
 coding-agent-harness credentials clear --workspace . --provider openai
 ```
 
-凭据保存在 Git 已忽略的 `.coding-agent/credentials.json`，程序尽力设置为仅 Owner 可读写的 `0600`。这只是本地、Owner 限制的**明文回退存储**，不是加密 Keychain；拥有足够文件系统权限的本地用户或进程仍可读取。`--secret-stdin` 仅避免 Secret 出现在命令参数中。事件、Observation、Telemetry 和 Artifact 不记录凭据值。
+默认情况下，凭据保存在**操作系统 Keyring**，服务名为
+`coding-agent-harness`。macOS 使用 Keychain，Windows 使用 Credential
+Locker，Linux 使用 Secret Service；工作区凭据使用规范化工作区路径的 Hash
+隔离，全局凭据使用独立账户名。程序不会把 Key 写入项目文件、ConfigSnapshot、
+事件、Observation、Telemetry 或 Artifact。`--secret-stdin` 避免 Secret
+出现在命令参数中；若系统没有可用的安全后端，CLI 会返回稳定的
+`credential_store_unavailable`，不会静默降级为明文。
+
+无 Secret Service 的最小容器或无桌面服务器可以显式选择兼容模式。该模式是
+Owner 权限限制的**明文回退存储**，安全性低于 Keyring：
+
+```bash
+printf "%s" "$OPENAI_API_KEY" | coding-agent-harness credentials set \
+  --workspace . --provider openai --secret-stdin --plaintext-fallback
+LITTLE_CODE_PLAINTEXT_CREDENTIALS=1 \
+  coding-agent-harness run --workspace . --message "inspect README"
+```
+
+只有 `--plaintext-fallback` 或
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1` 明确出现时，程序才会读取
+`.coding-agent/credentials.json`。文件应保持 `0600` 且绝不能提交 Git。
+
+### 0.2.0 凭据迁移
+
+`0.2.0` 将公开的 `ModelCredentialStore` 从路径参数明文存储升级为 Keyring
+存储，这是有意的安全 API 变更。嵌入方若确实需要旧行为，应显式改用
+`PlaintextFileCredentialStore(path)`。CLI 用户可重新执行默认
+`credentials set` 把 Key 写入 Keyring，再清除旧文件。
+
+状态中的 `secret_ref` 会区分 `keyring:workspace:*`、
+`keyring:global:*`、`plaintext:workspace:*` 和 `plaintext:global:*`。如果环境
+长期设置了 `LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`，可用 `--keyring` 临时
+覆盖它，分别检查或清除两个 backend：
+
+```bash
+coding-agent-harness credentials status --global --provider openai --keyring
+coding-agent-harness credentials clear  --global --provider openai --keyring
+coding-agent-harness credentials status --global --provider openai --plaintext-fallback
+coding-agent-harness credentials clear  --global --provider openai --plaintext-fallback
+```
 
 ## OpenAI 兼容中转站
 
@@ -482,7 +552,7 @@ coding-agent-harness credentials clear --workspace . --provider openai
 
 ```text
 ~/.config/little_code/settings.toml
-~/.config/little_code/credentials.json
+操作系统 Keyring：service = coding-agent-harness，scope = global
 ```
 
 优先级为：内置默认值 < 全局配置 < 当前项目 `.coding-agent/settings.toml`。
@@ -509,7 +579,7 @@ coding-agent-harness credentials clear --global --provider openai_compatible
 使用 `--workspace PATH` 设置的项目凭据优先于全局凭据，适合某个项目需要
 单独账号的情况。全局和项目 Secret 不会被自动复制。
 
-也可以按明确的明文风险接受方式，直接在全局 `settings.toml` 中填写：
+仅在显式接受明文风险时，也可以在全局 `settings.toml` 中填写：
 
 ```toml
 [model]
@@ -521,7 +591,9 @@ api_key = "在这里填写 API Key"
 出现 `api_key` 会被拒绝。ConfigLoader 会在创建 ConfigSnapshot 前删除该
 字段，因此它不会进入配置 Hash、Runtime、事件或 Telemetry。但文件仍是
 本地明文，拥有相应文件系统权限的进程可以读取；使用后请确保权限为
-`0600`。若使用这种方式，清除凭据需要手工删除 `api_key` 行。
+`0600`。运行时还必须显式设置
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`，否则该字段不会被读取。若使用这种
+方式，清除凭据需要手工删除 `api_key` 行。
 
 支持使用 OpenAI-compatible 中转站、自定义模型名称和两种 OpenAI 请求格式。创建或修改 `.coding-agent/settings.toml`：
 
@@ -623,7 +695,9 @@ pytest tests/integration/test_required_demos.py -q
 
 测试覆盖 ReAct、Decision、Tool Dispatch、Governance、审批恢复、失败反馈、Memory、Worker、Goal、Context Compression、Provider Retry、Replay、Golden Trace、Credential 和 CLI 分发流程。
 
-## Docker 与分发
+## 分发
+
+### Docker、Wheel 与 GHCR
 
 项目支持 Python wheel/Console Script 和应用容器两种分发路径：
 
@@ -686,6 +760,21 @@ GitHub Release。发布使用 GitHub 自动生成的 `GITHUB_TOKEN`，不需要�
 - Web UI、Remote MCP、动态 Plugin/Skill 热加载尚未实现。
 
 这些限制是刻意保留的工程边界：MVP 优先把核心 Agent 机制做成可运行、可测试、可解释的代码，而不是过早引入分布式 Actor、向量数据库或复杂插件平台。
+
+## 第三方依赖与许可证
+
+本项目 Harness 主循环、Tool 分发、Governance、Context、Memory、Goal 和
+Replay 机制均由仓库自行实现，没有使用现成 Agent Runner。直接运行时依赖：
+
+| 依赖 | 用途 | 许可证 |
+| --- | --- | --- |
+| Python | 语言与标准库 | PSF License |
+| Textual | TUI 渲染与交互 | MIT License |
+| Keyring | 操作系统安全凭据接口 | MIT License |
+| SecretStorage | Linux Secret Service 后端 | BSD-3-Clause License |
+
+测试与构建工具包括 pytest、pytest-asyncio 和 setuptools；各依赖仍受其自身
+许可证约束。项目未复制第三方 Agent Framework 或 Agent Loop 源代码。
 
 ## 项目文档
 

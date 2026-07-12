@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -23,7 +25,14 @@ from coding_agent_harness.governance.hooks import (
 )
 from coding_agent_harness.ingress.requests import ApprovalSubmitted, CancelRequested, UserInputSubmitted
 from coding_agent_harness.ids import DeterministicIdProvider
-from coding_agent_harness.model.credentials import ModelCredentialStore, ProviderCredentialStatus
+from coding_agent_harness.model.credentials import (
+    CredentialStore,
+    CredentialStoreError,
+    KeyringBackend,
+    ModelCredentialStore,
+    PlaintextFileCredentialStore,
+    ProviderCredentialStatus,
+)
 from coding_agent_harness.model.factory import ModelProviderFactory
 from coding_agent_harness.model.provider import ModelError, ModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
@@ -97,16 +106,37 @@ def main() -> int:
     credential_set_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_set.add_argument("--provider", required=True)
     credential_set.add_argument("--secret-stdin", action="store_true", required=True)
+    credential_set_backend = credential_set.add_mutually_exclusive_group()
+    credential_set_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_set_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
     credential_status = credential_subparsers.add_parser("status")
     credential_status_scope = credential_status.add_mutually_exclusive_group(required=True)
     credential_status_scope.add_argument("--workspace")
     credential_status_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_status.add_argument("--provider", required=True)
+    credential_status_backend = credential_status.add_mutually_exclusive_group()
+    credential_status_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_status_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
     credential_clear = credential_subparsers.add_parser("clear")
     credential_clear_scope = credential_clear.add_mutually_exclusive_group(required=True)
     credential_clear_scope.add_argument("--workspace")
     credential_clear_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_clear.add_argument("--provider", required=True)
+    credential_clear_backend = credential_clear.add_mutually_exclusive_group()
+    credential_clear_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_clear_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
 
     session = subparsers.add_parser("session")
     session_subparsers = session.add_subparsers(dest="session_command", required=True)
@@ -185,6 +215,9 @@ def main() -> int:
     except ConfigLoadError as exc:
         _print_bootstrap_error(exc.code, None)
         return 2
+    except CredentialStoreError:
+        _print_bootstrap_error("credential_store_unavailable", None)
+        return 2
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -213,9 +246,12 @@ def _dispatch(args: argparse.Namespace) -> int:
         return 2
     if args.command == "credentials":
         store = (
-            _global_credential_store()
+            _global_credential_store(plaintext_fallback=args.plaintext_fallback)
             if args.global_scope
-            else _credential_store(Path(args.workspace))
+            else _credential_store(
+                Path(args.workspace),
+                plaintext_fallback=args.plaintext_fallback,
+            )
         )
         if args.credential_command == "set":
             status = store.set(args.provider, sys.stdin.read().strip())
@@ -714,19 +750,53 @@ def _pending_control_thread_id(
     return explicit_thread_id or stored_thread_id
 
 
-def _credential_store(workspace: Path) -> ModelCredentialStore:
+def _credential_store(
+    workspace: Path,
+    *,
+    plaintext_fallback: bool | None = None,
+    keyring_backend: KeyringBackend | None = None,
+) -> CredentialStore:
+    use_plaintext = _plaintext_credentials_enabled(plaintext_fallback)
+    if use_plaintext:
+        return PlaintextFileCredentialStore(
+            workspace / ".coding-agent" / "credentials.json",
+            fallback=_global_credential_store(plaintext_fallback=True),
+        )
+    workspace_identity = str(workspace.expanduser().resolve())
+    namespace = hashlib.sha256(workspace_identity.encode("utf-8")).hexdigest()[:24]
     return ModelCredentialStore(
-        workspace / ".coding-agent" / "credentials.json",
-        fallback=_global_credential_store(),
+        scope="workspace",
+        namespace=namespace,
+        fallback=_global_credential_store(
+            plaintext_fallback=False,
+            keyring_backend=keyring_backend,
+        ),
+        keyring_backend=keyring_backend,
     )
 
 
-def _global_credential_store() -> ModelCredentialStore:
+def _global_credential_store(
+    *,
+    plaintext_fallback: bool | None = None,
+    keyring_backend: KeyringBackend | None = None,
+) -> CredentialStore:
+    if _plaintext_credentials_enabled(plaintext_fallback):
+        return PlaintextFileCredentialStore(
+            global_credentials_path(),
+            scope="global",
+            plaintext_settings_path=global_settings_path(),
+        )
     return ModelCredentialStore(
-        global_credentials_path(),
         scope="global",
-        plaintext_settings_path=global_settings_path(),
+        namespace="user",
+        keyring_backend=keyring_backend,
     )
+
+
+def _plaintext_credentials_enabled(explicit: bool | None) -> bool:
+    if explicit is not None:
+        return explicit
+    return os.environ.get("LITTLE_CODE_PLAINTEXT_CREDENTIALS") == "1"
 
 
 def _credential_status_to_dict(status: ProviderCredentialStatus) -> dict:

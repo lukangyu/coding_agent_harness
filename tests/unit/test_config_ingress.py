@@ -1,4 +1,6 @@
 import json
+import os
+from unittest.mock import patch
 
 import pytest
 
@@ -8,6 +10,7 @@ from coding_agent_harness.cli import (
     _agent_runtime_options,
     _context_runtime_options,
     _hook_runtime_options,
+    _credential_store,
     _runtime_from_workspace,
 )
 from coding_agent_harness.config.loader import ConfigLoadError, ConfigLoader
@@ -19,11 +22,25 @@ from coding_agent_harness.ingress.requests import (
     UserInputSubmitted,
     UserMessageSubmitted,
 )
-from coding_agent_harness.model.credentials import ModelCredentialStore
+from coding_agent_harness.model.credentials import ModelCredentialStore, PlaintextFileCredentialStore
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.prompts.registry import PromptRegistry
 from coding_agent_harness.runtime.react_runtime import ReActRuntime
 from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry
+
+
+class InMemoryKeyringBackend:
+    def __init__(self):
+        self.passwords = {}
+
+    def set_password(self, service_name, username, password):
+        self.passwords[(service_name, username)] = password
+
+    def get_password(self, service_name, username):
+        return self.passwords.get((service_name, username))
+
+    def delete_password(self, service_name, username):
+        self.passwords.pop((service_name, username), None)
 
 
 def test_config_loader_normalizes_malformed_settings_without_source_content(tmp_path):
@@ -37,6 +54,21 @@ def test_config_loader_normalizes_malformed_settings_without_source_content(tmp_
 
     assert exc.value.code == "configuration_invalid"
     assert "must-not-appear" not in str(exc.value)
+
+
+def test_cli_secure_store_construction_supports_injected_keyring_lifecycle(tmp_path):
+    backend = InMemoryKeyringBackend()
+    store = _credential_store(
+        tmp_path,
+        plaintext_fallback=False,
+        keyring_backend=backend,
+    )
+
+    configured = store.set("openai", "injected-secret")
+
+    assert configured.secret_ref == "keyring:workspace:openai"
+    assert store.get_secret("openai") == "injected-secret"
+    assert store.clear("openai").configured is False
 
 
 class RecordingProviderFactory:
@@ -713,7 +745,8 @@ def test_cli_runtime_assembles_real_provider_with_workspace_credentials(tmp_path
     }
     assert call["model_script"] is None
     assert isinstance(call["credential_store"], ModelCredentialStore)
-    assert call["credential_store"].path == tmp_path / ".coding-agent" / "credentials.json"
+    assert call["credential_store"].scope == "workspace"
+    assert call["credential_store"].namespace != "default"
     assert runtime.model is factory.provider
     assert runtime.model_provider_id == "openai"
     assert runtime.model_id == "gpt-test"
@@ -732,12 +765,13 @@ def test_cli_runtime_uses_global_model_config_and_credentials_in_fresh_workspace
         'model = "global-model"\nstream = true\n',
         encoding="utf-8",
     )
-    ModelCredentialStore(
+    PlaintextFileCredentialStore(
         global_dir / "credentials.json", scope="global"
     ).set("openai_compatible", "global-secret")
     factory = RecordingProviderFactory()
 
-    runtime = _runtime_from_workspace(tmp_path / "fresh-workspace", None, provider_factory=factory)
+    with patch.dict(os.environ, {"LITTLE_CODE_PLAINTEXT_CREDENTIALS": "1"}):
+        runtime = _runtime_from_workspace(tmp_path / "fresh-workspace", None, provider_factory=factory)
 
     call = factory.calls[0]
     assert call["settings"]["provider"] == "openai_compatible"

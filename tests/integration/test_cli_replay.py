@@ -4,6 +4,7 @@ import json
 import os
 
 from coding_agent_harness.eval.replay import evaluate_replay_invariants
+from coding_agent_harness.model.credentials import PlaintextFileCredentialStore
 
 
 def test_cli_config_check(tmp_path):
@@ -377,6 +378,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             "--provider",
             "openai",
             "--secret-stdin",
+            "--plaintext-fallback",
         ],
         input=secret,
         text=True,
@@ -388,7 +390,11 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
     assert secret not in set_result.stdout
     assert secret not in set_result.stderr
     payload = json.loads(set_result.stdout)
-    assert payload == {"configured": True, "provider_id": "openai", "secret_ref": "workspace:openai"}
+    assert payload == {
+        "configured": True,
+        "provider_id": "openai",
+        "secret_ref": "plaintext:workspace:openai",
+    }
 
     status_result = subprocess.run(
         [
@@ -401,6 +407,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             str(tmp_path),
             "--provider",
             "openai",
+            "--plaintext-fallback",
         ],
         text=True,
         capture_output=True,
@@ -422,6 +429,7 @@ def test_credentials_cli_set_status_and_clear_without_printing_secret(tmp_path):
             str(tmp_path),
             "--provider",
             "openai",
+            "--plaintext-fallback",
         ],
         text=True,
         capture_output=True,
@@ -439,7 +447,7 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     base = [sys.executable, "-m", "coding_agent_harness.cli", "credentials"]
 
     set_result = subprocess.run(
-        [*base, "set", "--global", "--provider", "openai_compatible", "--secret-stdin"],
+        [*base, "set", "--global", "--provider", "openai_compatible", "--secret-stdin", "--plaintext-fallback"],
         input=secret,
         text=True,
         capture_output=True,
@@ -449,10 +457,10 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
 
     assert set_result.returncode == 0
     assert secret not in set_result.stdout
-    assert json.loads(set_result.stdout)["secret_ref"] == "global:openai_compatible"
+    assert json.loads(set_result.stdout)["secret_ref"] == "plaintext:global:openai_compatible"
 
     status_result = subprocess.run(
-        [*base, "status", "--global", "--provider", "openai_compatible"],
+        [*base, "status", "--global", "--provider", "openai_compatible", "--plaintext-fallback"],
         text=True,
         capture_output=True,
         check=False,
@@ -461,13 +469,81 @@ def test_credentials_cli_manages_explicit_global_scope(tmp_path):
     assert json.loads(status_result.stdout)["configured"] is True
 
     clear_result = subprocess.run(
-        [*base, "clear", "--global", "--provider", "openai_compatible"],
+        [*base, "clear", "--global", "--provider", "openai_compatible", "--plaintext-fallback"],
         text=True,
         capture_output=True,
         check=False,
         env=env,
     )
     assert json.loads(clear_result.stdout)["configured"] is False
+
+
+def test_credentials_cli_honors_environment_plaintext_opt_in(tmp_path):
+    env = {
+        **os.environ,
+        "LITTLE_CODE_CONFIG_HOME": str(tmp_path / "global"),
+        "LITTLE_CODE_PLAINTEXT_CREDENTIALS": "1",
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+    }
+    base = [sys.executable, "-m", "coding_agent_harness.cli", "credentials"]
+
+    configured = subprocess.run(
+        [*base, "set", "--global", "--provider", "openai", "--secret-stdin"],
+        input="environment-fallback-secret",
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    status = subprocess.run(
+        [*base, "status", "--global", "--provider", "openai"],
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+
+    assert configured.returncode == 0
+    assert json.loads(status.stdout)["configured"] is True
+    assert (tmp_path / "global" / "credentials.json").exists()
+
+
+def test_credentials_cli_keyring_flag_overrides_plaintext_environment(tmp_path):
+    env = {
+        **os.environ,
+        "LITTLE_CODE_CONFIG_HOME": str(tmp_path / "global"),
+        "LITTLE_CODE_PLAINTEXT_CREDENTIALS": "1",
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+    }
+    PlaintextFileCredentialStore(
+        tmp_path / "global" / "credentials.json",
+        scope="global",
+    ).set("openai", "plaintext-secret")
+
+    status = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_harness.cli",
+            "credentials",
+            "status",
+            "--global",
+            "--provider",
+            "openai",
+            "--keyring",
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+
+    assert status.returncode == 0
+    assert json.loads(status.stdout) == {
+        "configured": False,
+        "provider_id": "openai",
+        "secret_ref": "keyring:global:openai",
+    }
 
 
 def test_run_command_executes_mock_react_turn(tmp_path):
@@ -719,6 +795,10 @@ def test_openai_run_without_credentials_returns_safe_error(tmp_path):
         text=True,
         capture_output=True,
         check=False,
+        env={
+            **os.environ,
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        },
     )
 
     assert result.returncode == 2
@@ -757,6 +837,10 @@ def test_openai_compatible_run_without_credentials_returns_safe_setup_command(tm
         text=True,
         capture_output=True,
         check=False,
+        env={
+            **os.environ,
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        },
     )
 
     assert result.returncode == 2

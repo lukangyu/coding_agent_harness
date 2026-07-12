@@ -362,7 +362,8 @@ flow, and CLI/config/credential tests.
 **Implementation notes:** Config is the only provider source; Mock requires a
 script, real providers reject scripts; first-run errors direct users to
 `credentials set --secret-stdin`; status never reveals values; set/update/clear
-use owner-only plaintext fallback with explicit risk warning. Settings read,
+use the operating-system Keyring by default, with an explicitly selected
+owner-only plaintext compatibility fallback. Settings read,
 decode, or TOML parse failures become typed content-free bootstrap errors before
 provider/runtime construction.
 
@@ -510,7 +511,8 @@ scope selected by `--workspace` or `--global`. Tests must force an isolated
 global directory so developer credentials cannot affect deterministic runs.
 Allow `model.api_key` only in the global settings file as an explicit plaintext
 fallback; strip it before ConfigSnapshot creation and reject the same field in
-workspace settings.
+workspace settings. Runtime reads this fallback only when
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1` is explicitly enabled.
 
 **Failing test first:** prove global loading, project precedence, malformed
 global rejection, global credential CLI lifecycle, workspace credential
@@ -733,6 +735,35 @@ build when available, then `make test` and the first GitHub Actions run.
 
 **Dependencies:** C1, C14. **Parallel:** package and container jobs run in
 parallel after the test matrix succeeds.
+
+### Current Task C27: Final Credential And Delivery Compliance
+
+**Goal:** Replace the owner-only plaintext credential default with an
+operating-system Keyring, and make the remaining non-WebUI deliverables
+explicitly gradeable.
+
+**Files:** `model/credentials.py`, `model/factory.py`, `cli.py`, credential and
+distribution tests, `.gitignore`, `README.md`, `SPEC.md`, `PLAN.md`,
+`SPEC_PROCESS.md`, `AGENT_LOG.md`.
+
+**Implementation notes:** `ModelCredentialStore` uses Keyring with injectable
+backend, workspace Hash namespace, global fallback, stable safe errors, and no
+silent plaintext downgrade. `PlaintextFileCredentialStore` remains available
+only through `--plaintext-fallback` or
+`LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`. Add exact README delivery headings,
+directory structure, third-party licenses, and environment-secret ignores.
+The user explicitly excluded WebUI, so this task must record rather than hide
+that unmet item. Reflection remains student-authored.
+
+**Failing test first:** prove Keyring set/get/status/clear, scope isolation,
+fail-closed backend errors, explicit-only plaintext access, exact README
+sections/licenses, and `.env` exclusion.
+
+**Verification:** credential/provider/CLI/distribution tests, `make test`, two
+review passes, pull-request CI, and a final credential-history scan.
+
+**Dependencies:** C13, C18, C26. **Parallel:** credential core was delegated to
+worker `Gauss`; CLI/docs integration remained with the parent agent.
 
 ## Historical Baseline Plan
 
