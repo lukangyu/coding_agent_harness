@@ -626,6 +626,11 @@ explicit `PlaintextFileCredentialStore` compatibility path is available only
 through `--plaintext-fallback` or
 `LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`. It writes a Git-ignored JSON file with
 best-effort `0600` permissions and remains inside the documented threat model.
+Version `0.2.0` intentionally changes the exported `ModelCredentialStore` to
+the secure Keyring contract; legacy path-based integrations must explicitly use
+`PlaintextFileCredentialStore`. Status references include the backend kind so
+operators can inspect and clear Keyring and plaintext copies independently;
+`--keyring` overrides an environment-level plaintext selection.
 
 Future real provider support must still include:
 

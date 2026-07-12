@@ -28,6 +28,7 @@ from coding_agent_harness.ids import DeterministicIdProvider
 from coding_agent_harness.model.credentials import (
     CredentialStore,
     CredentialStoreError,
+    KeyringBackend,
     ModelCredentialStore,
     PlaintextFileCredentialStore,
     ProviderCredentialStatus,
@@ -105,19 +106,37 @@ def main() -> int:
     credential_set_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_set.add_argument("--provider", required=True)
     credential_set.add_argument("--secret-stdin", action="store_true", required=True)
-    credential_set.add_argument("--plaintext-fallback", action="store_true", default=None)
+    credential_set_backend = credential_set.add_mutually_exclusive_group()
+    credential_set_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_set_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
     credential_status = credential_subparsers.add_parser("status")
     credential_status_scope = credential_status.add_mutually_exclusive_group(required=True)
     credential_status_scope.add_argument("--workspace")
     credential_status_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_status.add_argument("--provider", required=True)
-    credential_status.add_argument("--plaintext-fallback", action="store_true", default=None)
+    credential_status_backend = credential_status.add_mutually_exclusive_group()
+    credential_status_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_status_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
     credential_clear = credential_subparsers.add_parser("clear")
     credential_clear_scope = credential_clear.add_mutually_exclusive_group(required=True)
     credential_clear_scope.add_argument("--workspace")
     credential_clear_scope.add_argument("--global", dest="global_scope", action="store_true")
     credential_clear.add_argument("--provider", required=True)
-    credential_clear.add_argument("--plaintext-fallback", action="store_true", default=None)
+    credential_clear_backend = credential_clear.add_mutually_exclusive_group()
+    credential_clear_backend.add_argument(
+        "--plaintext-fallback", dest="plaintext_fallback", action="store_const", const=True, default=None
+    )
+    credential_clear_backend.add_argument(
+        "--keyring", dest="plaintext_fallback", action="store_const", const=False
+    )
 
     session = subparsers.add_parser("session")
     session_subparsers = session.add_subparsers(dest="session_command", required=True)
@@ -735,6 +754,7 @@ def _credential_store(
     workspace: Path,
     *,
     plaintext_fallback: bool | None = None,
+    keyring_backend: KeyringBackend | None = None,
 ) -> CredentialStore:
     use_plaintext = _plaintext_credentials_enabled(plaintext_fallback)
     if use_plaintext:
@@ -747,13 +767,18 @@ def _credential_store(
     return ModelCredentialStore(
         scope="workspace",
         namespace=namespace,
-        fallback=_global_credential_store(plaintext_fallback=False),
+        fallback=_global_credential_store(
+            plaintext_fallback=False,
+            keyring_backend=keyring_backend,
+        ),
+        keyring_backend=keyring_backend,
     )
 
 
 def _global_credential_store(
     *,
     plaintext_fallback: bool | None = None,
+    keyring_backend: KeyringBackend | None = None,
 ) -> CredentialStore:
     if _plaintext_credentials_enabled(plaintext_fallback):
         return PlaintextFileCredentialStore(
@@ -764,6 +789,7 @@ def _global_credential_store(
     return ModelCredentialStore(
         scope="global",
         namespace="user",
+        keyring_backend=keyring_backend,
     )
 
 

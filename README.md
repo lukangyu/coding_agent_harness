@@ -527,6 +527,25 @@ LITTLE_CODE_PLAINTEXT_CREDENTIALS=1 \
 `LITTLE_CODE_PLAINTEXT_CREDENTIALS=1` 明确出现时，程序才会读取
 `.coding-agent/credentials.json`。文件应保持 `0600` 且绝不能提交 Git。
 
+### 0.2.0 凭据迁移
+
+`0.2.0` 将公开的 `ModelCredentialStore` 从路径参数明文存储升级为 Keyring
+存储，这是有意的安全 API 变更。嵌入方若确实需要旧行为，应显式改用
+`PlaintextFileCredentialStore(path)`。CLI 用户可重新执行默认
+`credentials set` 把 Key 写入 Keyring，再清除旧文件。
+
+状态中的 `secret_ref` 会区分 `keyring:workspace:*`、
+`keyring:global:*`、`plaintext:workspace:*` 和 `plaintext:global:*`。如果环境
+长期设置了 `LITTLE_CODE_PLAINTEXT_CREDENTIALS=1`，可用 `--keyring` 临时
+覆盖它，分别检查或清除两个 backend：
+
+```bash
+coding-agent-harness credentials status --global --provider openai --keyring
+coding-agent-harness credentials clear  --global --provider openai --keyring
+coding-agent-harness credentials status --global --provider openai --plaintext-fallback
+coding-agent-harness credentials clear  --global --provider openai --plaintext-fallback
+```
+
 ## OpenAI 兼容中转站
 
 模型配置支持用户级全局配置。默认位置为：

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
-from coding_agent_harness.model.credentials import CredentialStore
+from coding_agent_harness.model.credentials import CredentialStore, CredentialStoreError
 from coding_agent_harness.model.mock_provider import MockModelProvider
 from coding_agent_harness.model.openai_provider import OpenAIModelProvider
 from coding_agent_harness.model.provider import ModelError, ModelProvider
@@ -29,6 +29,12 @@ class ModelProviderFactory:
                 api_key = credential_store.get_secret(provider_id)
             except KeyError as exc:
                 raise ModelError(code="provider_credentials_missing", message="provider credentials are not configured", provider_id=provider_id) from exc
+            except CredentialStoreError as exc:
+                raise ModelError(
+                    code="credential_store_unavailable",
+                    message="secure credential storage is unavailable",
+                    provider_id=provider_id,
+                ) from exc
             provider = OpenAIModelProvider(
                 api_key=api_key,
                 provider_id=provider_id,

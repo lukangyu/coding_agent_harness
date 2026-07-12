@@ -5,7 +5,7 @@ import urllib.error
 
 import pytest
 
-from coding_agent_harness.model.credentials import PlaintextFileCredentialStore
+from coding_agent_harness.model.credentials import CredentialStoreError, PlaintextFileCredentialStore
 from coding_agent_harness.model.factory import ModelProviderFactory
 from coding_agent_harness.model.openai_provider import OpenAIModelProvider, UrllibJSONTransport
 from coding_agent_harness.model.provider import ModelError
@@ -791,6 +791,21 @@ def test_factory_fails_closed_when_openai_credentials_missing(tmp_path):
         ModelProviderFactory().create({"provider": "openai", "model": "gpt-test"}, credential_store=credential_store)
 
     assert exc.value.code == "provider_credentials_missing"
+    assert exc.value.provider_id == "openai"
+
+
+def test_factory_translates_secure_store_failure_to_model_error():
+    class UnavailableStore:
+        def get_secret(self, provider_id):
+            raise CredentialStoreError("secure credential storage unavailable")
+
+    with pytest.raises(ModelError) as exc:
+        ModelProviderFactory().create(
+            {"provider": "openai", "model": "gpt-test"},
+            credential_store=UnavailableStore(),
+        )
+
+    assert exc.value.code == "credential_store_unavailable"
     assert exc.value.provider_id == "openai"
 
 

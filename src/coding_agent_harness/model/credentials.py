@@ -54,18 +54,21 @@ class KeyringCredentialStore:
         keyring_backend: KeyringBackend | None = None,
         service_name: str = "coding-agent-harness",
         scope: str = "workspace",
-        namespace: str = "default",
+        namespace: str | None = None,
         fallback: CredentialStore | None = None,
     ) -> None:
         _validate_scope(scope)
-        if not service_name or not namespace or ":" in namespace:
+        if scope == "workspace" and namespace is None:
+            raise ValueError("workspace credential namespace is required")
+        resolved_namespace = namespace or "user"
+        if not service_name or not resolved_namespace or ":" in resolved_namespace:
             raise ValueError("credential service name and namespace must be non-empty")
         self.keyring_backend = (
             keyring_backend if keyring_backend is not None else _system_keyring_backend()
         )
         self.service_name = service_name
         self.scope = scope
-        self.namespace = namespace
+        self.namespace = resolved_namespace
         self.fallback = fallback
 
     def set(self, provider_id: str, secret: str) -> ProviderCredentialStatus:
@@ -128,7 +131,7 @@ class KeyringCredentialStore:
         return f"{self.scope}:{self.namespace}:{provider_id}"
 
     def _secret_ref(self, provider_id: str) -> str:
-        return f"{self.scope}:{provider_id}"
+        return f"keyring:{self.scope}:{provider_id}"
 
 
 class ModelCredentialStore(KeyringCredentialStore):
@@ -173,7 +176,7 @@ class PlaintextFileCredentialStore:
             return ProviderCredentialStatus(
                 provider_id=provider_id,
                 configured=True,
-                secret_ref=f"global_settings:{provider_id}",
+                secret_ref=f"plaintext:global_settings:{provider_id}",
             )
         if not configured and self.fallback is not None:
             return self.fallback.status(provider_id)
@@ -220,7 +223,7 @@ class PlaintextFileCredentialStore:
             pass
 
     def _secret_ref(self, provider_id: str) -> str:
-        return f"{self.scope}:{provider_id}"
+        return f"plaintext:{self.scope}:{provider_id}"
 
     def _plaintext_secret(self, provider_id: str) -> str | None:
         if self.scope != "global" or self.plaintext_settings_path is None:

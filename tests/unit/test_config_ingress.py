@@ -10,6 +10,7 @@ from coding_agent_harness.cli import (
     _agent_runtime_options,
     _context_runtime_options,
     _hook_runtime_options,
+    _credential_store,
     _runtime_from_workspace,
 )
 from coding_agent_harness.config.loader import ConfigLoadError, ConfigLoader
@@ -28,6 +29,20 @@ from coding_agent_harness.runtime.react_runtime import ReActRuntime
 from coding_agent_harness.skills.manifest import SkillManifest, SkillRegistry
 
 
+class InMemoryKeyringBackend:
+    def __init__(self):
+        self.passwords = {}
+
+    def set_password(self, service_name, username, password):
+        self.passwords[(service_name, username)] = password
+
+    def get_password(self, service_name, username):
+        return self.passwords.get((service_name, username))
+
+    def delete_password(self, service_name, username):
+        self.passwords.pop((service_name, username), None)
+
+
 def test_config_loader_normalizes_malformed_settings_without_source_content(tmp_path):
     config_dir = tmp_path / ".coding-agent"
     config_dir.mkdir()
@@ -39,6 +54,21 @@ def test_config_loader_normalizes_malformed_settings_without_source_content(tmp_
 
     assert exc.value.code == "configuration_invalid"
     assert "must-not-appear" not in str(exc.value)
+
+
+def test_cli_secure_store_construction_supports_injected_keyring_lifecycle(tmp_path):
+    backend = InMemoryKeyringBackend()
+    store = _credential_store(
+        tmp_path,
+        plaintext_fallback=False,
+        keyring_backend=backend,
+    )
+
+    configured = store.set("openai", "injected-secret")
+
+    assert configured.secret_ref == "keyring:workspace:openai"
+    assert store.get_secret("openai") == "injected-secret"
+    assert store.clear("openai").configured is False
 
 
 class RecordingProviderFactory:

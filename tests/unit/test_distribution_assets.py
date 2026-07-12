@@ -11,6 +11,7 @@ def test_package_declares_installed_cli_entry_point():
 
     assert project["project"]["scripts"]["coding-agent-harness"] == "coding_agent_harness.cli:main"
     assert project["project"]["scripts"]["little_code"] == "coding_agent_harness.cli:little_code_main"
+    assert project["project"]["version"] == "0.2.0"
 
 
 def test_dockerfile_builds_application_from_explicit_package_inputs():

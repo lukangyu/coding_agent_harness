@@ -532,3 +532,10 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   masked the environment plaintext opt-in and that process evidence claimed PR
   completion too early. Added an isolated Null-Keyring subprocess regression,
   fixed the parser precedence, and marked PR/CI evidence pending until real.
+- Stage-two quality reviewer `Confucius` found ambiguous cross-backend clear
+  semantics, an undocumented public API break, unsafe default workspace
+  namespace, missing Factory error translation, and missing secure CLI
+  integration coverage. Added backend-qualified references and `--keyring`,
+  versioned/migrated the API as `0.2.0`, required workspace namespaces,
+  translated failures to `ModelError`, and injected a Fake Keyring at the CLI
+  construction boundary. Focused remediation verification passed 186 tests.

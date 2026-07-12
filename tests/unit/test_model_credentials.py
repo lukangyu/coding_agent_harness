@@ -35,22 +35,22 @@ class FailingKeyringBackend(FakeKeyringBackend):
 
 def test_keyring_store_sets_and_gets_secret_without_exposing_it_in_status():
     backend = FakeKeyringBackend()
-    store = ModelCredentialStore(keyring_backend=backend)
+    store = ModelCredentialStore(keyring_backend=backend, namespace="project")
 
     status = store.set("openai", "sk-secret-value")
 
     assert backend.passwords == {
-        ("coding-agent-harness", "workspace:default:openai"): "sk-secret-value"
+        ("coding-agent-harness", "workspace:project:openai"): "sk-secret-value"
     }
     assert store.get_secret("openai") == "sk-secret-value"
     assert status.provider_id == "openai"
     assert status.configured is True
-    assert status.secret_ref == "workspace:openai"
+    assert status.secret_ref == "keyring:workspace:openai"
     assert "sk-secret-value" not in json.dumps(status.to_dict())
 
 
 def test_keyring_store_clear_removes_configured_status():
-    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend(), namespace="project")
     store.set("anthropic", "secret")
 
     cleared = store.clear("anthropic")
@@ -63,13 +63,13 @@ def test_keyring_store_clear_removes_configured_status():
 
 
 def test_keyring_store_clear_is_idempotent():
-    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend(), namespace="project")
 
     assert store.clear("openai").configured is False
 
 
 def test_keyring_store_rejects_invalid_provider_id():
-    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend(), namespace="project")
 
     with pytest.raises(ValueError, match="invalid provider id"):
         store.set("../openai", "secret")
@@ -94,7 +94,7 @@ def test_keyring_store_separates_scope_and_namespace():
     global_store.set("openai", "global-secret")
 
     assert first_workspace.get_secret("openai") == "global-secret"
-    assert first_workspace.status("openai").secret_ref == "global:openai"
+    assert first_workspace.status("openai").secret_ref == "keyring:global:openai"
 
     first_workspace.set("openai", "project-a-secret")
 
@@ -105,7 +105,7 @@ def test_keyring_store_separates_scope_and_namespace():
 def test_keyring_store_does_not_silently_read_plaintext_file(tmp_path):
     plaintext = PlaintextFileCredentialStore(tmp_path / "credentials.json")
     plaintext.set("openai", "plaintext-secret")
-    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+    store = ModelCredentialStore(keyring_backend=FakeKeyringBackend(), namespace="project")
 
     assert store.status("openai").configured is False
     with pytest.raises(KeyError, match="openai"):
@@ -120,11 +120,12 @@ def test_keyring_store_uses_only_explicit_plaintext_fallback(tmp_path):
     plaintext.set("openai_compatible", "fallback-secret")
     store = ModelCredentialStore(
         keyring_backend=FakeKeyringBackend(),
+        namespace="project",
         fallback=plaintext,
     )
 
     assert store.get_secret("openai_compatible") == "fallback-secret"
-    assert store.status("openai_compatible").secret_ref == "global:openai_compatible"
+    assert store.status("openai_compatible").secret_ref == "plaintext:global:openai_compatible"
 
 
 def test_keyring_failure_does_not_degrade_to_explicit_plaintext_fallback(tmp_path):
@@ -132,6 +133,7 @@ def test_keyring_failure_does_not_degrade_to_explicit_plaintext_fallback(tmp_pat
     plaintext.set("openai", "fallback-secret")
     store = ModelCredentialStore(
         keyring_backend=FailingKeyringBackend(),
+        namespace="project",
         fallback=plaintext,
     )
 
@@ -140,13 +142,31 @@ def test_keyring_failure_does_not_degrade_to_explicit_plaintext_fallback(tmp_pat
 
 
 def test_keyring_failure_is_stable_and_does_not_expose_secret():
-    store = ModelCredentialStore(keyring_backend=FailingKeyringBackend())
+    store = ModelCredentialStore(keyring_backend=FailingKeyringBackend(), namespace="project")
 
     with pytest.raises(CredentialStoreError) as exc:
         store.set("openai", "must-not-leak")
 
     assert str(exc.value) == "secure credential storage unavailable"
     assert "must-not-leak" not in str(exc.value)
+
+
+def test_workspace_keyring_store_requires_explicit_namespace():
+    with pytest.raises(ValueError, match="workspace credential namespace"):
+        ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+
+
+def test_keyring_and_plaintext_status_references_are_distinguishable(tmp_path):
+    keyring_store = ModelCredentialStore(
+        keyring_backend=FakeKeyringBackend(),
+        namespace="project",
+    )
+    plaintext_store = PlaintextFileCredentialStore(tmp_path / "credentials.json")
+    keyring_store.set("openai", "secure")
+    plaintext_store.set("openai", "plaintext")
+
+    assert keyring_store.status("openai").secret_ref == "keyring:workspace:openai"
+    assert plaintext_store.status("openai").secret_ref == "plaintext:workspace:openai"
 
 
 def test_plaintext_file_store_is_available_only_by_explicit_class_selection(tmp_path):
@@ -173,4 +193,4 @@ def test_plaintext_file_store_can_explicitly_read_global_settings_fallback(tmp_p
     )
 
     assert store.get_secret("openai_compatible") == "settings-secret"
-    assert store.status("openai_compatible").secret_ref == "global_settings:openai_compatible"
+    assert store.status("openai_compatible").secret_ref == "plaintext:global_settings:openai_compatible"
