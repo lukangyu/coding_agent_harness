@@ -151,9 +151,13 @@ def test_keyring_failure_is_stable_and_does_not_expose_secret():
     assert "must-not-leak" not in str(exc.value)
 
 
-def test_workspace_keyring_store_requires_explicit_namespace():
+@pytest.mark.parametrize("namespace", [None, ""])
+def test_workspace_keyring_store_requires_explicit_namespace(namespace):
     with pytest.raises(ValueError, match="workspace credential namespace"):
-        ModelCredentialStore(keyring_backend=FakeKeyringBackend())
+        ModelCredentialStore(
+            keyring_backend=FakeKeyringBackend(),
+            namespace=namespace,
+        )
 
 
 def test_keyring_and_plaintext_status_references_are_distinguishable(tmp_path):

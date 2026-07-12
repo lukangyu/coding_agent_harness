@@ -58,7 +58,7 @@ class KeyringCredentialStore:
         fallback: CredentialStore | None = None,
     ) -> None:
         _validate_scope(scope)
-        if scope == "workspace" and namespace is None:
+        if scope == "workspace" and not namespace:
             raise ValueError("workspace credential namespace is required")
         resolved_namespace = namespace or "user"
         if not service_name or not resolved_namespace or ":" in resolved_namespace:

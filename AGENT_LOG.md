@@ -539,3 +539,6 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
   versioned/migrated the API as `0.2.0`, required workspace namespaces,
   translated failures to `ModelError`, and injected a Fake Keyring at the CLI
   construction boundary. Focused remediation verification passed 186 tests.
+- Quality re-review found one remaining empty-namespace alias; a red test proved
+  `""` collapsed to the global default. Workspace stores now reject both absent
+  and empty namespaces before backend access.
