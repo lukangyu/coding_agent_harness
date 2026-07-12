@@ -542,3 +542,8 @@ process fields. Commit timestamps are authoritative Git author timestamps. A
 - Quality re-review found one remaining empty-namespace alias; a red test proved
   `""` collapsed to the global default. Workspace stores now reject both absent
   and empty namespaces before backend access.
+- Stage-one compliance review and stage-two code/security review both reached
+  final PASS after remediation. Final local verification passed `make test`
+  with 654 tests, built wheel/sdist `0.2.0`, and smoke-tested both installed
+  commands in an isolated virtual environment. Reachable-history high-confidence
+  credential scanning found no non-test matches.

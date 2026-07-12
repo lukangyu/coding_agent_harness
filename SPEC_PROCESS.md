@@ -223,7 +223,7 @@ narrow/short terminal behavior.
 | Mock/offline core tests | `make test` runs without provider credentials or model network calls; latest count is recorded in `AGENT_LOG.md` and CI | verified |
 | SPEC required sections | `SPEC.md` sections 1-14 include architecture, data, security, observability, mechanisms, acceptance, and risks | verified |
 | Executable PLAN | Current Tasks C1-C27 contain goal, files, notes, red test, verification, dependencies, and parallelism; independent final verdict PASS covers the course baseline | verified |
-| Process evidence | Structured `AGENT_LOG.md` and cold-start review exist, but historical implementation used no GitHub PRs and limited implementation subagents; C27 has branch/worker evidence, with review, PR, and PR CI pending at this checkpoint | partial |
+| Process evidence | Structured `AGENT_LOG.md` and cold-start review exist, but historical implementation used no GitHub PRs and limited implementation subagents; C27 has branch/worker and two-stage PASS review evidence, with PR and PR CI pending at this checkpoint | partial |
 | Credentials | OS Keyring default, stdin set, value-free status, update, clear, stable backend failure, protected reads, explicit plaintext fallback, and secret-suppression tests | verified |
 | CI | `.gitlab-ci.yml` contains required `unit-test`; GitHub Actions tests, packages, and builds/publishes the container | verified |
 | Distribution | wheel/console Quick Start passed in an isolated venv; Docker assets are regression-tested and CI builds the image | verified with local Docker registry limitation documented |
