@@ -732,6 +732,8 @@ GHCR Package 的可见性由 GitHub Packages 设置决定。若镜像保持 Priv
 GitHub Release。发布使用 GitHub 自动生成的 `GITHUB_TOKEN`，不需要配置
 模型 API Key 或额外 Registry Secret。
 
+当前课程提交版本：[GitHub Release v0.2.0](https://github.com/lukangyu/coding_agent_harness/releases/tag/v0.2.0)。
+
 镜像只复制 Python 包输入，默认入口为 `coding-agent-harness`。Docker 构建需要能够访问 Docker Hub 获取 `python:3.11-slim`；Wheel/Console 安装路径已经过离线 Mock Quick Start 验证。
 
 注意：Docker 在这里是**分发资产，不是安全 Sandbox**。以上 Bind Mount 默认可写，Agent 允许的编辑和命令会修改宿主目录；镜像也没有自动提供只读文件系统、禁用网络、Rootless 或强化 Seccomp。处理不可信代码时需要在部署层额外配置这些隔离措施。
